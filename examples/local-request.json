@@ -1,0 +1,9 @@
+{
+  "guest_os": "linux",
+  "execution_mode": "native",
+  "fidelity": "prepared",
+  "network": "none",
+  "memory_mb": 512,
+  "cpus": 1,
+  "required_operations": ["clone", "start", "exec", "destroy"]
+}

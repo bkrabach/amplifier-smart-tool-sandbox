@@ -1,0 +1,41 @@
+# Delivery backlog
+
+Brian authorized this complete list on 2026-12-02, with verified increments
+published through PRs. Codex owns implementation and integration in this chat.
+The original archives and Page snapshots stay private and unchanged. Passing
+contract tests does not qualify a guest OS or an isolation boundary.
+
+Work follows the priority groups below. Completion requires an implemented usable
+path, relevant failure/recovery checks, installed-artifact checks, honest evidence,
+and a merged PR with a verified public preview. A blocker on one host does not
+stop independent work. Avoid paid services or redistribution of OS media.
+
+| Order | Outcome | State | Completion evidence |
+|---|---|---|---|
+| A1 | Connect local discovery, selection and creation | Implemented and live Linux check passed; publishing | Real request creates the eligible pinned local baseline; stale or invented selection cannot launch; retries keep one identity |
+| A2 | Resource, cost, license and host requirements | Implemented with A1; publishing | Hard requirements exclude unsuitable candidates before effects; capacity and declarations remain distinguishable |
+| A3 | Supported interruption recovery | Queued | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
+| A4 | Real distribution/application journeys | Queued | Ordinary Linux distribution/desktop plus representative macOS/Windows installers, failures, repair, retained evidence and cleanup |
+| A5 | Built-in Windows Sandbox bounded retry | Queued | One fresh bounded pass across Arcade and Alienware-R13; qualify desktop/restrictions/cleanup if successful, otherwise explicitly skip further native work |
+| B1 | Meaningful desktop readiness | Queued | Separate display, OS boot, login and application readiness observations |
+| B2 | Restricted Internet policy | Queued | Internet works while host/LAN/metadata/IPv6/DNS/proxy bypass attempts remain denied |
+| B3 | Autonomous-work threat profiles | Queued | Explicit threat/exception/credential model, provider tests and complementary review before stronger claims |
+| B4 | Atomic scoped guest staging | Queued | Concurrent guest path mutation cannot redirect staging; bounded host outputs and provenance preserved |
+| B5 | Durable agent tasks and control | Queued | Persist task/run history; progress, cancellation and continuation return known/uncertain effects without replay |
+| B6 | In-guest agents | Queued | Explicit prepared guest runtime with scoped credentials/network and independently checked outputs |
+| C1 | Ownership and leases | Queued | Expiration, renewal, abandoned-owner recovery and accepted fenced handoff |
+| C2 | Baseline verification and management | Queued | Durable observed identity/provenance, preparation inventory, secret/clone identity handling, referenced revisions protected from cleanup |
+| C3 | Source-to-baseline onboarding | Queued | License-aware official media, compatible boot settings and verified installed identity connected to requests |
+| C4 | Broader platform coverage | Queued | Windows ARM, emulation, HVF/TCG, Intel macOS and persistent Windows-host paths assessed individually; unavailable hardware recorded honestly |
+| C5 | Performance and usability | Queued | Repeated time-to-desktop, storage, capture/continuity/resource and human-intervention measurements; improve demonstrated bottlenecks |
+| C6 | Reproducible live qualification | Queued | Public sanitized procedures/fixtures and versioned evidence; no credentials/media/private receipts published |
+| D1 | Documentation reconciliation | Queued alongside affected work | Current direction, implementation and optional proposals agree; stale S0-only authority wording removed without rewriting historical records |
+| D2 | Release/maintenance model | Queued | Version/API compatibility, supported configurations, release procedure, governance and contribution/support boundaries explicit |
+| D3 | Optional harness/intelligence adapters | Queued after core | Thin integrations reuse library policy, ownership and errors; no full-access intelligence substituted |
+| D4 | Prepared diagnosis, checkpoints and scheduling | Queued after core | Bounded capabilities preserve the established policy/consistency contracts |
+| D5 | Remote-host federation and further providers | Queued after core | Explicit trusted-host identity/transport and capability evidence; no implicit cloud spending or broader platform promise |
+
+Windows Sandbox's bounded retry does not authorize rebooting an active shared
+host or disturbing unrelated sessions. Inspect before acting; retain useful
+failure evidence and clean up project-owned sessions. Its lack of durable
+suspend/capture is a platform limit, not a defect to disguise.

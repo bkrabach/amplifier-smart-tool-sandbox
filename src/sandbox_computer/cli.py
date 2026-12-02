@@ -337,11 +337,12 @@ def source_fetch(
 @app.command()
 def plan(
     intent: Annotated[str, typer.Argument(help="Natural-language environment objective.")],
-    inventory: Annotated[Path, typer.Option(help="Explicit inventory JSON file.")],
+    inventory: Annotated[Path | None, typer.Option(help="Inventory JSON; omit to observe the local registry.")] = None,
     request: Annotated[Path | None, typer.Option(help="Optional immutable hard-requirements JSON.")] = None,
     context: Annotated[Path | None, typer.Option(help="Optional UTF-8 context file passed as data.")] = None,
     model: Annotated[str | None, typer.Option(help="Configured model identifier.")] = None,
     timeout: Annotated[float, typer.Option(help="Bounded model request timeout.")] = 90,
+    state_root: Annotated[Path | None, typer.Option(help="Local registry when no inventory file is supplied.")] = None,
 ) -> None:
     """Interpret intent with a tool-free model, then validate the typed proposal."""
     import asyncio
@@ -350,7 +351,7 @@ def plan(
         asyncio.run(
             lib.plan(
                 intent,
-                lib.parse_inventory(_read(inventory)),
+                lib.parse_inventory(_read(inventory)) if inventory else lib.inventory(state_root),
                 requirements=lib.parse_request(_read(request)) if request else None,
                 context=_read(context) if context else None,
                 model=model,
@@ -403,6 +404,50 @@ def windows_sandbox(
 ) -> None:
     """Use an already installed Windows Sandbox client for disposable desktops."""
     _emit(lib.windows_sandbox(action, owner, operation_id, session_id, memory_mb, state_root))
+
+
+@app.command()
+def inventory(state_root: Annotated[Path | None, typer.Option(help="Private registry to observe.")] = None) -> None:
+    """Observe local baselines, provider prerequisites, capacity and approvals."""
+    _emit(lib.inventory(state_root))
+
+
+@app.command("baseline-approve")
+def baseline_approve(
+    baseline_id: Annotated[str, typer.Option(help="Imported baseline identity.")],
+    revision: Annotated[int, typer.Option(help="Exact immutable revision.")],
+    rationale: Annotated[str, typer.Option(help="Intended-use licensing/cost determination.")],
+    license_eligible: Annotated[bool, typer.Option(help="Explicit operator license eligibility declaration.")] = False,
+    no_charge: Annotated[bool, typer.Option(help="Explicit no-charge intended-use declaration.")] = False,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Record or revoke explicit licensing/cost approval for one baseline revision."""
+    _emit(lib.baseline_approve(baseline_id, revision, license_eligible, no_charge, rationale, state_root))
+
+
+@app.command()
+def select(
+    request: Annotated[Path, typer.Option(help="Typed environment requirements JSON.")],
+    candidate_id: Annotated[
+        str | None, typer.Option(help="Optional candidate, still subject to all requirements.")
+    ] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Resolve and select from local inventory without creating a guest."""
+    _emit(lib.select(lib.parse_request(_read(request)), state_root, candidate_id))
+
+
+@app.command()
+def launch(
+    request: Annotated[Path, typer.Option(help="Typed environment requirements JSON.")],
+    operation_id: Annotated[str, typer.Option(help="Caller-persisted unique launch operation.")],
+    owner: Annotated[str, typer.Option(help="Work owner.")],
+    retention: Annotated[str, typer.Option(help="destroy, retain-on-failure, persistent or park.")] = "destroy",
+    candidate_id: Annotated[str | None, typer.Option(help="Optional eligible local candidate.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Select an eligible local baseline, pin the choice and create one owned environment."""
+    _emit(lib.launch(lib.parse_request(_read(request)), operation_id, owner, state_root, retention, candidate_id))
 
 
 def main() -> int:

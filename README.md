@@ -33,6 +33,14 @@ uv sync --frozen
 uv run sandbox-computer validate --request examples/request.json --inventory examples/test-inventory.json
 ```
 
+## From a request to a local environment
+
+Local `inventory`, `baseline-approve`, `select` and `launch` now connect requests
+to owned environments: explicit eligibility and resource checks, with one durable selected
+revision per launch operation. See [the CLI walkthrough](docs/02-cli.md#request-to-local-environment)
+and [the prioritized backlog](docs/backlog.md). Graphical connection and OS
+desktop readiness remain separate observations.
+
 ## What works today
 
 | Path | Observed result | Remaining evidence |

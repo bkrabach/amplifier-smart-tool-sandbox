@@ -43,16 +43,25 @@ def validate_request(request: EnvironmentRequest, inventory: Inventory) -> Valid
         raise SandboxComputerError(
             "unresolved-release-selector",
             f"Release selector '{request.guest_release}' has not been resolved.",
-            "Resolve it from current official sources to a pinned release first; S0 has no live OS catalog.",
+            "Use select/launch to resolve it from official sources, or validate an explicitly pinned release.",
         )
     decisions = [
         CandidateDecision(candidate=candidate, reasons=_reasons(request, candidate))
         for candidate in inventory.candidates
     ]
+    eligible = [decision.candidate for decision in decisions if decision.eligible]
+    preferences = request.preferred_providers
+    eligible.sort(
+        key=lambda candidate: (
+            preferences.index(candidate.provider) if candidate.provider in preferences else len(preferences),
+            candidate.hourly_cost or 0,
+            candidate.id,
+        )
+    )
     report = ValidationReport(
         inventory_kind=inventory.kind,
         request=request,
-        eligible=[decision.candidate for decision in decisions if decision.eligible],
+        eligible=eligible,
         excluded=[decision for decision in decisions if not decision.eligible],
     )
     if not report.eligible:
@@ -94,12 +103,28 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
         )
     if request.desktop and not candidate.desktop:
         reject("desktop-unavailable", "interactive desktop is unavailable", "Provide a candidate with desktop access.")
-    if not candidate.no_charge:
+    if not candidate.no_charge and (candidate.hourly_cost is None or candidate.hourly_cost > request.max_hourly_cost):
         reject(
             "cost-ineligible",
-            "a no-charge path is not declared",
-            "Supply a candidate with a no-charge path for the intended use.",
+            "cost is unknown or exceeds the caller's explicit hourly budget",
+            "Declare a no-charge path or an explicitly authorized priced candidate within the request budget.",
         )
+    if request.host_ids and candidate.host_id not in request.host_ids:
+        reject("host-scope-mismatch", "candidate is outside the allowed hosts", "Select an explicitly allowed host.")
+    if request.distribution is not None and candidate.distribution != request.distribution:
+        reject(
+            "distribution-mismatch",
+            "guest distribution does not match",
+            "Use a baseline with the requested distribution.",
+        )
+    for field in ("memory_mb", "cpus", "disk_size_gb"):
+        wanted, offered = getattr(request, field), getattr(candidate, field)
+        if wanted is not None and (offered is None or offered < wanted):
+            reject(
+                "insufficient-" + field.replace("_", "-"),
+                f"{field} requires {wanted}, candidate declares {offered}",
+                "Choose a baseline with sufficient explicitly configured resources.",
+            )
     if not candidate.license_eligible:
         reject(
             "license-ineligible",

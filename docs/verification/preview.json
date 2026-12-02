@@ -1,7 +1,7 @@
 {
   "status": "early-preview-in-progress",
   "observed_at": "2026-12-02",
-  "automated_tests": 120,
+  "automated_tests": 133,
   "automated_checks": [
     "pytest",
     "ruff lint",
@@ -168,6 +168,24 @@
       ],
       "limits": [
         "Release catalog does not prove media availability or compatibility on each device/architecture"
+      ]
+    },
+    {
+      "capability": "connected local requests (0.2)",
+      "verified": [
+        "local prerequisite/version/capacity observation",
+        "explicit per-revision operator licensing/cost declarations",
+        "live Linux ARM64 request selected and created a guest",
+        "guest command checked the result",
+        "retry reused the pinned instance",
+        "impossible resource request rejected before effects",
+        "baseline unchanged and created instance destroyed"
+      ],
+      "limits": [
+        "One local instrumented Linux guest; not a general desktop or other-host workflow certification",
+        "Capacity is observed, not reserved against other applications",
+        "Guest OS/fidelity/resources remain imported declarations until independently checked",
+        "No paid local provider or automatic media installation offered"
       ]
     }
   ],

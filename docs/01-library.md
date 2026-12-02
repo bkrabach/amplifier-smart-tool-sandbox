@@ -55,3 +55,26 @@ inspect the retained instance before explicitly continuing.
 
 Failures raise `SandboxComputerError` with code, message, remedy and details.
 The provisional API and current live limits are tracked in [current work](work.md).
+
+## Connected local requests
+
+`inventory(state_root)` observes local provider prerequisites/versions, capacity
+and imported baselines. Its declarations are separated from observed host facts;
+it does not certify guest identity or hostile-guest protection.
+`baseline_approve(id, revision, license_eligible, no_charge, rationale, state_root)`
+records an operator's intended-use eligibility/cost declaration separately from
+the immutable baseline. Defaults never infer licensing permission.
+
+`select(request, state_root)` resolves supported official release selectors and
+ranks eligible local candidates. `launch(request, operation_id, owner,
+state_root, retention="destroy")` pins that selection before creating one owned
+guest. Reusing the same operation id preserves its exact revision and observes
+existing work; changed inputs or ownership conflicts fail. Requests may specify
+minimum memory, CPU and disk configuration, allowed host identities, explicit
+hourly budget (zero by default), distribution and preferred providers. Existing
+baselines are not resized or relabelled silently. Capacity observations cannot
+reserve resources against other applications.
+
+The current local launch path uses no-charge, explicitly approved QEMU/Tart
+baselines on Linux/macOS. Windows native sessions stay separate until qualified.
+Graphical startup still reports a display channel, not automatic OS readiness.
