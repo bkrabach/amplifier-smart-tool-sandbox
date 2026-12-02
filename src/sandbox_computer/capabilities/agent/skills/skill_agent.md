@@ -30,3 +30,5 @@ autonomous-work profile requires separate qualification.
 
 Version0.7 also requires an instance acquired with profile=automation; the tool
 never promotes an existing installer instance to model execution implicitly.
+
+For durable progress/control across caller interruptions, use task-create, task-run and task-control. This earlier agent loop remains in-memory; neither path automatically replays saved commands.

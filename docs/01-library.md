@@ -144,3 +144,15 @@ ownership and optional generation fencing. Declared Linux Python3/QGA is require
 Uploads never overwrite; lost acknowledgements name uncertain effects instead of
 replaying them. Exports return independently checked private staging/provenance.
 See [scope, prerequisites and recovery](staging.md).
+
+## Durable tasks
+
+`task_create(task_id, instance_id, owner, objective, context=None, max_turns=3,
+verification=None, state_root=None)` records a stable owned task without a model
+call. `task_control(task_id, owner, action="show", message=None,
+state_root=None, after=0)` reads cursor-based progress or requests cancel, steer
+or an explicit uncertainty review. `await task_run(task_id, owner,
+state_root=None, intelligence=None, model=None, additional_turns=0)` runs or
+explicitly continues it. All work remains on the prepared offline automation
+instance and pinned provider generation. See [durable tasks](tasks.md) for limits,
+known/uncertain effects, excerpted outputs and cancellation semantics.

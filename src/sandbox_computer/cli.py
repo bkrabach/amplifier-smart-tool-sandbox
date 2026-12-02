@@ -442,6 +442,59 @@ def windows_sandbox(
     _emit(lib.windows_sandbox(action, owner, operation_id, session_id, memory_mb, state_root))
 
 
+@app.command("task-create")
+def task_create(
+    objective: Annotated[str, typer.Argument(help="Bounded guest-only objective.")],
+    task_id: Annotated[str, typer.Option(help="Stable task identity; retries do not run it.")],
+    instance_id: Annotated[str, typer.Option(help="Owned running automation instance.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    context: Annotated[Path | None, typer.Option(help="Explicit context data file.")] = None,
+    max_turns: Annotated[int, typer.Option(help="Initial model-call budget, 1-10.")] = 3,
+    verification: Annotated[Path | None, typer.Option(help="Caller-owned verification JSON.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Record a durable guest task without configuring a model or executing work."""
+    _emit(
+        lib.task_create(
+            task_id,
+            instance_id,
+            owner,
+            objective,
+            _read(context) if context else None,
+            max_turns,
+            lib.parse_verification(_read(verification)) if verification else None,
+            state_root,
+        )
+    )
+
+
+@app.command("task-control")
+def task_control(
+    task_id: Annotated[str, typer.Option(help="Recorded task identity.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    action: Annotated[str, typer.Option(help="show, cancel, steer or review.")] = "show",
+    message: Annotated[str | None, typer.Option(help="Explicit steering or independent uncertainty review.")] = None,
+    after: Annotated[int, typer.Option(help="Read events after this cursor.")] = 0,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Inspect progress, request cooperative cancellation, steer or review uncertainty."""
+    _emit(lib.task_control(task_id, owner, action, message, state_root, after))
+
+
+@app.command("task-run")
+def task_run(
+    task_id: Annotated[str, typer.Option(help="Recorded task identity.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    additional_turns: Annotated[int, typer.Option(help="Explicit extra model calls, 0-10; total at most 100.")] = 0,
+    model: Annotated[str | None, typer.Option(help="Authorized model identifier.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Run or explicitly continue a task; stored guest commands are never replayed."""
+    import asyncio
+
+    _emit(asyncio.run(lib.task_run(task_id, owner, state_root, model=model, additional_turns=additional_turns)))
+
+
 @app.command()
 def inventory(state_root: Annotated[Path | None, typer.Option(help="Private registry to observe.")] = None) -> None:
     """Observe local baselines, provider prerequisites, capacity and approvals."""

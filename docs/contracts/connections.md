@@ -1,6 +1,6 @@
 # Sandbox Provider and consumer connections
 
-**Owner:** proposed library/integration owner. **Consumers:** provider authors, harnesses, applications, CLI users.
+**Owner:** Codex in this continuation; Brian owns direction. **Consumers:** provider authors, harnesses, applications, CLI users.
 
 The Python library is the capability; CLI and optional MCP/other adapters add no domain behavior. Canonical SMART_TOOL.md and smart-tool.json follow the upstream spec. Installed help and capability help are generated from library-owned guidance; optional SKILL.md only bootstraps install/update/help. Deterministic paths run without model credentials; genuine model-backed planning is separately discoverable. Smart paths fail explicitly when no intelligence provider is configured. Use typed requests/results, machine-readable failure causes and remedies, nonzero CLI failures, stdout results/stderr diagnostics, per-user state outside installation directory, noninteractive bounded operations.
 

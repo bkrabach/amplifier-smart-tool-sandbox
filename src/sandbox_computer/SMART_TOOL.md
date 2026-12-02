@@ -1,7 +1,7 @@
 ---
 smart_tool_format: 1
 name: sandbox-computer
-version: 0.7.0
+version: 0.8.0
 description: Manage isolated guest computers and bounded model-driven experiments
 use_cases:
   - Test installers and guest commands in independently cloned computers

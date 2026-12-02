@@ -1,6 +1,6 @@
 # Sandbox Verification and recovery
 
-**Owner:** proposed integration/outcome owner. **Consumers:** all contributors and users relying on claims.
+**Owner:** Codex in this continuation; Brian owns direction. **Consumers:** all contributors and users relying on claims.
 
 Record promised behavior, delivered revision, host/guest/provider versions, conditions, checker, observed result and limitations. Independently inspect or rerun meaningful checks and exercise the combined delivered workflow. Missing evidence is unverified, not pass. Spec conformance and model review do not establish actual isolation or OS compatibility. Check recovery after interruption and lost acknowledgements before repeating effects. Track environment ownership separately from agent sessions; preserve useful work and prevent stale owners from mutating after reassignment.
 
@@ -12,8 +12,9 @@ Report verified, contradicted, not delivered, deliberately unresolved and unveri
 
 Brian is the decision owner. The acceptance record identifies the reviewed
 document revision, scope and owner; the working record identifies current
-execution responsibility and evidence. Codex in this chat owns S0 integration;
-other component labels remain proposed responsibilities. Later edits do not
+execution responsibility and evidence. Codex in this continuation owns the
+authorized prioritized implementation, qualification and PR releases. Brian
+owns direction and consequential decisions. Later edits do not
 silently supersede an accepted revision. Changed shared promises identify
 affected consumers, work and checks before dependent implementation proceeds.
 

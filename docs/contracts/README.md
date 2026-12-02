@@ -1,11 +1,12 @@
-# Sandbox proposed contracts
+# Sandbox contracts and current scope
 
-Each document owns its promises. Brian accepted the initial direction and bounded
-S0 work in the [2026-12-02 agreement](../agreements/2026-12-02-s0.json). Further
-technical bets and later work remain open as identified in
-[decisions](../decisions.md). Evidence belongs in the work record, not in contract
-wording. Codex in this chat owns S0 integration; other component roles remain
-proposed and unassigned.
+Each document owns its promises. The [S0 agreement](../agreements/2026-12-02-s0.json)
+is a historical acceptance record. Brian subsequently authorized implementation,
+live qualification, public PR releases, GitHub Pages and all outcomes in the
+[current backlog](../backlog.md). Codex in this continuation owns delivery and
+integration; Brian owns direction and consequential decisions. Technical bets,
+unsupported paths and evidence remain separate in [decisions](../decisions.md)
+and [current work](../work.md). Contract wording alone never establishes delivery.
 
 - [Environment selection and sources](selection.md)
 

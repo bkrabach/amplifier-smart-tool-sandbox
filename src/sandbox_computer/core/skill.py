@@ -14,6 +14,24 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "task-create",
+        "Record a durable owned guest task without model calls.",
+        False,
+        "capabilities/tasks/skills/skill_task_create.md",
+    ),
+    Capability(
+        "task-control",
+        "Read durable progress, cancel, steer or review uncertain guest effects.",
+        False,
+        "capabilities/tasks/skills/skill_task_control.md",
+    ),
+    Capability(
+        "task-run",
+        "Run or continue a durable bounded model task without replaying stored commands.",
+        True,
+        "capabilities/tasks/skills/skill_task_run.md",
+    ),
+    Capability(
         "policy",
         "Describe enforced threat profiles, assumptions, credential boundaries and unavailable guarantees.",
         False,

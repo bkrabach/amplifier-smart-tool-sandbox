@@ -12,13 +12,14 @@
 
 - Include built-in Windows Sandbox as an opportunistic Windows-host option, with explicit feature/setup and lifecycle limits. Research current Microsoft guidance; do not assume a restart or a separate Windows VM installation is always necessary.
 
-## Proposed technical bets (not blanket approval)
+## Current implementation choices and remaining bets
 
-The accepted 2026-12-02 S0 assignment uses Creator's Python/uv scaffold for the
-local foundation. The provisional distribution and CLI name is `sandbox-computer`
-(no local command or PyPI collision found on that date); the repository target is
-unchanged. No remote or registry entry has been created. These internal choices
-remain reversible within S0. [Acceptance scope](agreements/2026-12-02-s0.json).
+The initial [S0 assignment](agreements/2026-12-02-s0.json) used Creator's
+Python/uv scaffold. Subsequent authorized work delivered the provisional
+`sandbox-computer` library/CLI, public repository, GitHub release packages and
+Pages preview. No PyPI publication is claimed. Provider/runtime qualification is
+scoped in [current work](work.md) and dated evidence; implementation does not
+establish universal compatibility or acceptance of every earlier technical bet.
 
 - Python/uv, Creator scaffold, Tart first on Apple Silicon; QEMU/KVM/libvirt on Linux x86-64 next. Validate real provider licensing, OS support and suspend semantics before relying on them.
 
@@ -30,22 +31,22 @@ remain reversible within S0. [Acceptance scope](agreements/2026-12-02-s0.json).
 
 ## Open consequential choices
 
-- Threat model and network/credential mediation for autonomous agents; which providers can enforce which policies. Owner must approve stronger guarantees before those claims ship.
+- Stronger autonomous threat models and guest credential exceptions. Installer and prepared offline automation profiles are explicit; hostile-guest containment remains unavailable. Restricted web access has narrow prepared Linux evidence, with other providers offline.
 
 - License and distribution decisions, especially guest OS media and commercial provider terms; no automatic redistribution or spending.
 
-- Exact package/command identity, public/private repository and publication authority, named component owners and budgets. No publication or ownership handoff has been authorized by this packet.
+- Stable package/API commitments, component ownership beyond this delivery and broader execution/cost budgets. The public repository, Pages and ongoing PR releases are authorized; Codex owns this delivery. Per-operation limits remain explicit. No paid cloud service or guest-media redistribution is inferred.
 
 ## Release identity evidence
 
 The earlier packet listed exact OS release versions without retained supporting source extracts or verified images. Those versions are withdrawn as established facts. Brian's correction that current releases must be checked remains governing direction. Resolve current official release, media, architecture, build and host compatibility before selecting or validating an image; retain the source and retrieval date in the working record.
 
-## Proposed bets and reconsideration
+## Original technical bets and reconsideration
 
 | Bet | Reason and scope | Tradeoff and reconsideration condition |
 |---|---|---|
 | Apple Silicon clean desktop first | Addresses the original installation-testing need with one complete path | Does not establish cross-platform coverage. Reconsider the first provider if free intended-use licensing, fidelity, desktop control or required restrictions fail. |
-| Tart as an initial candidate | Explore whether its workflow reduces provisioning and clone effort | Candidate only; support and licensing are unverified here. Compare alternatives against the same journey before commitment. |
+| Tart as an initial candidate | Explore whether its workflow reduces provisioning and clone effort | Narrow Apple Silicon desktop/continuity/application evidence is now recorded; intended-use licensing and broader support still need per-user assessment. |
 | QEMU/KVM/libvirt as a later x86-64 candidate | Explore a separate native guest route on suitable Linux hardware | Adds host setup and a second provider. Reconsider if setup cost outweighs the additional verified coverage. |
 | Library-first Python/uv and thin adapters | Make domain behavior reusable across callers | Confirm current Smart Tools and Creator requirements before fixing packaging or public interfaces. |
 | Model-backed planning, optional to invoke | Reduce the expertise needed to express a feasible request while satisfying the Smart Tools requirement for embedded intelligence | Constrain the model's execution authority as well as validating its output. Reconsider the chosen smart capability if planning adds latency or ambiguity without reducing user effort. |
@@ -62,3 +63,7 @@ recommended defaults and the bounded S0 assignment with “Yes, go for it.” Th
 acceptance record pins that reviewed packet. Provider installation, VMs and
 publication remain outside S0; routine implementation choices within its scope
 belong to its executor.
+
+## Current delivery authority
+
+After the historical S0 acceptance, Brian authorized implementation, provider/guest qualification, a public repository and GitHub Pages, then all 22 follow-up outcomes with verified PR releases as progress lands. Codex in this continuation owns execution and integration. The bounded native Windows retry is complete; further native repair is skipped. This authority is broader than S0, while unsupported platform/security claims and consequential open choices remain explicit in the backlog and evidence. No historical agreement or original Page snapshot is rewritten.

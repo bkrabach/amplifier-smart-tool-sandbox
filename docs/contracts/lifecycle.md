@@ -1,6 +1,6 @@
 # Sandbox Baseline and lifecycle
 
-**Owner:** proposed lifecycle and baseline owner. **Consumers:** callers, provider owners, verification owner.
+**Owner:** Codex in this continuation; Brian owns direction. **Consumers:** callers, provider owners, verification owner.
 
 An OS source is installation media. A baseline is an immutable versioned installed state, with lineage, configuration, source identity, verification and provider compatibility. An instance is an independent mutable environment. A checkpoint belongs to an instance; a saved session contains restorable running state. Never boot a protected baseline directly. Capture from a consistent quiesced state; check for embedded secrets and regenerate clone-specific identity where appropriate. Capture does not imply verification or redistribution permission.
 
