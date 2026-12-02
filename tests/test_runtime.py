@@ -214,6 +214,18 @@ def test_internet_requires_disclosed_runtime_and_does_not_change_default_policy(
     assert offline.network == "none"
 
 
+async def test_offline_agent_contract_rejects_web_instance_before_any_model_call(managed, monkeypatch):
+    from sandbox_computer.capabilities.agent import agent
+
+    root, *_ = managed
+    value = lib.acquire("probe", "offline-agent-policy", "alice", state_root=root)
+    Store(root).save_instance(value.model_copy(update={"network": "internet-only"}))
+    monkeypatch.setattr(agent, "OpenAIIntelligence", lambda *args: pytest.fail("Model must not be constructed"))
+    with pytest.raises(SandboxComputerError) as rejected:
+        await lib.agent(value.id, "alice", "test objective", state_root=root)
+    assert rejected.value.code == "agent-network-ineligible"
+
+
 @pytest.mark.parametrize("name", ["../escape", "UPPER", "a/b", "a" * 81])
 def test_invalid_managed_ids_are_named_failures(tmp_path, name):
     with pytest.raises(SandboxComputerError) as bad:

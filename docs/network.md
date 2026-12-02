@@ -107,3 +107,7 @@ that no guest connection reached it. Check missing host credentials/mounts and
 absence of a NIC. Test suspend/resume boot identity, public HTTPS after resume,
 helper-loss denial, cold boot identity/disk persistence and explicit cleanup.
 Verify the protected baseline hashes and release all test resources.
+
+The current model-backed `agent` capability remains offline-only and rejects an
+Internet-enabled instance before model setup. Web access does not grant a broader
+autonomous-execution profile.

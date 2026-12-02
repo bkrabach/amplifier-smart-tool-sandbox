@@ -1,7 +1,7 @@
 {
   "date": "2026-12-02",
   "release": "0.6.0-preview",
-  "automated_tests": 201,
+  "automated_tests": 202,
   "scope": "Linux ARM64 instrumented qualification appliance on Linux ARM64/QEMU8.2.2/KVM; not a distribution or desktop compatibility claim",
   "configuration": {
     "memory_mb": 512,
@@ -43,7 +43,8 @@
     "oversized frame rejected before payload read",
     "portable-Python libc pidfd cleanup of real owned process",
     "v3 metadata upgrade backup and incompatible-reader fence",
-    "offline saved-state signatures preserved"
+    "offline saved-state signatures preserved",
+    "offline model-agent contract rejects an Internet-enabled instance before model setup"
   ],
   "limits": [
     "explicit guest-only clock correction was required after TLS initially reported not-yet-valid; certificate validation never disabled",
