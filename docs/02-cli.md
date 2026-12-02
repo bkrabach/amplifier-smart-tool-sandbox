@@ -68,3 +68,17 @@ Use the reported generation and a matching resolution from packaged help.
 still-running guest. `discard-capture` explicitly retains incomplete capture
 artifacts. `discard-instance` deliberately destroys that owned instance, including
 saved execution state; observation/reconciliation never implies that choice.
+
+## Check readiness
+
+```bash
+sandbox-computer readiness --instance-id INSTANCE --owner me --checks checks.json
+sandbox-computer readiness --instance-id INSTANCE --owner me --history
+```
+
+Checks JSON accepts separate `boot`, `login`, `application` objects, each with
+`argv`, optional `timeout` (at most 60 seconds) and optional `stdout_contains`.
+Use caller-owned probes for the conditions you need; arbitrary commands are not
+assumed read-only. Omitting checks observes only the provider's display channel.
+Inspect each stage status in the JSON. A historical pass is not fresh readiness.
+Use `--state-root` for a separate private registry.

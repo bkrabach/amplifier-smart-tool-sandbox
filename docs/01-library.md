@@ -99,3 +99,19 @@ migration. Original saved sessions without a receipt are not silently trusted.
 Version 0.3 upgrades private registry metadata after making a consistent private
 backup. Older releases cannot read the new persisted fields. Do not downgrade a
 registry in place; a metadata backup does not roll back mutated VM disks.
+
+## Readiness observations
+
+`readiness(instance_id, owner, checks=None, state_root=None, history=False)`
+reports display, OS boot, login and application stages separately. A display
+handshake passes only the display stage. Caller-supplied `ReadinessChecks` use
+bounded guest argv and optional expected output; they require a disclosed guest
+agent. No helper is installed for an uninstrumented desktop. Inspect that desktop
+externally instead. `desktop_ready` requires all four explicit stages to pass
+on the same running provider generation; the caller determines what each probe
+actually establishes. Guest output remains untrusted data.
+
+Each observation is durable and names the exact baseline, instance and provider
+run. History returns the latest 20 with provider-generation applicability, not a
+new readiness assertion. Even matching provider identity cannot detect a guest-
+initiated reboot or later app failure. Recheck before relying on readiness.

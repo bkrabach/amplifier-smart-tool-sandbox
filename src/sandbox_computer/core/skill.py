@@ -14,6 +14,12 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "readiness",
+        "Observe display, boot, login and application readiness independently.",
+        False,
+        "capabilities/readiness/skills/skill_readiness.md",
+    ),
+    Capability(
         "recover",
         "Observe or explicitly reconcile uncertain owned effects without replay.",
         False,

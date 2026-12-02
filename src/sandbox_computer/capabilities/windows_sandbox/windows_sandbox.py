@@ -89,6 +89,10 @@ class WindowsSandboxProvider:
                 "Check the installed feature, client version and pending restart. No automatic feature enablement or restart is attempted.",
             )
         try:
+            if not result.stdout.strip() and arguments and arguments[0] in ("start", "stop", "connect"):
+                # Current Store clients acknowledge some successful effects without JSON.
+                # The caller still checks actual session presence/absence after start/stop.
+                return {"acknowledged": True, "response": "empty-success"}
             value = json.loads(result.stdout)
             if not isinstance(value, dict):
                 raise ValueError("Expected object")
@@ -184,10 +188,9 @@ def _root(path: Path | None) -> Path:
     script = (
         "$ErrorActionPreference='Stop';$acl=Get-Acl -LiteralPath " + quoted + ";"
         "$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
-        "$allowed=@($me,'S-1-5-18','S-1-5-32-544');"
-        "$bad=@($acl.Access|Where-Object {$_.AccessControlType -eq 'Allow' -and "
-        "$allowed -notcontains $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value});"
-        "@{private=($bad.Count -eq 0 -and $allowed -contains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value)}|ConvertTo-Json -Compress"
+        "$allow=@($acl.Access|Where-Object {$_.AccessControlType -eq 'Allow'}|ForEach-Object {"
+        "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value});"
+        "@{user=$me;owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;allow=$allow}|ConvertTo-Json -Compress"
     )
     shell = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     try:
@@ -205,7 +208,7 @@ def _root(path: Path | None) -> Path:
             check=False,
             stdin=subprocess.DEVNULL,
         )
-        if result.returncode or json.loads(result.stdout).get("private") is not True:
+        if result.returncode or not _private_acl(json.loads(result.stdout)):
             raise ValueError("ACL is not private")
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise SandboxComputerError(
@@ -214,6 +217,21 @@ def _root(path: Path | None) -> Path:
             "Use a directory restricted to your Windows account, SYSTEM and Administrators.",
         ) from error
     return value
+
+
+def _private_acl(value: object) -> bool:
+    if not isinstance(value, dict) or not isinstance(value.get("user"), str) or not isinstance(value.get("owner"), str):
+        return False
+    owners = {value["user"], "S-1-5-18", "S-1-5-32-544"}
+    allow = value.get("allow")
+    # OWNER RIGHTS represents the current owner, which must independently be private.
+    # https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers
+    return (
+        value.get("owner") in owners
+        and isinstance(allow, list)
+        and bool(allow)
+        and all(isinstance(sid, str) and sid in owners | {"S-1-3-4"} for sid in allow)
+    )
 
 
 def _read(path: Path) -> dict:

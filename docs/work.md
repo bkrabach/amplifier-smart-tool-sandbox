@@ -11,6 +11,31 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.4
+
+Independent display, boot, login and application readiness observations are
+implemented with durable bounded results and explicit historical applicability.
+A display never implies a logged-in OS. Uninstrumented desktops remain without
+helpers. The exact preview validation is recorded with this increment.
+
+A SHA256-checked official Canonical Ubuntu desktop installer completed offline
+installation. A stopped capture stripped its installation media; an independent
+clone reached the installed GNOME desktop and identified Ubuntu 26.04.1 x86-64.
+Only loopback networking was present; pkgconf and GCC were absent. A real
+pkgconf installation failed with a missing dependency and was retained. Explicit
+offline repair, a clean package audit and a functional fixture passed. A prepared
+capture produced an independent clone retaining that application/fixture; all
+protected minimal-baseline hashes stayed unchanged. The test clones were discarded.
+See [reproduction steps](qualification.md) and [dated results](verification/desktop-native.json).
+
+The authorized bounded native Windows retry is complete: one host failed
+initialization, while the other reached a real Windows Sandbox desktop and
+passed guest-command and narrow offline checks. After close, the modern client
+returned cancelled gRPC errors even after one owned-helper cleanup. Further host
+repair was stopped; automatic native lifecycle remains experimental. Both hosts'
+project native windows/helpers are closed, and unrelated services were preserved.
+See [native evidence and manual usage](windows-sandbox.md).
+
 ## Increment 0.3
 
 Explicit recovery is implemented for pending lifecycle/preparation/capture
@@ -52,9 +77,8 @@ non-Linux live request paths and the later backlog outcomes remain separate.
 - Tool-free model planning and a real guest task independently checked by the
   caller; cancellation, restart steering and adversarial-selection tests.
 - Experimental built-in Windows Sandbox configuration/session adapter, official
-  Microsoft research, and installed Windows discovery/configuration/help. Native
-  startup failed on the available host; all authorized native test windows and
-  known project processes were closed. See [provider limits](windows-sandbox.md).
+  Microsoft research, and installed Windows discovery/configuration/help. A bounded retry reached one actual native desktop; the modern client
+  became unhealthy after close. All project native windows/helpers were closed. See [provider limits](windows-sandbox.md).
 - Public repository policy files, scoped Microsoft recipe audit, CI and Pages;
   independent wheel/Git installation, Smart Tools conformance and privacy checks.
 
@@ -74,10 +98,10 @@ in GitHub Actions. The limits below remain explicit preview constraints.
 
 ## Remaining unverified or unavailable paths
 
-A healthy Windows Sandbox client is required to finish its native desktop and
-runtime-policy qualification. Repeating the same host errors or weakening policy
+A healthy Windows Sandbox client is required to finish its automated lifecycle
+and broader runtime-policy qualification. Repeating the same host errors or weakening policy
 is not a substitute. Internet-only networking, Windows ARM, cross-architecture
-emulation, QEMU HVF/TCG, distribution Linux desktops, malicious-guest escape
+emulation, QEMU HVF/TCG, broader distribution/application coverage, malicious-guest escape
 resistance and the complete interruption matrix remain unqualified. Unsupported
 operations fail explicitly; there is no automatic NAT or shutdown fallback.
 
