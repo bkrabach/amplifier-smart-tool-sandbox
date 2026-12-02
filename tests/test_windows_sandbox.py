@@ -61,7 +61,7 @@ def managed_native(tmp_path, monkeypatch):
 def test_native_start_retry_is_idempotent_and_does_not_restart_closed_session(managed_native):
     root, sessions, calls = managed_native
     first = lib.windows_sandbox("start", "alice", "one", state_root=root)
-    assert first["state"] == "running"
+    assert first["state"] == "present"
     assert first["readiness"] == "client-session-present; desktop-not-observed"
     sessions.clear()
     retried = lib.windows_sandbox("start", "alice", "one", state_root=root)
@@ -112,7 +112,7 @@ def test_lost_native_start_acknowledgement_never_replays(managed_native, monkeyp
     with pytest.raises(SandboxComputerError):
         lib.windows_sandbox("start", "alice", "one", state_root=root)
     recovered = lib.windows_sandbox("start", "alice", "one", state_root=root)
-    assert recovered["state"] == "running"
+    assert recovered["state"] == "present"
     assert recovered["replayed"] is False
     assert len(calls) == 1
 
@@ -137,3 +137,15 @@ def test_malformed_native_list_is_rejected(monkeypatch):
     with pytest.raises(SandboxComputerError) as invalid:
         provider.sessions()
     assert invalid.value.code == "native-response-unsupported"
+
+
+@pytest.mark.parametrize("edition", ["Core", "ServerStandard", "unknown"])
+def test_ineligible_or_unverified_windows_edition_is_rejected_before_launch(monkeypatch, edition):
+    monkeypatch.setattr(native.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(native.platform, "win32_edition", lambda: edition)
+    monkeypatch.setattr(native.shutil, "which", lambda binary: "wsb.exe")
+    provider = native.WindowsSandboxProvider()
+    assert not provider.facts().host_compatible
+    with pytest.raises(SandboxComputerError) as rejected:
+        provider.command(["start"])
+    assert rejected.value.code == "unsupported-or-unverified-edition"

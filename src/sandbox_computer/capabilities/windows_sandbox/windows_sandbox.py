@@ -19,7 +19,12 @@ from sandbox_computer.schemas import SandboxComputerError
 
 class WindowsSandboxProvider:
     def __init__(self) -> None:
-        self.binary = shutil.which("wsb.exe") if platform.system() == "Windows" else None
+        windows = platform.system() == "Windows"
+        self.binary = shutil.which("wsb.exe") if windows else None
+        self.edition = platform.win32_edition() if windows else None
+
+    def _eligible_edition(self) -> bool:
+        return bool(self.edition and self.edition.startswith(("Professional", "Enterprise", "Education")))
 
     def command(self, arguments: list[str], timeout: float = 45) -> dict:
         if not self.binary:
@@ -27,6 +32,12 @@ class WindowsSandboxProvider:
                 "missing-native-client",
                 "The modern Windows Sandbox CLI is unavailable.",
                 "Use Windows 11 with an enabled Windows Sandbox feature and installed client. Configuration generation works on any host; no feature or reboot is performed automatically.",
+            )
+        if not self._eligible_edition():
+            raise SandboxComputerError(
+                "unsupported-or-unverified-edition",
+                "This Windows edition is unsupported or its native Sandbox eligibility is unverified.",
+                "Use a documented eligible Pro, Enterprise or Education edition; Home and Windows Server are not supported. The tool does not bypass edition requirements.",
             )
         try:
             result = subprocess.run(
@@ -115,7 +126,7 @@ class WindowsSandboxProvider:
         return ProviderFacts(
             name="windows-sandbox",
             installed=bool(self.binary) or legacy,
-            host_compatible=compatible,
+            host_compatible=compatible and self._eligible_edition(),
             operations=["config", "native-start", "native-inspect", "native-connect", "native-destroy"]
             if self.binary
             else ["config"],
@@ -308,7 +319,7 @@ def native_session(
                     "The requested native session is not present after start.",
                     "Inspect the reserved operation; do not create another identity automatically.",
                 )
-            value["state"] = "running"
+            value["state"] = "present"
             value["readiness"] = "client-session-present; desktop-not-observed"
             record.write_text(json.dumps(value, indent=2))
             return value
@@ -326,7 +337,7 @@ def native_session(
                 "Resume the original experiment or use a new operation id.",
             )
         if action == "start":
-            return {**value, "state": "running" if identity in actual else "absent", "replayed": False}
+            return {**value, "state": "present" if identity in actual else "absent", "replayed": False}
         if action == "connect":
             if identity not in actual:
                 raise SandboxComputerError(
@@ -347,7 +358,7 @@ def native_session(
             value["state"] = "destroyed"
             record.write_text(json.dumps(value, indent=2))
             return value
-        return {**value, "state": "running" if identity in actual else "absent"}
+        return {**value, "state": "present" if identity in actual else "absent"}
 
 
 def run(
