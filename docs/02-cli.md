@@ -34,3 +34,22 @@ Success prints JSON on stdout and exits 0. Named failures print JSON on stderr
 with error.code, message, remedy and details, and exit 1. Invalid invocation
 exits 2. Guest exec with a nonzero guest exit also exits 1. Nothing prompts for
 input, and current-directory files are read only when explicitly named.
+
+## Request to local environment
+
+After importing appropriate authorized media, record the exact revision's
+intended-use licensing and cost determination, then select or launch:
+
+```bash
+sandbox-computer baseline-approve --baseline-id example --revision 1 --license-eligible --no-charge --rationale "Eligible intended use and no provider/media charge"
+sandbox-computer inventory
+sandbox-computer select --request examples/local-request.json
+sandbox-computer launch --request examples/local-request.json --operation-id my-first-experiment --owner me
+```
+
+The example request needs a prepared Linux baseline with a disclosed guest agent.
+Use your own request after installation. All commands accept `--state-root` for
+an isolated registry. `plan` can observe this local registry when `--inventory`
+is omitted; planning remains proposal-only. `launch` never accepts a supplied
+inventory as authority to create a VM. Repeated operation ids retain their pinned
+choice and never implicitly restart stopped work or replace destroyed work.

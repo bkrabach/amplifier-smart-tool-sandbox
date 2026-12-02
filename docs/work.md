@@ -1,10 +1,24 @@
 # Current work
 
+The complete next assignment is tracked in [the prioritized backlog](backlog.md).
+Brian authorized all listed work, with verified PR releases as progress lands.
+The Windows Sandbox retry is bounded across Arcade and Alienware-R13; skip
+further native work if neither passes.
+
 The repository and GitHub Pages preview are public. Codex in this continuation
 owns delivery; Brian is the decision owner. The user authorized implementation,
 provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
+
+## Increment 0.2
+
+The connected local request path passes 133 contract tests. A live Linux ARM64
+request observed provider prerequisites/capacity, selected an explicitly approved
+baseline, booted and executed a guest command. Repeating the operation reused the
+same instance; impossible resources failed before effects. The protected baseline
+was unchanged and the test instance was discarded. Graphical OS readiness,
+non-Linux live request paths and the later backlog outcomes remain separate.
 
 ## Delivered and checked
 
@@ -35,7 +49,7 @@ The provisional API and verified coverage are described in
 
 ## Preview delivery
 
-The current code passes 120 automated tests on Linux ARM64 and macOS ARM64,
+The 0.1 preview passed 120 automated tests on Linux ARM64 and macOS ARM64,
 lint/type/format checks and development hooks. Independent wheel and public Git
 installations passed all installed help/resource and deterministic validation
 checks without model credentials. Conformance reports 17 PASS, 0 FAIL, 0 SKIP.

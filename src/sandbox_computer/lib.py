@@ -57,6 +57,44 @@ def providers(state_root: Path | None = None) -> list[ProviderFacts]:
     return lifecycle.provider_facts(state_root)
 
 
+def inventory(state_root: Path | None = None) -> Inventory:
+    from sandbox_computer.capabilities.environments import environments
+
+    return environments.inventory(state_root)
+
+
+def baseline_approve(
+    identity: str,
+    revision: int,
+    license_eligible: bool,
+    no_charge: bool,
+    rationale: str,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.environments import environments
+
+    return environments.approve_baseline(identity, revision, license_eligible, no_charge, rationale, state_root)
+
+
+def select(request: EnvironmentRequest, state_root: Path | None = None, candidate_id: str | None = None):
+    from sandbox_computer.capabilities.environments import environments
+
+    return environments.select(request, state_root, candidate_id)
+
+
+def launch(
+    request: EnvironmentRequest,
+    operation_id: str,
+    owner: str,
+    state_root: Path | None = None,
+    retention: str = "destroy",
+    candidate_id: str | None = None,
+):
+    from sandbox_computer.capabilities.environments import environments
+
+    return environments.launch(request, operation_id, owner, state_root, retention, candidate_id)
+
+
 def baseline_import(name: str, spec: BootSpec, state_root: Path | None = None) -> ManagedBaseline:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 

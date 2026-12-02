@@ -86,6 +86,13 @@ class EnvironmentRequest(DataModel):
     desktop: bool = False
     network: Literal["none", "internet-only"] = "none"
     required_operations: list[Operation] = Field(default_factory=list)
+    distribution: str | None = Field(default=None, min_length=1)
+    memory_mb: int | None = Field(default=None, ge=256, le=65536)
+    cpus: int | None = Field(default=None, ge=1, le=32)
+    disk_size_gb: int | None = Field(default=None, ge=1, le=2048)
+    host_ids: list[str] = Field(default_factory=list)
+    max_hourly_cost: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    preferred_providers: list[str] = Field(default_factory=list)
 
 
 class Baseline(DataModel):
@@ -117,6 +124,13 @@ class Candidate(DataModel):
     operations: list[Operation] = Field(default_factory=list)
     restrictions: list[Restriction] = Field(default_factory=list)
     missing_prerequisites: list[str] = Field(default_factory=list)
+    distribution: str | None = None
+    memory_mb: int | None = Field(default=None, ge=256)
+    cpus: int | None = Field(default=None, ge=1)
+    disk_size_gb: int | None = Field(default=None, ge=1)
+    hourly_cost: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    evidence: list[str] = Field(default_factory=list)
+    provider_version: str | None = None
 
     @model_validator(mode="after")
     def coherent_execution(self) -> Self:
@@ -129,8 +143,14 @@ class Inventory(DataModel):
     """Explicit test or unverified reported inventory; no live verification implied."""
 
     schema_version: Literal[1] = 1
-    kind: Literal["test", "reported"]
+    kind: Literal["test", "reported", "local"]
     candidates: list[Candidate]
+    observed_at: str | None = None
+    host_id: str | None = None
+    available_memory_mb: int | None = None
+    free_storage_mb: int | None = None
+    logical_cpus: int | None = None
+    unavailable_baselines: list[dict[str, str]] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def unique_ids(self) -> Self:
@@ -158,7 +178,7 @@ class CandidateDecision(DataModel):
 class ValidationReport(DataModel):
     """Eligibility relative to supplied claims, never a containment certificate."""
 
-    inventory_kind: Literal["test", "reported"]
+    inventory_kind: Literal["test", "reported", "local"]
     evidence: Literal["supplied-inventory-only"] = "supplied-inventory-only"
     request: EnvironmentRequest
     eligible: list[Candidate]

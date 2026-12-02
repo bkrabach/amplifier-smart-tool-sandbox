@@ -36,6 +36,7 @@ class BootSpec(DataModel):
     cpus: int = Field(default=2, ge=1, le=32)
     accelerator: Literal["kvm", "tcg", "hvf"] = "kvm"
     deviations: list[str] = Field(default_factory=list)
+    distribution: str | None = None
 
 
 class ManagedBaseline(DataModel):

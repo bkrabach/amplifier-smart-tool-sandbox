@@ -14,6 +14,30 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "inventory",
+        "Observe local baseline/provider prerequisites, resources and approvals.",
+        False,
+        "capabilities/environments/skills/skill_inventory.md",
+    ),
+    Capability(
+        "baseline-approve",
+        "Record intended-use licensing and no-charge declarations for an immutable revision.",
+        False,
+        "capabilities/environments/skills/skill_baseline_approve.md",
+    ),
+    Capability(
+        "select",
+        "Resolve and rank eligible local baselines without creating a guest.",
+        False,
+        "capabilities/environments/skills/skill_select.md",
+    ),
+    Capability(
+        "launch",
+        "Select a local baseline and create one owned instance with a durable pinned choice.",
+        False,
+        "capabilities/environments/skills/skill_launch.md",
+    ),
+    Capability(
         "windows-sandbox",
         "Generate restricted configuration or use an installed native Windows Sandbox client.",
         model_backed=False,
