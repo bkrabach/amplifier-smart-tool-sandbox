@@ -72,14 +72,14 @@ def _load(store: Store, identity: str) -> TaskRecord:
     return TaskRecord.model_validate_json(row[0])
 
 
-def _authorized(store: Store, task: TaskRecord, owner: str) -> None:
+def _authorized(store: Store, task: TaskRecord, owner: str, historical: bool = False) -> None:
     if task.owner != owner:
         raise SandboxComputerError(
             "ownership-conflict",
             "This caller does not own the task.",
             "Use the recorded owner; task identities are never adopted implicitly.",
         )
-    _owned(store, task.instance_id, owner, task.generation)
+    _owned(store, task.instance_id, owner, None if historical else task.generation)
 
 
 def _edit(store: Store, identity: str, kind: str, update: Callable[[TaskRecord], dict | None]) -> TaskRecord:
@@ -212,7 +212,7 @@ def control(
 ) -> dict:
     store = Store(state_root)
     task = _load(store, identity)
-    _authorized(store, task, owner)
+    _authorized(store, task, owner, historical=action == "show")
     if action not in ("show", "cancel", "steer", "review") or after < 0:
         raise SandboxComputerError(
             "invalid-task-control",
@@ -280,6 +280,7 @@ def control(
     return {
         "task": task.model_dump(mode="json"),
         "runner_active": active,
+        "generation_applicable": store.instance(task.instance_id).generation == task.generation,
         "observed_state": ("uncertain" if task.pending else "interrupted")
         if task.state == "running" and not active
         else task.state,

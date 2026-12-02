@@ -235,6 +235,9 @@ async def test_task_owner_generation_and_profile_are_checked_before_model(enviro
     assert stale.value.code == "stale-generation"
     assert not engine.prompts
     assert not effects
+    historical = lib.task_control("task", "alice", state_root=root)
+    assert historical["task"]["generation"] == 3
+    assert not historical["generation_applicable"]
     store.save_instance(value.model_copy(update={"profile": "installer"}))
     with pytest.raises(SandboxComputerError) as profile:
         lib.task_create("another", "guest", "alice", "no", state_root=root)

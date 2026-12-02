@@ -7,7 +7,7 @@ sandbox-computer task-control --task-id check-001 --owner me
 sandbox-computer task-control --task-id check-001 --owner me --action cancel
 ```
 
-Show returns task state/history, whether the runner lock is held, observed interruption/uncertainty and at most 100 events after the cursor. Continue pagination with next_cursor through latest_cursor. Event presence establishes saved observations, not current guest health. A process interruption can leave a command pending: it may already have taken effect.
+Show returns task state/history, whether the runner lock is held, observed interruption/uncertainty and at most 100 events after the cursor. Continue pagination with next_cursor through latest_cursor. Event presence establishes saved observations, not current guest health. The current owner can read historical records after a provider-generation change; generation_applicable=false keeps them distinct, and changing control/execution remains fenced. A process interruption can leave a command pending: it may already have taken effect.
 
 Cancellation is cooperative. It stops further scheduling/model work; it does not kill or undo a guest command already started. Such a command remains uncertain until independent inspection. Python shutdown can wait for its bounded execution thread. Steering is data for the next model request, at most 20 messages; it cannot change policy or host authority. It does not restart a current request.
 

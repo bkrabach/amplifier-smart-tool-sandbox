@@ -32,7 +32,9 @@ same behavior. Read each command's packaged `--help` for all arguments.
 
 Control returns saved task state, history, runner activity and up to 100 ordered
 events after `--after CURSOR`. Use `next_cursor` until it reaches `latest_cursor`.
-Model-start/result and command-start/result are separate events. Observations are
+Model-start/result and command-start/result are separate events. The current owner
+can read historical records after a generation change; `generation_applicable`
+then becomes false and further execution/control remains fenced. Observations are
 historical; a matching owner or event does not establish current application health.
 
 | Saved outcome | Meaning and next action |
