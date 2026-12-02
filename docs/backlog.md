@@ -14,10 +14,10 @@ stop independent work. Avoid paid services or redistribution of OS media.
 |---|---|---|---|
 | A1 | Connect local discovery, selection and creation | Published in 0.2 preview | Real request creates the eligible pinned local baseline; stale or invented selection cannot launch; retries keep one identity |
 | A2 | Resource, cost, license and host requirements | Published in 0.2 preview | Hard requirements exclude unsuitable candidates before effects; capacity and declarations remain distinguishable |
-| A3 | Supported interruption recovery | 0.3 implemented/live Linux checks; publishing; wider matrix continues | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
-| A4 | Real distribution/application journeys | Queued | Ordinary Linux distribution/desktop plus representative macOS/Windows installers, failures, repair, retained evidence and cleanup |
-| A5 | Built-in Windows Sandbox bounded retry | Queued | One fresh bounded pass across Arcade and Alienware-R13; qualify desktop/restrictions/cleanup if successful, otherwise explicitly skip further native work |
-| B1 | Meaningful desktop readiness | Queued | Separate display, OS boot, login and application readiness observations |
+| A3 | Supported interruption recovery | Published in 0.3; wider matrix continues | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
+| A4 | Real distribution/application journeys | In progress: installed Ubuntu desktop/clone; applications continue | Ordinary Linux distribution/desktop plus representative macOS/Windows installers, failures, repair, retained evidence and cleanup |
+| A5 | Built-in Windows Sandbox bounded retry | Bounded pass complete: one real desktop; automated client lifecycle unqualified | One fresh bounded pass across Arcade and Alienware-R13; qualify desktop/restrictions/cleanup if successful, otherwise explicitly skip further native work |
+| B1 | Meaningful desktop readiness | 0.4 implemented; live/installed checks in progress | Separate display, OS boot, login and application readiness observations |
 | B2 | Restricted Internet policy | Queued | Internet works while host/LAN/metadata/IPv6/DNS/proxy bypass attempts remain denied |
 | B3 | Autonomous-work threat profiles | Queued | Explicit threat/exception/credential model, provider tests and complementary review before stronger claims |
 | B4 | Atomic scoped guest staging | Queued | Concurrent guest path mutation cannot redirect staging; bounded host outputs and provenance preserved |

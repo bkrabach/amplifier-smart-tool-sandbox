@@ -1,6 +1,6 @@
 [project]
 name = "sandbox-computer"
-version = "0.3.0"
+version = "0.4.0"
 description = "Manage isolated guest computers and bounded model-driven experiments"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]

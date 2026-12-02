@@ -1,5 +1,6 @@
 """Native-provider contracts; fake clients are not live Windows qualification."""
 
+from types import SimpleNamespace
 import uuid
 from xml.etree import ElementTree as ET
 
@@ -137,6 +138,31 @@ def test_malformed_native_list_is_rejected(monkeypatch):
     with pytest.raises(SandboxComputerError) as invalid:
         provider.sessions()
     assert invalid.value.code == "native-response-unsupported"
+
+
+@pytest.mark.parametrize("action", ["start", "stop", "connect", "list"])
+def test_empty_success_ack_is_limited_to_effect_commands(monkeypatch, action):
+    provider = native.WindowsSandboxProvider()
+    provider.binary = "wsb.exe"
+    provider.edition = "Professional"
+    monkeypatch.setattr(native.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="", stderr=""))
+    if action == "list":
+        with pytest.raises(SandboxComputerError) as error:
+            provider.command([action])
+        assert error.value.code == "native-response-unsupported"
+    else:
+        assert provider.command([action])["response"] == "empty-success"
+
+
+def test_native_private_acl_checks_owner_independently_of_owner_rights():
+    user = "S-1-12-1-1-2-3-4"
+    acl = {"user": user, "owner": user, "allow": [user, "S-1-3-4", "S-1-5-18", "S-1-5-32-544"]}
+    assert native._private_acl(acl)
+    assert not native._private_acl({**acl, "owner": "S-1-5-21-foreign"})
+    for sid in ("S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-21-foreign"):
+        assert not native._private_acl({**acl, "allow": [*acl["allow"], sid]})
+    for malformed in ({}, {**acl, "allow": user}, {**acl, "allow": []}, {**acl, "allow": [None]}):
+        assert not native._private_acl(malformed)
 
 
 @pytest.mark.parametrize("edition", ["Core", "ServerStandard", "unknown"])

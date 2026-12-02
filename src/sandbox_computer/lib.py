@@ -5,6 +5,7 @@ from pathlib import Path
 from sandbox_computer.capabilities.agent.agent import Verification
 from sandbox_computer.capabilities.discover import discover as discovery
 from sandbox_computer.capabilities.plan.plan import Plan
+from sandbox_computer.capabilities.readiness.readiness import ReadinessChecks
 from sandbox_computer.capabilities.sources.sources import SourceRecord
 from sandbox_computer.capabilities.validate import validate as validation
 from sandbox_computer.core import manifest
@@ -295,3 +296,21 @@ def recover(
     from sandbox_computer.capabilities.recovery import recovery
 
     return recovery.recover(instance_id, owner, generation, resolution, state_root)
+
+
+def readiness(
+    instance_id: str,
+    owner: str,
+    checks: ReadinessChecks | None = None,
+    state_root: Path | None = None,
+    history: bool = False,
+) -> dict:
+    from sandbox_computer.capabilities.readiness import readiness as operation
+
+    return operation.readiness(instance_id, owner, checks, state_root, history)
+
+
+def parse_readiness_checks(content: str) -> ReadinessChecks:
+    from sandbox_computer.core.parsing import parse_model
+
+    return parse_model(ReadinessChecks, content, "ReadinessChecks")

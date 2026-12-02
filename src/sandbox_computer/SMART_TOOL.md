@@ -1,7 +1,7 @@
 ---
 smart_tool_format: 1
 name: sandbox-computer
-version: 0.3.0
+version: 0.4.0
 description: Manage isolated guest computers and bounded model-driven experiments
 use_cases:
   - Test installers and guest commands in independently cloned computers
@@ -12,6 +12,10 @@ platforms:
   - macos
   - windows
 requires:
+  - name: Windows Sandbox feature and client
+    purpose: Optional native disposable Windows desktops; automated client lifecycle remains experimental
+    install: https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install
+    optional: true
   - name: QEMU
     purpose: Managed guest operations with the QEMU adapter
     install: https://www.qemu.org/download/

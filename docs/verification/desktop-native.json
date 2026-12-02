@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-02",
+  "release": "0.4.0-preview-candidate",
+  "automated_tests": 162,
+  "observations": [
+    {
+      "path": "Linux x86-64 / QEMU 10.2.3 / KVM",
+      "source": {
+        "url": "https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso",
+        "checksum_source": "https://releases.ubuntu.com/26.04.1/SHA256SUMS",
+        "sha256": "601e30fbf5d97759367c632e2c33630665039b7e2158fd068403da3ccf1bda1f",
+        "verification": "SHA256 against official HTTPS manifest; no GPG claim"
+      },
+      "configuration": {
+        "memory_mb": 6144,
+        "cpus": 2,
+        "disk_gb": 48,
+        "network": "no virtual NIC",
+        "guest_command_agent": false,
+        "host_directory_mounts": false
+      },
+      "observed": [
+        "official offline desktop installation completed",
+        "stopped capture strips installer media",
+        "independent installed clone boots GNOME desktop",
+        "installed /etc/os-release identifies Ubuntu 26.04.1 LTS",
+        "uname reports x86_64",
+        "local account and first-login onboarding",
+        "only loopback interface",
+        "pkgconf and GCC absent before preparation"
+      ],
+      "limits": [
+        "account/autologin and onboarding are explicit deviations from first-boot fidelity",
+        "registry baseline identity still requires a separate durable verification workflow",
+        "application failure/repair still in progress",
+        "no guest-agent or developer helper silently installed"
+      ],
+      "measurements": {
+        "clone_to_display_channel_seconds": 17.268386377952993,
+        "measurement_scope": "provider/display acknowledgement only, not time to desktop"
+      }
+    },
+    {
+      "path": "built-in Windows Sandbox / two Windows x64 hosts",
+      "observed": [
+        "one host initialization failed",
+        "one actual restricted native desktop",
+        "guest Windows 11 Enterprise x64 build 26100 on host build 26300",
+        "Store client version 0.8.114.0",
+        "ExistingLogin guest command succeeds",
+        "no present network adapters; four hidden pseudo adapters Not Present",
+        "no tested host profile or SMB mapping",
+        "bounded host-canary, metadata and public IPv4/IPv6 TCP attempts denied",
+        "working host listener self-check and no guest connection received",
+        "installed tool rejects another launch while existing session present",
+        "native stop completed but returned empty success",
+        "all project windows/helpers closed; unrelated service preserved",
+        "candidate accepts default new private Windows ACL with owner rights"
+      ],
+      "contradictions": [
+        "first hidden-adapter count check failed; diagnosis showed absent pseudo adapters and corrected checks passed",
+        "modern session list returned cancelled gRPC after close; one owned-helper cleanup did not repair it"
+      ],
+      "limits": [
+        "automatic managed native lifecycle remains experimental",
+        "no independent clipboard, Protected Client or broad hostile-guest attestation",
+        "no reproducible startup benchmark",
+        "no host reboot or feature enablement performed"
+      ]
+    }
+  ],
+  "private_evidence": "Exact receipts, screenshots and owned resource identities retained privately; no raw endpoints, credentials or OS media published."
+}

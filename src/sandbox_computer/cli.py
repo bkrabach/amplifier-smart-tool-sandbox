@@ -283,6 +283,22 @@ def desktop(
     _emit(lib.desktop(instance_id, state_root))
 
 
+@app.command()
+def readiness(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    checks: Annotated[Path | None, typer.Option(help="Explicit caller-owned guest readiness checks JSON.")] = None,
+    history: Annotated[bool, typer.Option(help="Return latest observations and current-run applicability.")] = False,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Observe display, OS boot, login and application readiness separately."""
+    _emit(
+        lib.readiness(
+            instance_id, owner, lib.parse_readiness_checks(_read(checks)) if checks else None, state_root, history
+        )
+    )
+
+
 @app.command("exec")
 def execute(
     instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],

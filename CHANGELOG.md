@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.0 — readiness and desktop qualification (preview)
+
+- Observe display, OS boot, login and application checks independently; record durable results scoped to an exact instance and provider generation. Historical success is never a fresh readiness assertion.
+- Keep uninstrumented desktops uninstrumented: guest command checks report unavailable without an explicitly disclosed agent.
+- Accept empty successful acknowledgements from native Windows start/stop/connect commands while still checking session presence/absence. Lists still require valid JSON.
+- Recognize the Windows OWNER RIGHTS permission entry only when the actual owner is independently the current user, SYSTEM or Administrators; broader entries and foreign owners still fail.
+- Record the bounded two-host native Windows retry: an actual restricted desktop and guest/network checks succeeded on one host; the modern client became unhealthy after close, so automatic native lifecycle remains experimental.
+
+
 ## 0.3.0 — explicit operation recovery (preview)
 
 - Record pending lifecycle/preparation/capture effects before provider operations.
