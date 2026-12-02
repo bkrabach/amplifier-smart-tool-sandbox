@@ -14,6 +14,12 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "policy",
+        "Describe enforced threat profiles, assumptions, credential boundaries and unavailable guarantees.",
+        False,
+        "capabilities/policy/skills/skill_policy.md",
+    ),
+    Capability(
         "readiness",
         "Observe display, boot, login and application readiness independently.",
         False,

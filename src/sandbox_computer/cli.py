@@ -154,6 +154,16 @@ def _emit(value: object) -> None:
 
 
 @app.command()
+def policy(
+    profile: Annotated[
+        str, typer.Option(help="installer, automation or unavailable hostile-guest profile.")
+    ] = "installer",
+) -> None:
+    """Describe threat assumptions, enforced boundaries and explicit limitations."""
+    _emit(lib.policy(profile))
+
+
+@app.command()
 def providers(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
     """Discover installed providers and adapter limitations. Deterministic."""
     _emit(lib.providers(state_root))
@@ -197,13 +207,20 @@ def acquire(
     network: Annotated[
         str, typer.Option(help="none (default) or internet-only for an explicitly prepared Linux QEMU proxy baseline.")
     ] = "none",
+    profile: Annotated[
+        str, typer.Option(help="Explicit installer (default) or offline prepared automation profile.")
+    ] = "installer",
     stopped: Annotated[
         bool, typer.Option(help="Clone without starting, for first-boot onboarding or inspection.")
     ] = False,
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
 ) -> None:
     """Clone and start an independent instance; report guest-agent or display-channel readiness."""
-    _emit(lib.acquire(baseline, operation_id, owner, revision, retention, network, state_root, start=not stopped))
+    _emit(
+        lib.acquire(
+            baseline, operation_id, owner, revision, retention, network, state_root, start=not stopped, profile=profile
+        )
+    )
 
 
 @app.command("prepare-macos")
@@ -325,9 +342,10 @@ def transfer(
     owner: Annotated[str, typer.Option(help="Current work owner.")],
     source: Annotated[Path | None, typer.Option(help="Authorized regular host input for upload only.")] = None,
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+    generation: Annotated[int | None, typer.Option(help="Optional current ownership generation fence.")] = None,
 ) -> None:
     """Stage bounded files without host mounts or automatic adoption."""
-    _emit(lib.transfer(instance_id, direction, guest_path, owner, source, state_root))
+    _emit(lib.transfer(instance_id, direction, guest_path, owner, source, state_root, generation))
 
 
 @app.command("source-resolve")

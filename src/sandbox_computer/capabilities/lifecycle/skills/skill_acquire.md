@@ -9,6 +9,7 @@ Creates an independent clone and starts it by default. --stopped deliberately sk
 - `--owner`: Explicit work owner.
 - `--revision`: Pinned baseline revision; latest recorded when omitted.
 - `--retention`: destroy, retain-on-failure, persistent or park.
+- `--profile`: installer (default), automation for a prepared offline Linux QEMU guest, or unavailable hostile-guest. Read policy --help before choosing.
 - `--network`: none (default), or internet-only for a disclosed Linux QEMU Python3/QGA proxy baseline.
 - `--stopped`, `--no-stopped`: Clone without starting, for first-boot onboarding or inspection.
 - `--state-root`: Private managed state directory.

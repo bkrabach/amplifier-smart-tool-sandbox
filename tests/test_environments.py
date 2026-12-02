@@ -103,6 +103,33 @@ def test_approved_request_launches_once_and_pins_revision_across_new_imports(loc
     assert lib.select(request, state).candidate.baseline.revision == 2
 
 
+def test_legacy_default_request_fingerprints_and_approval_remain_usable(local):
+    import hashlib
+    import json
+
+    state, _, _spec, request, calls = local
+    approval = approve(state)
+    # Simulate the exact spec JSON approved by0.6 before guest_python existed.
+    approval["spec_sha256"] = hashlib.sha256(
+        Store(state).baseline("probe").spec.model_dump_json(exclude={"guest_python"}).encode()
+    ).hexdigest()
+    with Store(state).connection() as db:
+        db.execute("UPDATE baseline_approvals SET data=?", (json.dumps(approval),))
+    first = lib.launch(request, "legacy-compatible", "owner", state)
+    old_request = request.model_dump(mode="json")
+    del old_request["profile"]
+    old_fingerprint = hashlib.sha256(
+        json.dumps([old_request, "owner", "destroy", None], sort_keys=True).encode()
+    ).hexdigest()
+    with Store(state).connection() as db:
+        stored = db.execute(
+            "SELECT fingerprint FROM launch_requests WHERE operation_id='legacy-compatible'"
+        ).fetchone()[0]
+    assert stored == old_fingerprint
+    assert lib.launch(request, "legacy-compatible", "owner", state).instance.id == first.instance.id
+    assert calls == ["clone", "start"]
+
+
 @pytest.mark.parametrize(
     "change",
     [{"memory_mb": 1024}, {"cpus": 2}, {"disk_size_gb": 3}, {"host_ids": ["other"]}, {"distribution": "different"}],

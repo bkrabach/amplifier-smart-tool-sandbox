@@ -17,6 +17,8 @@ def signature(binary: str, spec: BootSpec, executable_digest: str | None = None)
     boot_spec = spec.model_dump(mode="json")
     if not spec.network_proxy:
         boot_spec.pop("network_proxy", None)  # Preserve offline signatures from registry v3.
+    if not spec.guest_python:
+        boot_spec.pop("guest_python", None)
     value = {
         "binary_sha256": executable_digest or digest(Path(binary)),
         "host_architecture": platform.machine(),

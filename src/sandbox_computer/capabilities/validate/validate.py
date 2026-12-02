@@ -2,6 +2,7 @@
 
 from pydantic import ValidationError
 
+from sandbox_computer.capabilities.policy.policy import policy
 from sandbox_computer.schemas import (
     Candidate,
     CandidateDecision,
@@ -87,6 +88,28 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
     def reject(code: str, message: str, remedy: str) -> None:
         reasons.append(Exclusion(code=code, message=message, remedy=remedy))
 
+    profile = policy(request.profile)
+    if (
+        not profile.available
+        or request.profile not in candidate.profiles
+        or request.network not in profile.network_choices
+    ):
+        reject(
+            "profile-ineligible",
+            "requested threat profile is unavailable or incompatible with this candidate/network",
+            "Inspect policy and select an explicitly eligible environment; no stronger protection is inferred from a VM label.",
+        )
+    if request.profile == "automation" and (
+        candidate.provider != "qemu"
+        or candidate.guest_os != "linux"
+        or candidate.baseline.fidelity != "prepared"
+        or "exec" not in candidate.operations
+    ):
+        reject(
+            "profile-ineligible",
+            "automation requires a prepared Linux QEMU guest command channel",
+            "Choose the disclosed prepared runtime; a profile label cannot add unsupported provider operations.",
+        )
     for field in ("guest_os", "guest_architecture", "execution_mode", "guest_release", "isolation"):
         wanted, offered = getattr(request, field), getattr(candidate, field)
         if wanted is not None and wanted != offered:

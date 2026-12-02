@@ -1,6 +1,7 @@
 """Bounded regular-file staging; guest paths never become host destinations."""
 
 import base64
+from contextlib import suppress
 import hashlib
 import json
 import os
@@ -10,11 +11,10 @@ import uuid
 
 from sandbox_computer.capabilities.lifecycle.lifecycle import _owned
 from sandbox_computer.providers.qemu import QemuProvider
-from sandbox_computer.providers.qmp import QMP
 from sandbox_computer.runtime.store import Store, digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
-MAX_BYTES = 16 * 1024 * 1024
+MAX_BYTES = 4 * 1024 * 1024
 
 
 def _guest_path(path: str, windows: bool) -> str:
@@ -39,13 +39,102 @@ def _guest_path(path: str, windows: bool) -> str:
                 "Transfers are scoped to /workspace/ inside the guest.",
                 "Use an explicit file below the guest staging root.",
             )
-    if ".." in value.parts or "\x00" in path:
+    if ".." in value.parts or "\x00" in path or len(os.fsencode(path)) > 1024:
         raise SandboxComputerError(
             "unsafe-guest-path",
             "Traversal and NUL bytes are forbidden.",
             "Use a normalized file path below the guest staging root.",
         )
     return str(value)
+
+
+def _input_content(source: Path | None) -> bytes:
+    if source is None:
+        raise SandboxComputerError(
+            "missing-input", "Upload source is required.", "Name an authorized regular host file."
+        )
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+                raise ValueError("Not a bounded regular file")
+            with os.fdopen(fd, "rb", closefd=False) as file:
+                content = file.read(MAX_BYTES + 1)
+            if len(content) > MAX_BYTES or len(content) != info.st_size:
+                raise ValueError("Input changed size")
+            return content
+        finally:
+            os.close(fd)
+    except (OSError, ValueError) as error:
+        raise SandboxComputerError(
+            "unsafe-input",
+            "Upload needs a stable regular file of at most4MiB without a final symlink.",
+            "Split larger artifacts or use explicit read-only installer media; no guest input was written.",
+        ) from error
+
+
+def _guest_result(result, direction: str, content: bytes) -> tuple[dict, bytes]:
+    if result.exit_code:
+        try:
+            failure = json.loads(result.stderr)
+            code = failure.get("code")
+        except (ValueError, TypeError, AttributeError, RecursionError):
+            code = None
+        allowed = {
+            "atomic-staging-unavailable",
+            "unsafe-guest-path",
+            "unsafe-guest-file",
+            "input-too-large",
+            "artifact-too-large",
+            "guest-target-exists",
+            "guest-path-missing",
+            "guest-file-access-denied",
+            "transfer-incomplete",
+            "uncertain-transfer-effect",
+            "invalid-transfer",
+            "guest-transfer-failed",
+        }
+        named = code if isinstance(code, str) and code in allowed else "guest-transfer-failed"
+        raise SandboxComputerError(
+            named,
+            "The atomic guest file operation did not complete reliably.",
+            "Inspect the owned guest before retrying. Existing targets are never overwritten; use a fresh path. "
+            "The prepared Linux Python3 runtime, openat2 and anonymous-file/link capability are required; no weaker fallback occurs.",
+            details={"guest_exit_code": result.exit_code, "stderr": result.stderr[-2048:]},
+        )
+    try:
+        value = json.loads(result.stdout)
+        if not isinstance(value, dict) or value.get("direction") != direction:
+            raise ValueError("Invalid transfer result")
+        if type(value.get("bytes")) is not int or not 0 <= value["bytes"] <= MAX_BYTES:
+            raise ValueError("Invalid count")
+        scope = value.get("scope")
+        required = {"root_device", "root_inode", "parent_device", "parent_inode", "resolution"}
+        if direction == "export":
+            required |= {"file_device", "file_inode"}
+        if not isinstance(scope, dict) or set(scope) != required:
+            raise ValueError("Invalid descriptor scope observation")
+        if not isinstance(scope["resolution"], str) or len(scope["resolution"]) > 256:
+            raise ValueError("Unbounded scope description")
+        if any(type(scope[key]) is not int or not 0 <= scope[key] < 2**64 for key in required - {"resolution"}):
+            raise ValueError("Invalid descriptor identity")
+        if direction == "upload":
+            data = content
+        else:
+            encoded = value["data"]
+            if not isinstance(encoded, str) or len(encoded) > ((MAX_BYTES + 2) // 3) * 4:
+                raise ValueError("Encoded output exceeds its bound")
+            data = base64.b64decode(encoded, validate=True)
+        if len(data) != value["bytes"] or hashlib.sha256(data).hexdigest() != value.get("sha256"):
+            raise ValueError("Transfer checksum/count mismatch")
+        return value, data
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+        raise SandboxComputerError(
+            "malformed-transfer-response",
+            "Guest transfer output did not pass independent bounds/count/checksum checks.",
+            "Retain the guest and inspect the requested path; no partial host output was accepted and no write is replayed.",
+        ) from error
 
 
 def transfer(
@@ -55,172 +144,128 @@ def transfer(
     owner: str,
     source: Path | None = None,
     state_root: Path | None = None,
+    generation: int | None = None,
 ) -> dict[str, object]:
+    if direction not in ("upload", "export"):
+        raise SandboxComputerError(
+            "invalid-transfer", "Transfer direction must be upload or export.", "Choose a supported operation."
+        )
     store = Store(state_root)
     with store.lock(identity):
-        value = _owned(store, identity, owner, None)
+        value = _owned(store, identity, owner, generation)
+        if value.pending_action is not None:
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "A pending lifecycle operation blocks file staging.",
+                "Inspect and recover the existing operation before another guest effect.",
+            )
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
-        if baseline.spec.provider != "qemu" or not baseline.spec.guest_agent:
+        spec = baseline.spec
+        if (
+            spec.provider != "qemu"
+            or spec.guest_os != "linux"
+            or not spec.guest_agent
+            or not (spec.guest_python or spec.network_proxy)
+        ):
             raise SandboxComputerError(
-                "unsupported-operation",
-                "File staging requires an explicitly prepared QEMU guest-agent baseline.",
-                "Use an instrumented baseline; no host mount or helper is enabled implicitly.",
+                "atomic-staging-unavailable",
+                "Atomic staging requires an explicitly prepared Linux QEMU/Python3/QGA runtime.",
+                "Use a disclosed prepared runtime; clean or Windows guests never fall back to a check-then-open file transfer.",
             )
-        path = _guest_path(guest_path, baseline.spec.guest_os == "windows")
-        if baseline.spec.guest_os == "windows":
-            raise SandboxComputerError(
-                "unsupported-operation",
-                "Windows no-follow file staging is not qualified.",
-                "Keep the artifact in the guest until this boundary is supported.",
-            )
+        path = _guest_path(guest_path, False)
         provider = QemuProvider(store.root)
         if provider.status(identity) != "running":
             raise SandboxComputerError(
                 "invalid-state", "Transfers require a running guest.", "Inspect and explicitly start or resume it."
             )
-        if direction == "upload":
-            if source is None:
+        content = _input_content(source) if direction == "upload" else b""
+        header = {
+            "direction": direction,
+            "path": path,
+            "bytes": len(content),
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+        payload = json.dumps(header).encode() + b"\n" + content
+        helper = Path(__file__).with_name("guest_transfer.py").read_text()
+        try:
+            result = provider.execute(identity, ["/usr/bin/python3", "-I", "-c", helper], 60, input_data=payload)
+            observed, data = _guest_result(result, direction, content)
+        except SandboxComputerError as error:
+            if direction == "upload" and error.code in {
+                "uncertain-provider-effect",
+                "guest-command-timeout",
+                "guest-output-truncated",
+                "malformed-guest-response",
+                "malformed-transfer-response",
+                "uncertain-transfer-effect",
+                "provider-operation-failed",
+            }:
                 raise SandboxComputerError(
-                    "missing-input", "Upload source is required.", "Name an authorized regular host file."
-                )
-            try:
-                fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            except OSError as error:
-                raise SandboxComputerError(
-                    "unsafe-input",
-                    "Cannot open the named regular upload file without following a link.",
-                    "Use an existing authorized regular file.",
+                    "uncertain-transfer-effect",
+                    "The new guest file may have been published before its acknowledgement was lost or rejected.",
+                    "Explicitly export and compare the target with the expected checksum before retrying; no write is replayed.",
+                    details={
+                        "instance_id": identity,
+                        "generation": value.generation,
+                        "guest_path": path,
+                        "expected_bytes": len(content),
+                        "expected_sha256": hashlib.sha256(content).hexdigest(),
+                        "cause": error.code,
+                    },
                 ) from error
-            try:
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
-                    raise SandboxComputerError(
-                        "unsafe-input",
-                        "Only regular files of at most 16 MiB may be staged.",
-                        "Split large artifacts and never provide links, directories or devices.",
-                    )
-                with os.fdopen(fd, "rb", closefd=False) as file:
-                    content = file.read(MAX_BYTES + 1)
-                if len(content) > MAX_BYTES:
-                    raise SandboxComputerError(
-                        "input-too-large",
-                        "The input grew beyond its bound.",
-                        "Use a stable regular file of at most 16 MiB.",
-                    )
-            finally:
-                os.close(fd)
-            checked = provider.execute(
-                identity,
-                [
-                    "/bin/sh",
-                    "-c",
-                    'test ! -L "$1" && { test ! -e "$1" || test -f "$1"; } && case "$(realpath "$(dirname "$1")")" in /workspace|/workspace/*) exit 0;; *) exit 1;; esac',
-                    "upload-scope",
-                    path,
-                ],
-                10,
-            )
-            if checked.exit_code:
-                raise SandboxComputerError(
-                    "unsafe-guest-path",
-                    "Upload destination is a link or outside guest staging.",
-                    "Use a regular file in a real directory below /workspace.",
-                )
-            with QMP(provider.socket(identity, "agent"), guest_agent=True) as agent:
-                handle = agent.call("guest-file-open", {"path": path, "mode": "wb"})
-                try:
-                    for offset in range(0, len(content), 32768):
-                        data = content[offset : offset + 32768]
-                        result = agent.call(
-                            "guest-file-write", {"handle": handle, "buf-b64": base64.b64encode(data).decode()}
-                        )
-                        if result.get("count") != len(data):
-                            raise SandboxComputerError(
-                                "transfer-incomplete",
-                                "Guest accepted only part of the upload.",
-                                "Inspect the staged guest file before another operation.",
-                            )
-                finally:
-                    agent.call("guest-file-close", {"handle": handle})
+            raise
+        if direction == "upload":
             return {
                 "instance_id": identity,
+                "generation": value.generation,
                 "guest_path": path,
                 "bytes": len(content),
                 "sha256": hashlib.sha256(content).hexdigest(),
-                "direction": "upload",
+                "direction": direction,
+                "guest_scope_observation": observed["scope"],
+                "next_step": "Inspect the newly created guest file; a moved opened directory is not its replacement.",
             }
-        if direction != "export":
-            raise SandboxComputerError(
-                "invalid-transfer",
-                "Transfer direction must be upload or export.",
-                "Use an explicit supported transfer operation.",
-            )
-        if baseline.spec.guest_os == "windows":
-            raise SandboxComputerError(
-                "unsupported-operation",
-                "Windows no-follow export qualification is not yet established.",
-                "Keep the Windows artifact in the guest; do not silently weaken path checks.",
-            )
-        # The guest may return arbitrary data, but cannot choose or overwrite any host path.
-        checked = provider.execute(
-            identity,
-            [
-                "/bin/sh",
-                "-c",
-                'test -f "$1" && test ! -L "$1" && case "$(realpath "$1")" in /workspace/*) exit 0;; *) exit 1;; esac',
-                "scope-check",
-                path,
-            ],
-            10,
-        )
-        if checked.exit_code:
-            raise SandboxComputerError(
-                "unsafe-guest-path",
-                "The guest artifact is not an in-scope regular file.",
-                "Export an explicit regular file below /workspace without links or traversal.",
-            )
         staging = store.root / "staging" / ("export-" + uuid.uuid4().hex)
         staging.mkdir(mode=0o700)
         destination = staging / "artifact"
-        count = 0
         try:
-            with destination.open("xb") as output, QMP(provider.socket(identity, "agent"), guest_agent=True) as agent:
-                handle = agent.call("guest-file-open", {"path": path, "mode": "rb"})
-                try:
-                    while True:
-                        block = agent.call("guest-file-read", {"handle": handle, "count": 32768})
-                        data = base64.b64decode(block.get("buf-b64", ""), validate=True)
-                        count += len(data)
-                        if count > MAX_BYTES:
-                            raise SandboxComputerError(
-                                "artifact-too-large",
-                                "Export exceeded 16 MiB.",
-                                "Select a bounded artifact; the partial host output was removed.",
-                            )
-                        output.write(data)
-                        if block.get("eof"):
-                            break
-                        if not data:
-                            raise SandboxComputerError(
-                                "transfer-incomplete",
-                                "Guest read returned no progress.",
-                                "Inspect the guest artifact and retry explicitly.",
-                            )
-                finally:
-                    agent.call("guest-file-close", {"handle": handle})
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
             provenance = {
                 "instance_id": identity,
+                "generation": value.generation,
                 "baseline_id": value.baseline_id,
                 "baseline_revision": value.baseline_revision,
                 "guest_path": path,
                 "artifact": str(destination),
-                "bytes": count,
+                "bytes": len(data),
                 "sha256": digest(destination),
                 "exported_at": now(),
-                "authority": "staged-data-only; never executed or applied on host",
+                "guest_scope_observation": observed["scope"],
+                "authority": "untrusted staged data only; guest observations are not attestation",
+                "next_step": "Review the artifact independently before any separate authorized host application or execution.",
             }
-            (staging / "provenance.json").write_text(json.dumps(provenance, indent=2))
+            receipt = os.open(staging / "provenance.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(receipt, "w") as output:
+                json.dump(provenance, output, indent=2)
+                output.flush()
+                os.fsync(output.fileno())
             return provenance
+        except OSError as error:
+            with suppress(OSError):
+                destination.unlink(missing_ok=True)
+                (staging / "provenance.json").unlink(missing_ok=True)
+            raise SandboxComputerError(
+                "artifact-staging-failed",
+                "The checked export could not be committed to private host staging.",
+                "Inspect private staging capacity/permissions and any retained partial data before explicitly continuing.",
+                details={"staging_directory": str(staging)},
+            ) from error
         except BaseException:
-            destination.unlink(missing_ok=True)
+            with suppress(OSError):
+                destination.unlink(missing_ok=True)
+                (staging / "provenance.json").unlink(missing_ok=True)
             raise

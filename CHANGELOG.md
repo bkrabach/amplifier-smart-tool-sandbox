@@ -1,5 +1,26 @@
 # Changes
 
+## 0.7.0 — explicit task profiles and atomic staging (preview)
+
+- Carry installer/automation profiles through requests, inventory, selection and
+  owned instances. Refuse the unavailable hostile-guest profile even when supplied
+  inventory claims support. Model tasks require a prepared offline automation instance.
+- Replace check-then-open guest file transfer with a one-shot Linux Python3/QGA
+  helper using openat2 and held descriptors. Uploads publish anonymous files to new
+  names atomically; exports read one held regular file. No weaker fallback.
+- Bound transfers to 4 MiB, independently check exported count/hash, retain private
+  provenance and fence ownership/generation. Lost upload acknowledgements report
+  uncertain effects and expected hashes without replaying the write.
+- Upgrade private metadata to format 5 after backup. Preserve existing default
+  request identities and exact-revision approvals; enabled preparation flags are
+  never discarded for compatibility. Do not use 0.6 or earlier on upgraded state.
+
+Validation: 222 automated tests and live Linux ARM64/KVM checks for 4 MiB round
+trip, refused overwrite/link/FIFO/mount crossing, concurrent path mutation and
+lost acknowledgement recovery. Guest root/kernel remains trusted for these
+filesystem observations; no hostile-kernel or hypervisor certification is claimed.
+See [the staging evidence](docs/verification/staging.json).
+
 ## 0.6.0 — restricted web access (preview)
 
 - Add explicit Linux QEMU SOCKS5 web access through a disclosed prepared Python3/QGA guest helper and a bounded virtio serial channel. No guest NIC, host listener/mount/credential, NAT fallback or weaker QEMU process filter.

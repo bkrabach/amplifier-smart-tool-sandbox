@@ -56,6 +56,13 @@ GuestOS = Literal["macos", "windows", "linux"]
 Architecture = Literal["arm64", "x86_64", "x86_32"]
 ExecutionMode = Literal["native", "emulated"]
 Fidelity = Literal["first-boot", "minimally-onboarded", "prepared"]
+ThreatProfile = Literal["installer", "automation", "hostile-guest"]
+
+
+def _default_profiles() -> list[ThreatProfile]:
+    return ["installer"]
+
+
 Isolation = Literal["workspace", "container", "vm", "emulated-vm"]
 Operation = Literal["clone", "start", "stop", "suspend", "resume", "destroy", "desktop", "exec"]
 Restriction = Literal[
@@ -85,6 +92,7 @@ class EnvironmentRequest(DataModel):
     isolation: Isolation = "vm"
     desktop: bool = False
     network: Literal["none", "internet-only"] = "none"
+    profile: ThreatProfile = "installer"
     required_operations: list[Operation] = Field(default_factory=list)
     distribution: str | None = Field(default=None, min_length=1)
     memory_mb: int | None = Field(default=None, ge=256, le=65536)
@@ -131,6 +139,7 @@ class Candidate(DataModel):
     hourly_cost: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     evidence: list[str] = Field(default_factory=list)
     provider_version: str | None = None
+    profiles: list[ThreatProfile] = Field(default_factory=_default_profiles)
 
     @model_validator(mode="after")
     def coherent_execution(self) -> Self:

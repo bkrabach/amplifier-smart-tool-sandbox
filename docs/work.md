@@ -11,6 +11,26 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.7
+
+Explicit installer and prepared-automation profiles now flow through request
+selection and instance creation. Hostile-guest containment remains unavailable;
+supplied inventory cannot enable it. Current model tasks require a prepared
+offline automation instance before model setup. See [authority and exceptions](profiles.md).
+
+Atomic Linux staging uses openat2/held descriptors and anonymous no-overwrite
+publication instead of a guest check followed by a separate file open. The bound
+is 4 MiB and the guest needs explicitly declared Python3/QGA plus the documented
+kernel/filesystem privileges. Unsupported guests fail. An opened directory's
+identity is the scope even if its name moves; guest root/kernel is trusted.
+
+Live checks passed for size limits, existing targets, links, FIFO, bind mount,
+48 concurrent-mutator operations with unchanged outside canary, and lost upload
+acknowledgement followed by independent export. The test VM was discarded and
+protected baselines rehashed unchanged. Installation/release checks are recorded
+in [the staging evidence](verification/staging.json); [the backlog](backlog.md)
+continues with durable task control.
+
 ## Increment 0.6
 
 A prepared Linux QEMU guest can explicitly request SOCKS5 access to public IPv4

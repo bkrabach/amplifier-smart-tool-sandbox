@@ -392,9 +392,20 @@ class QemuProvider:
         finally:
             os.close(fd)
 
-    def execute(self, identity: str, argv: list[str], timeout: float) -> ExecutionResult:
+    def execute(
+        self, identity: str, argv: list[str], timeout: float, input_data: bytes | None = None
+    ) -> ExecutionResult:
+        if input_data is not None and len(input_data) > 5 * 1024 * 1024:
+            raise SandboxComputerError(
+                "guest-input-too-large",
+                "Guest command input exceeds5MiB.",
+                "Use bounded file staging or explicit read-only media.",
+            )
         with QMP(self.socket(identity, "agent"), timeout=3, guest_agent=True) as agent:
-            result = agent.call("guest-exec", {"path": argv[0], "arg": argv[1:], "capture-output": True})
+            arguments = {"path": argv[0], "arg": argv[1:], "capture-output": True}
+            if input_data is not None:
+                arguments["input-data"] = base64.b64encode(input_data).decode()
+            result = agent.call("guest-exec", arguments)
             pid = result["pid"]
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:

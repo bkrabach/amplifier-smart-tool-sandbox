@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from sandbox_computer.schemas import Architecture, DataModel, Fidelity, GuestOS
+from sandbox_computer.schemas import Architecture, DataModel, Fidelity, GuestOS, ThreatProfile
 
 
 class BootSpec(DataModel):
@@ -31,6 +31,7 @@ class BootSpec(DataModel):
     kernel_args: str = "console=ttyAMA0"
     guest_agent: bool = False
     network_proxy: bool = False
+    guest_python: bool = False
     desktop: bool = False
     provider_image: str | None = None
     memory_mb: int = Field(default=1024, ge=256, le=65536)
@@ -61,6 +62,7 @@ class ManagedInstance(DataModel):
     state: Literal["creating", "stopped", "starting", "running", "suspended", "failed", "unknown", "destroyed"]
     retention: Literal["destroy", "retain-on-failure", "persistent", "park"] = "destroy"
     network: Literal["none", "internet-only"] = "none"
+    profile: ThreatProfile = "installer"
     pid: int | None = None
     process_identity: str | None = None
     created_at: str
