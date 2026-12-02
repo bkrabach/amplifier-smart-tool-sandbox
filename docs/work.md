@@ -1,45 +1,68 @@
 # Current work
 
-The public repository is an early preview. Development and qualification are
-ongoing; the API is provisional. Updates land through pull requests.
+The repository and GitHub Pages preview are public. Codex in this continuation
+owns delivery; Brian is the decision owner. The user authorized implementation,
+provider/guest qualification and publication, then requested ongoing PR updates.
+The provisional API and verified coverage are described in
+[the dated record](verification/preview.json).
 
-## Verified so far
+## Delivered and checked
 
-- The library/CLI and packaged help pass 80 automated tests, lint and type checks.
-- QEMU/KVM runs explicitly instrumented Linux qualification guests on ARM64 and x86-64.
-- Linux ARM64 suspend/resume preserved boot identity, a process and a RAM-only nonce; cold restart lost volatile state and retained disk changes.
-- Apple Silicon macOS reached a real desktop after explicit local-account onboarding, with no developer tools installed.
-- A real tool-free model plan passed deterministic eligibility checks.
-- A real bounded model task wrote a file only in an offline Linux guest; a caller-owned guest command independently verified its content.
+- Library/CLI discovery, typed selection, immutable baselines, owned instance
+  lifecycle, desktop connections, scoped staging and packaged help.
+- QEMU/KVM Linux on ARM64 and x86-64: actual boot, process/RAM continuity,
+  provider process release, cold restart, captured independent clones and discard.
+  These are disclosed instrumented qualification guests, not pristine desktops.
+- ARM64 Linux negative host/LAN/metadata/public-network checks, absent host
+  credentials/mounts, static path/link/FIFO rejection, ownership fencing and
+  failed-instance retention. A full hostile-guest security claim is unverified.
+- Apple Silicon macOS: actual desktop without developer tools; GUI installer
+  success, missing-dependency failure and explicit repair; retained failure;
+  process/RAM continuity and resource release; prepared capture and independent
+  minimal clone with unchanged baseline hashes and the dependency still absent.
+- Windows x86-64/KVM: actual installed desktop, ready private software TPM,
+  no network adapters, RAM continuity and resource release. Installed capture
+  strips installer media and retains private UEFI/TPM state. A cold installed clone retained the disk file and lacked prior RAM-only
+  state. The evaluation displayed an expired-license watermark.
+- Tool-free model planning and a real guest task independently checked by the
+  caller; cancellation, restart steering and adversarial-selection tests.
+- Experimental built-in Windows Sandbox configuration/session adapter, official
+  Microsoft research, and installed Windows discovery/configuration/help. Native
+  startup failed on the available host; all authorized native test windows and
+  known project processes were closed. See [provider limits](windows-sandbox.md).
+- Public repository policy files, scoped Microsoft recipe audit, CI and Pages;
+  independent wheel/Git installation, Smart Tools conformance and privacy checks.
 
-See [the dated preview record](verification/preview.json) for limits. Synthetic
-inventories and fake providers test contracts; they do not establish live support.
+## Preview delivery
 
-## In progress
+The current code passes 120 automated tests on Linux ARM64 and macOS ARM64,
+lint/type/format checks and development hooks. Independent wheel and public Git
+installations passed all installed help/resource and deterministic validation
+checks without model credentials. Conformance reports 17 PASS, 0 FAIL, 0 SKIP.
+Public source, artifacts and reachable Git history passed the privacy audit.
+Desktop, tablet and mobile website checks passed, including copy and no-JavaScript
+behavior. See [the delivery record](verification/delivery.json) for revision/scope.
 
-1. Finish macOS installer success/failure, independent-clone and saved-session checks with resource measurements.
-2. Complete Windows x86-64 installation on KVM with UEFI, an instance-private software TPM and official evaluation media. Installer visibility is not a completed Windows workflow.
-3. Expand negative host/LAN/path tests, interruption recovery, retention and stale-owner checks.
-4. Protect/check Tart baseline contents and qualify captured boot/TPM state.
-5. Finish model cancellation/steering tests, packaging, installed examples, conformance and bounded model-assisted design/spec review.
-6. Qualify built-in Windows Sandbox separately: restricted configuration and native ownership APIs are implemented; installed Windows help/discovery/configuration passed, while this host's native client initialization needs investigation.
-7. Refresh the verification matrix after each observed result; keep public CI and Pages current.
+All owned live test instances were discarded. Protected baselines and private
+evidence remain. Updates land through pull requests, with live CI status visible
+in GitHub Actions. The limits below remain explicit preview constraints.
 
-## Direction and boundaries
+## Remaining unverified or unavailable paths
 
-The accepted priorities are a clean Apple Silicon desktop first, required
-suspend-to-disk verified separately, and explicit isolation with no host mounts,
-credential forwarding or privileged host interfaces. Agent experiments are a
-separate outcome requiring their own evidence. Baseline preparation and native
-architecture must remain explicit. Offline is currently the only enforceable
-network policy; Internet requests fail instead of falling back to ordinary NAT.
+A healthy Windows Sandbox client is required to finish its native desktop and
+runtime-policy qualification. Repeating the same host errors or weakening policy
+is not a substitute. Internet-only networking, Windows ARM, cross-architecture
+emulation, QEMU HVF/TCG, distribution Linux desktops, malicious-guest escape
+resistance and the complete interruption matrix remain unqualified. Unsupported
+operations fail explicitly; there is no automatic NAT or shutdown fallback.
 
 Current source guidance was reviewed at Smart Tools `b9112cfb`, Creator
 `2554018e` (0.4.0), Converge `9c785283`, and Digital Twin Universe `c048abcc`
 (0.6.13). DTU's inspected Docker Compose environments do not replace this VM
-lifecycle; its inspected full-host Codex path is not used as constrained planning.
-Tart is separately installed under its own license, not bundled.
+lifecycle; its full-host Codex path is not used as constrained planning.
+A [bounded model review](verification/model-review.json) informed documentation
+clarifications; it does not establish live compatibility or security.
 
-The public history begins with a sanitized preview snapshot. Original private
-conversation exports, Page snapshots and local continuation history remain
-intact outside publication. They are not required to build or use this project.
+Original private conversation exports, Page snapshots and local continuation
+history remain intact outside publication. The public history starts with a
+sanitized preview snapshot; the archive is not needed to build or use the tool.

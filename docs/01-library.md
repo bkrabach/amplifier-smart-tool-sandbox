@@ -46,5 +46,12 @@ objective, verification=...)` runs a bounded model loop with guest-only commands
 labelled verified; without it the outcome remains model-assessed. The optional
 OpenAI extra and authorized credentials are required only for model operations.
 
+The Responses run interface exposes progress events, `result`, `cancel` and
+`steer`. Steering restarts a tool-free model request (at most twice), emits a
+restart event and keeps existing result/event consumers attached. Partial output
+is advisory; only a completed typed and validated result can become a plan.
+Cancelling while a guest command is executing does not undo that guest effect;
+inspect the retained instance before explicitly continuing.
+
 Failures raise `SandboxComputerError` with code, message, remedy and details.
 The provisional API and current live limits are tracked in [current work](work.md).

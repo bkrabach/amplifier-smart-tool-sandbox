@@ -192,7 +192,7 @@ class TartProvider:
         try:
             info = json.loads(self.command(["get", identity, "--format", "json"]))
             return info["State"].lower()
-        except (SandboxComputerError, ValueError, KeyError):
+        except (SandboxComputerError, ValueError, KeyError, TypeError, AttributeError):
             return "unreachable"
 
     def suspend(self, identity: str, directory: Path, spec: BootSpec) -> None:

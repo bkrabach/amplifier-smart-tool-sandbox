@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-02",
+  "status": "public-preview",
+  "verified_code_revision": "44c14a068117e0833431d5ee6db8febb636d859b",
+  "automated_tests": {
+    "linux_arm64": 120,
+    "macos_arm64": 120,
+    "scope": "Contract, failure and transport tests; separate live evidence is in preview.json"
+  },
+  "other_checks": [
+    "Ruff lint and formatting",
+    "ty with project Python environment",
+    "development hooks",
+    "independent wheel and public Git installation outside checkout",
+    "all installed help resources and CLI/library equivalence without model credentials",
+    "Smart Tools conformance: 17 pass, 0 fail, 0 skip",
+    "public tree, package and full reachable Git history privacy audit",
+    "desktop/tablet/mobile assets, overflow, copy and no-JavaScript website checks"
+  ],
+  "live_evidence": "preview.json",
+  "model_review": "model-review.json",
+  "cleanup": "All owned Linux, macOS and Windows VM test instances discarded; native Windows test windows/processes and display forwards closed. Private protected baselines and receipts retained.",
+  "blocked": "Built-in Windows Sandbox native startup failed on the available client; successful desktop and effective-policy qualification require a healthy supported host/client. Restricted configuration and installed discovery/help are verified.",
+  "limits": "Preview APIs remain provisional. This is not a broad platform compatibility or hostile-guest security certification."
+}

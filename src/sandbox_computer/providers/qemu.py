@@ -206,6 +206,9 @@ class QemuProvider:
                     stdout=tpm_log,
                     stderr=tpm_log,
                     start_new_session=True,
+                    env={
+                        key: value for key, value in os.environ.items() if key in ("PATH", "LANG", "LC_ALL", "TMPDIR")
+                    },
                 )
             deadline = time.monotonic() + 10
             while not self.socket(identity, "tpm").exists():
@@ -387,10 +390,16 @@ class QemuProvider:
         return {"protocol": "vnc-unix", "socket": str(path), "readiness": "display-channel-only"}
 
 
-def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+def _run(argv: list[str], timeout: float = 120) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
-            argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env={key: value for key, value in os.environ.items() if key in ("PATH", "LANG", "LC_ALL", "TMPDIR")},
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise SandboxComputerError(

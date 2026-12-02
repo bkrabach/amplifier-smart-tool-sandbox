@@ -1,5 +1,6 @@
 """Reject private paths, VM media and credential-like material in public artifacts."""
 
+import argparse
 from pathlib import Path
 import re
 import subprocess
@@ -23,6 +24,7 @@ PATTERNS = [
     re.compile(rb"-----BEGIN (?:OPENSSH|RSA|EC|DSA) PRIVATE KEY-----"),
     re.compile(rb'vnc://[^\s"<>]*:[^\s"<>]*@'),
     re.compile(rb"https://chatgpt\.com/(?:c|share)/[A-Za-z0-9-]+"),
+    re.compile(rb"sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}"),
 ]
 
 
@@ -35,6 +37,9 @@ def check(name: str, data: bytes | None = None) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--history", action="store_true", help="Also audit all reachable public Git objects")
+    args = parser.parse_args()
     tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
     count = 0
     for name in filter(None, tracked):
@@ -51,7 +56,18 @@ def main() -> None:
                 for member in archive.getmembers():
                     stream = archive.extractfile(member) if member.isfile() else None
                     check(member.name, stream.read() if stream else None)
-    print(f"Public path/content audit passed for {count} tracked files and current dist artifacts.")
+    history_blobs = 0
+    if args.history:
+        objects = subprocess.check_output(["git", "rev-list", "--objects", "--all"]).decode().splitlines()
+        for row in objects:
+            identity, _, name = row.partition(" ")
+            kind = subprocess.check_output(["git", "cat-file", "-t", identity]).strip()
+            if name:
+                check(name)
+            if kind == b"blob":
+                check(name or identity, subprocess.check_output(["git", "cat-file", "blob", identity]))
+                history_blobs += 1
+    print(f"Public audit passed: {count} tracked files, current dist artifacts, {history_blobs} historical blobs.")
 
 
 if __name__ == "__main__":

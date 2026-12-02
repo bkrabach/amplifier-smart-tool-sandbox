@@ -17,3 +17,10 @@ The supported boundary, current restrictions and unverified areas are in
 [the isolation contract](docs/contracts/isolation.md) and
 [preview evidence](docs/verification/preview.json). A guest may be hostile.
 Exported files are untrusted data; never automatically run or apply them on a host.
+
+Guest-side staging checks reject observed traversal, links and special files,
+but do not establish an atomic no-follow guarantee against a guest concurrently
+changing its own filesystem. Stop the guest workload before staging important
+artifacts. Host outputs remain bounded, generated staging paths; this does not
+make the data trustworthy. Guest-command or caller cancellation does not roll
+back prior effects; inspect the retained VM before continuing.

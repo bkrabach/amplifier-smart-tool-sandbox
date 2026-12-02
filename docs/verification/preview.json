@@ -1,7 +1,7 @@
 {
   "status": "early-preview-in-progress",
   "observed_at": "2026-12-02",
-  "automated_tests": 64,
+  "automated_tests": 120,
   "automated_checks": [
     "pytest",
     "ruff lint",
@@ -20,7 +20,14 @@
         "memory/process continuity",
         "provider process exit on suspension",
         "cold restart",
-        "scoped upload and staged export"
+        "scoped upload and staged export",
+        "independent clone mutations",
+        "host canary/LAN/metadata/public connection denied",
+        "host paths/credential variables/mounts absent",
+        "traversal, static symlink and FIFO transfer rejection",
+        "ownership/generation fencing",
+        "failed release retained",
+        "owned clone destruction and unchanged protected baseline"
       ],
       "limits": [
         "Not a pristine distribution or a Linux desktop",
@@ -34,11 +41,21 @@
       "verified": [
         "native boot",
         "guest shell",
-        "no virtual network interface"
+        "no virtual network interface",
+        "same guest process and RAM-only nonce across suspend/resume",
+        "provider process absent while suspended",
+        "cold boot identity changed and disk content persisted",
+        "captured clone booted independently",
+        "both test instances destroyed"
       ],
       "limits": [
-        "Further lifecycle qualification in progress"
-      ]
+        "Instrumented initramfs, not a pristine distribution or desktop"
+      ],
+      "measurements": {
+        "provider_rss_before_kib": 207976,
+        "saved_state_bytes": 103252477,
+        "after_suspend": "recorded provider PID absent"
+      }
     },
     {
       "host": "Apple Silicon macOS",
@@ -49,13 +66,30 @@
         "explicit local-account onboarding",
         "actual graphical desktop",
         "guest architecture and OS version",
-        "developer tools absent"
+        "developer tools absent",
+        "same PID and RAM-only nonce across suspend/resume",
+        "owned provider/worker/VM processes absent while suspended",
+        "success package installed through Installer GUI",
+        "dependency package failed before explicit preparation and passed after",
+        "failed release retained running desktop",
+        "prepared baseline captured",
+        "installer instance discarded",
+        "new minimal clone lacked added dependency and developer tools",
+        "cold boot lacked prior RAM-only values",
+        "original minimal baseline hashes unchanged",
+        "all three macOS test instances discarded"
       ],
       "limits": [
-        "Installer, clone and session-continuity journeys in progress",
         "VNC handshake alone is not OS readiness",
-        "Separately licensed provider"
-      ]
+        "Separately licensed provider",
+        "One synthetic package dependency; not broad application compatibility",
+        "No cross-architecture or malicious-guest escape qualification"
+      ],
+      "measurements": {
+        "vm_rss_before_suspend_bytes_approx": 7090000000,
+        "minimal_clone_hash_clone_and_launch_seconds": 124.269,
+        "measurement_limit": "One run on constrained host; includes full artifact hashing and display channel readiness, not timed OS desktop readiness. No fast-launch guarantee."
+      }
     },
     {
       "capability": "model planning",
@@ -73,16 +107,79 @@
       "limits": [
         "One bounded Linux task; not general autonomous-agent security qualification"
       ]
+    },
+    {
+      "host": "Linux x86-64",
+      "provider": "QEMU 10.2.3 / KVM with private swtpm",
+      "guest": "Windows 11 Enterprise Evaluation",
+      "verified": [
+        "actual installed desktop",
+        "guest CIM build 26300, About Windows 26H2 build 26300.9457",
+        "ready enabled software TPM",
+        "no guest network adapters",
+        "PowerShell RAM-only nonce survived suspend/resume",
+        "old provider process absent while suspended",
+        "graceful shutdown",
+        "captured installed disk, private VARS and TPM state without installer/answer media",
+        "installed clone booted to desktop",
+        "captured clone retained disk file and lacked prior RAM-only variable",
+        "clone guest network remained absent",
+        "clone mutation left protected baseline unchanged",
+        "original and cloned Windows test instances discarded",
+        "no owned running instances after cleanup"
+      ],
+      "limits": [
+        "Kernel file and evaluation watermark reported base build 26100.9457/26100; observations retained separately",
+        "Expired evaluation watermark observed; no activation bypass",
+        "No guest command agent or Windows staged transfer qualification"
+      ],
+      "measurements": {
+        "provider_rss_before_suspend_kib": 6415680,
+        "saved_state_approx_gib": 6.1,
+        "capture_seconds": 134.339
+      }
+    },
+    {
+      "host": "Windows Pro build 26300",
+      "provider": "built-in Windows Sandbox, Store client 0.8.114.0",
+      "verified": [
+        "isolated installed Python 3.13.18 wheel discovery/config/help",
+        "restricted XML generated",
+        "authorized prior session closed",
+        "all known project test windows/processes closed"
+      ],
+      "failed": [
+        "modern client gRPC timeout/cancellation",
+        "restricted .wsb launch initialization error",
+        "explicit diagnostic without optional Protected Client failed identically"
+      ],
+      "limits": [
+        "Native desktop and runtime isolation NOT verified",
+        "Native lifecycle is experimental and host/client-blocked",
+        "Feature enablement/reboot not automated",
+        "No captured baselines, durable suspend/resume or native exec stdout offered"
+      ]
+    },
+    {
+      "capability": "official release resolution",
+      "verified": [
+        "Windows general-availability table parsed live with release/build and dated catalog hash",
+        "preview text and future availability dates excluded in tests"
+      ],
+      "limits": [
+        "Release catalog does not prove media availability or compatibility on each device/architecture"
+      ]
     }
   ],
   "not_yet_qualified": [
-    "completed Windows workflow",
-    "Windows host",
+    "built-in Windows Sandbox successful native desktop and runtime boundary",
     "Internet-only networking",
     "Windows ARM",
     "cross-architecture emulation",
+    "QEMU HVF/TCG",
     "malicious-guest escape resistance",
-    "full interruption/recovery matrix"
+    "full interruption/recovery matrix",
+    "hostile concurrent guest mutation during file staging"
   ],
   "evidence_policy": "Private raw experiment receipts and credentials remain unpublished; this is a sanitized observation summary, not independent certification.",
   "packaging": {
@@ -101,5 +198,6 @@
       "no JavaScript fallback",
       "mobile evidence and limitations visible"
     ]
-  }
+  },
+  "model_review": "model-review.json"
 }

@@ -1,6 +1,8 @@
 """Bounded QMP and guest-agent calls over private Unix sockets."""
 
 import array
+import base64
+import binascii
 import json
 from pathlib import Path
 import socket
@@ -71,7 +73,10 @@ class QMP:
                         "Inspect provider state; do not replay uncertain effects automatically.",
                     )
                 if "return" in reply:
-                    return reply["return"]
+                    value = reply["return"]
+                    if execute.startswith("guest-"):
+                        _validate_guest_response(execute, value)
+                    return value
             raise TimeoutError("No control response before the deadline")
         except (OSError, ValueError) as error:
             raise SandboxComputerError(
@@ -79,3 +84,58 @@ class QMP:
                 f"{execute} did not return a reliable acknowledgement: {error}",
                 "Inspect and reconcile the instance before retrying the operation.",
             ) from error
+
+
+def _validate_guest_response(command: str, value: Any) -> None:
+    """Treat even the disclosed guest agent's control responses as untrusted."""
+    valid = True
+    if command == "guest-file-open":
+        valid = type(value) is int and value >= 0
+    elif command in (
+        "guest-exec",
+        "guest-exec-status",
+        "guest-file-read",
+        "guest-file-write",
+        "guest-ping",
+        "guest-file-close",
+    ):
+        valid = isinstance(value, dict)
+        if valid and command == "guest-exec":
+            valid = type(value.get("pid")) is int and value["pid"] > 0
+        elif valid and command == "guest-exec-status":
+            valid = type(value.get("exited")) is bool
+            if value.get("out-truncated") is True or value.get("err-truncated") is True:
+                raise SandboxComputerError(
+                    "guest-output-truncated",
+                    "The guest command exceeded the agent's output capture bound.",
+                    "Inspect its guest-side artifacts; incomplete output is not accepted as complete evidence.",
+                )
+            if valid and value["exited"]:
+                valid = any(type(value.get(key)) is int for key in ("exitcode", "signal"))
+                valid = valid and all(key not in value or type(value[key]) is int for key in ("exitcode", "signal"))
+        elif valid and command == "guest-file-read":
+            valid = type(value.get("eof")) is bool and type(value.get("count")) is int
+            valid = valid and 0 <= value["count"] <= 32768
+        elif valid and command == "guest-file-write":
+            valid = type(value.get("count")) is int and 0 <= value["count"] <= 32768
+        if valid:
+            for key in ("out-data", "err-data", "buf-b64"):
+                if key in value:
+                    encoded = value[key]
+                    try:
+                        if not isinstance(encoded, str) or len(encoded) > 16 * 1024 * 1024:
+                            valid = False
+                            break
+                        decoded = base64.b64decode(encoded, validate=True)
+                        if key == "buf-b64" and len(decoded) != value.get("count"):
+                            valid = False
+                    except (ValueError, binascii.Error):
+                        valid = False
+            if command == "guest-file-read" and value.get("count", 0) and "buf-b64" not in value:
+                valid = False
+    if not valid:
+        raise SandboxComputerError(
+            "malformed-guest-response",
+            f"The guest agent returned an invalid {command} response.",
+            "Inspect the retained guest. The command may have taken effect and is never automatically replayed.",
+        )

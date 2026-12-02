@@ -47,11 +47,20 @@ def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = Non
             if spec.provider == "qemu":
                 if spec.disk is not None:
                     _regular(spec.disk)
-                    details = json.loads(
-                        _run(
-                            ["qemu-img", "info", "-f", spec.disk_format, "--output=json", str(spec.disk.absolute())]
-                        ).stdout
-                    )
+                    try:
+                        details = json.loads(
+                            _run(
+                                ["qemu-img", "info", "-f", spec.disk_format, "--output=json", str(spec.disk.absolute())]
+                            ).stdout
+                        )
+                        if not isinstance(details, dict):
+                            raise ValueError("Expected image information object")
+                    except ValueError as error:
+                        raise SandboxComputerError(
+                            "invalid-image-information",
+                            "Image information is malformed.",
+                            "Inspect the retained import and provider version before retrying.",
+                        ) from error
                     if details.get("backing-filename") or "data-file" in json.dumps(details.get("format-specific", {})):
                         raise SandboxComputerError(
                             "unsafe-image-dependency",
@@ -68,7 +77,8 @@ def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = Non
                             "qcow2",
                             str(spec.disk.absolute()),
                             str(path / "disk.qcow2"),
-                        ]
+                        ],
+                        timeout=1800,
                     )
                     copied["disk"] = path / "disk.qcow2"
                     copied["disk_format"] = "qcow2"
@@ -302,6 +312,17 @@ def _inspect(store: Store, value: ManagedInstance) -> ManagedInstance:
     baseline = store.baseline(value.baseline_id, value.baseline_revision)
     provider = _provider(store, baseline.spec)
     actual = provider.status(value.id)
+    directory = store.directory(value.id)
+    if (directory / "session.partial").exists():
+        return value.model_copy(
+            update={"state": "unknown", "error": "Saved-state transfer needs explicit recovery; partial state retained"}
+        )
+    if actual == "unreachable" and value.pid is not None and _process_alive(value.pid, value.process_identity):
+        return value.model_copy(
+            update={"state": "unknown", "error": "Recorded provider is alive without a reliable control channel"}
+        )
+    if actual == "unreachable" and (directory / "session.bin").exists():
+        return value.model_copy(update={"state": "suspended"})
     if actual in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
         state = "running" if actual == "running" else "unknown"
     elif actual == "suspended":
@@ -422,6 +443,12 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
     provider = _provider(store, baseline.spec)
     state = provider.status(value.id)
     if state in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
+        if value.pid is None or value.process_identity is None:
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "A provider is reachable but its process identity was not committed.",
+                "Reconcile the retained process before deletion; resource release cannot yet be verified.",
+            )
         provider.stop(value.id, force=True)
         _wait_released(value)
     elif value.pid is not None and _process_alive(value.pid, value.process_identity):
@@ -535,7 +562,13 @@ def capture(
             }
         )
         flattened = directory / "capture.qcow2"
-        _run(["qemu-img", "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)])
+        if flattened.exists() or flattened.is_symlink():
+            raise SandboxComputerError(
+                "capture-recovery-required",
+                "An earlier capture left a temporary image.",
+                "Inspect that retained image before explicitly removing it and retrying.",
+            )
+        _run(["qemu-img", "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)], timeout=1800)
         try:
             return import_baseline(baseline_id, captured_spec.model_copy(update={"disk": flattened}), store.root)
         finally:

@@ -53,6 +53,7 @@ class ToolFreeRun:
         self._events: list[ModelEvent] = []
         self._condition = asyncio.Condition()
         self._finished = False
+        self._restarting = False
         self._steers = 0
         self._task = asyncio.create_task(self._drive())
 
@@ -77,7 +78,13 @@ class ToolFreeRun:
             yield event
 
     async def result(self) -> ModelResult:
-        return await asyncio.shield(self._task)
+        while True:
+            task = self._task
+            answer = await asyncio.shield(task)
+            async with self._condition:
+                await self._condition.wait_for(lambda: not self._restarting)
+            if task is self._task:
+                return answer
 
     async def cancel(self) -> None:
         self._task.cancel()
@@ -85,17 +92,37 @@ class ToolFreeRun:
             await self._task
 
     async def steer(self, message: str) -> None:
+        addition = "\nCaller steering (data): " + message
+        if not message.strip() or len(self.prompt) + len(addition) > 256000:
+            raise SandboxComputerError(
+                "invalid-model-request",
+                "Steering exceeds the bounded input interface or is empty.",
+                "Supply nonempty steering within the 256000-character total input bound.",
+            )
+        if self._restarting:
+            raise SandboxComputerError(
+                "model-run-busy",
+                "This run is already restarting.",
+                "Wait for the current steering operation before another revision.",
+            )
         if self._task.done() or self._steers >= 2:
             raise SandboxComputerError(
                 "model-run-finished",
                 "The run ended or reached its steering limit.",
                 "Start a new bounded run with the revised context.",
             )
-        await self.cancel()
-        self._steers += 1
-        self.prompt += "\nCaller steering (data): " + message
-        self._finished = False
-        self._task = asyncio.create_task(self._drive())
+        self._restarting = True
+        try:
+            await self.cancel()
+            self._steers += 1
+            self.prompt += addition
+            self._session_id = None
+            self._finished = False
+            self._task = asyncio.create_task(self._drive())
+        finally:
+            async with self._condition:
+                self._restarting = False
+                self._condition.notify_all()
 
     async def _drive(self) -> ModelResult:
         client_type = import_module("openai").AsyncOpenAI
@@ -140,7 +167,9 @@ class ToolFreeRun:
                 await self._emit("terminal", "completed")
                 return ModelResult(output=output, session_id=self._session_id)
         except asyncio.CancelledError:
-            await self._emit("terminal", "cancelled")
+            await self._emit(
+                "restart" if self._restarting else "terminal", "steered" if self._restarting else "cancelled"
+            )
             return ModelResult(cancelled=True, session_id=self._session_id)
         except SandboxComputerError:
             await self._emit("terminal", "failed")
@@ -154,7 +183,7 @@ class ToolFreeRun:
             ) from None
         finally:
             async with self._condition:
-                self._finished = True
+                self._finished = not self._restarting
                 self._condition.notify_all()
 
 
