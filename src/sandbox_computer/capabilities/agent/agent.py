@@ -43,6 +43,12 @@ async def run_agent(
         )
     store = Store(state_root)
     value = _owned(store, identity, owner, None)
+    if value.network != "none":
+        raise SandboxComputerError(
+            "agent-network-ineligible",
+            "The current model-driven guest agent is qualified only for offline instances.",
+            "Use an explicitly offline instrumented guest; restricted web access does not enable a broader agent policy.",
+        )
     baseline = store.baseline(value.baseline_id, value.baseline_revision)
     if inspect(identity, state_root).state != "running" or not baseline.spec.guest_agent:
         raise SandboxComputerError(

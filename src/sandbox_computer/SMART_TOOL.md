@@ -1,7 +1,7 @@
 ---
 smart_tool_format: 1
 name: sandbox-computer
-version: 0.5.0
+version: 0.6.0
 description: Manage isolated guest computers and bounded model-driven experiments
 use_cases:
   - Test installers and guest commands in independently cloned computers
@@ -19,6 +19,10 @@ requires:
   - name: QEMU
     purpose: Managed guest operations with the QEMU adapter
     install: https://www.qemu.org/download/
+    optional: true
+  - name: Restricted Internet runtime
+    purpose: Optional Linux QEMU web proxy with iproute2, atomic process handles and disclosed guest Python3/QGA
+    install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/network.md
     optional: true
   - name: Tart
     purpose: Apple Silicon macOS guests with separately licensed Tart
@@ -44,7 +48,8 @@ sandbox-computer providers
 
 Deterministic discovery and validation need no model credentials. Managed guests
 require separately installed QEMU or Tart, explicit authorized media and private
-state. Only offline networking is implemented; unsupported policies fail.
+state. Offline is the default; explicit restricted Internet requires a disclosed
+Linux QEMU Python3/QGA proxy baseline. Other policies fail.
 No host mounts, credential forwarding or implicit guest helper installation.
 
 Use protected baselines and stable acquire operation IDs. Acquire starts a clone

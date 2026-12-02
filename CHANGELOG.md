@@ -1,5 +1,15 @@
 # Changes
 
+## 0.6.0 — restricted web access (preview)
+
+- Add explicit Linux QEMU SOCKS5 web access through a disclosed prepared Python3/QGA guest helper and a bounded virtio serial channel. No guest NIC, host listener/mount/credential, NAT fallback or weaker QEMU process filter.
+- Check every destination/DNS answer, pin public IPv4 web connections and deny private/host/metadata/IPv6/other-port traffic. Keep host and guest transport parsing bounded.
+- Record and release the owned gateway on stop/suspend/destroy; fail closed on helper loss. Preserve guest RAM/boot continuity through suspend while external TCP sessions reconnect without request replay.
+- Use named libc pidfd interfaces when portable Python lacks bindings; preserve verified atomic helper shutdown.
+- Upgrade private metadata to registry format4 with a consistent private backup. Do not open upgraded state with0.5 or earlier. Existing offline saved-state signatures remain compatible; network saved-state receipts also pin the helper implementation.
+
+Validation: 202 automated tests; live HTTPS/content/concurrency, destination denials, helper loss, suspend/restart and cleanup; installed connected request/retry/recovery, default-offline captured clone and injected gateway-launch interruption. Exact platform/CI and security limits remain in the dated evidence.
+
 ## 0.5.0 — installer inputs and real applications (preview)
 
 - Copy and checksum explicit Tart installer input files in the immutable baseline; attach only read-only virtual disks. Reject links, devices and option-delimiter paths.

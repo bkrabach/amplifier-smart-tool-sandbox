@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 
-from sandbox_computer.providers import saved_state
+from sandbox_computer.providers import network, saved_state
 from sandbox_computer.providers.qmp import QMP
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ProviderFacts
@@ -70,9 +70,9 @@ class QemuProvider:
             host_compatible=platform.system() in ("Linux", "Darwin"),
             accelerator_accessible=os.access("/dev/kvm", os.R_OK | os.W_OK),
             operations=["clone", "start", "inspect", "stop", "suspend", "resume", "desktop", "destroy"],
-            policies=["none"],
+            policies=["none", *(["internet-only"] if network.supported() else [])],
             limitations=[
-                "Only offline networking is enforced; Internet requests are rejected.",
+                "Restricted Internet requires an explicitly prepared Linux Python3/QGA proxy baseline on a Linux host; other guests stay offline.",
                 "Exec/transfer require a disclosed QEMU guest agent; VNC is a connection, not OS readiness evidence.",
             ],
         )
@@ -88,12 +88,22 @@ class QemuProvider:
         command += ["-F", "qcow2", "-b", str(source), str(destination)] if source else [str(destination), f"{size_gb}G"]
         _run(command)
 
-    def start(self, identity: str, directory: Path, spec: BootSpec, resume: bool = False) -> int:
+    def start(self, identity: str, directory: Path, spec: BootSpec, resume: bool = False, policy: str = "none") -> int:
+        if policy not in ("none", "internet-only") or (
+            policy == "internet-only"
+            and (spec.guest_os != "linux" or not spec.guest_agent or not spec.network_proxy or not network.supported())
+        ):
+            raise SandboxComputerError(
+                "unsupported-policy",
+                "This guest/provider cannot enforce the requested network policy.",
+                "Use a qualified Linux QEMU guest for restricted Internet or explicitly request offline networking.",
+            )
         binary = self.binary(spec)
         if resume:
             saved_state.validate(directory, binary, spec)
-        if process.verified(directory, "provider-process.json", identity) or process.verified(
-            directory, "tpm-process.json", identity
+        if any(
+            process.verified(directory, name, identity)
+            for name in ("provider-process.json", "tpm-process.json", "network-process.json")
         ):
             raise SandboxComputerError(
                 "operation-recovery-required",
@@ -261,6 +271,9 @@ class QemuProvider:
             ]
         if resume:
             args += ["-incoming", "defer"]
+        if policy == "internet-only":
+            # -nic none disables implicit NICs; this is the sole explicit NIC.
+            args += network.start(identity, directory, self.socket(identity, "network"))
         log = (directory / "provider.log").open("ab")
         try:
             child = subprocess.Popen(
@@ -273,6 +286,12 @@ class QemuProvider:
             )
         finally:
             log.close()
+        if child.poll() is not None:
+            raise SandboxComputerError(
+                "provider-start-failed",
+                (directory / "provider.log").read_text(errors="replace")[-3000:],
+                "Inspect the owned provider log/options and recover retained helpers; no replacement VM is started.",
+            )
         executable = Path(f"/proc/{child.pid}/exe")
         runtime = saved_state.signature(
             binary, spec, executable_digest=digest(executable) if executable.exists() else None

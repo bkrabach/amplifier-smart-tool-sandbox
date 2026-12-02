@@ -71,7 +71,9 @@ packaged instructions; `-h` prints terse arguments. Results are JSON. Failures
 carry a named code, explanation and remedy. No command silently substitutes a
 weaker provider, translated architecture or ordinary NAT for a hard requirement.
 
-Only offline networking is implemented. Guests get no host workspace mounts,
+Offline networking is the default. An explicit [restricted Internet path](docs/network.md)
+is available for prepared Linux QEMU guests through a checked SOCKS5 web proxy.
+Guests get no host workspace mounts,
 forwarded credentials, clipboard integration or privileged host devices through
 these adapters. Exported data goes to private staging and is never automatically
 run or applied on the host by this tool. These are implementation boundaries under active

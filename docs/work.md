@@ -11,6 +11,32 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.6
+
+A prepared Linux QEMU guest can explicitly request SOCKS5 access to public IPv4
+web ports. The disclosed Python3/QGA helper uses a bounded virtio serial channel;
+there is no virtual NIC, direct route, host listener, host mount or credential
+forwarding, and QEMU process filters remain enabled. Ordinary baselines and
+acquisition remain offline. Runtime declarations and observed checks are separate.
+
+Live certificate-validated HTTPS/content and three concurrent requests passed.
+Fifteen proxy/destination/direct bypass attempts failed, with no guest connection
+to a self-tested host canary. Suspend released the gateway; resume kept the guest
+boot and restored HTTPS. Gateway loss denied traffic without a direct-network
+fallback. Cold restart changed boot identity, retained disk data and restored
+HTTPS. The qualification guest clock needed explicit correction; TLS validation
+was never disabled. Test VM and gateway cleanup completed with baseline hashes
+unchanged. The installed wheel also passed connected selection/creation, retry identity,
+versioned transport, lost-acknowledgement recovery, capture with default-offline
+cloning and cleanup. A launcher interruption before VM start retained the gateway
+receipt and allowed explicit cleanup. See [setup](network.md) and
+[dated network evidence](verification/network.json).
+
+Registry format4 protects the new runtime/network declarations from older readers
+and makes a private consistent backup. Do not downgrade0.6 state to0.5 or earlier;
+metadata backups do not restore guest disks. Existing offline save signatures are
+preserved. Network sessions additionally pin the helper implementation.
+
 ## Increment 0.5
 
 Explicit Tart installer files are copied and checksummed with immutable baselines
@@ -130,13 +156,13 @@ in GitHub Actions. The limits below remain explicit preview constraints.
 
 A healthy Windows Sandbox client is required to finish its automated lifecycle
 and broader runtime-policy qualification. Repeating the same host errors or weakening policy
-is not a substitute. Internet-only networking, Windows ARM, cross-architecture
+is not a substitute. Additional Internet/provider coverage, Windows ARM, cross-architecture
 emulation, QEMU HVF/TCG, broader distribution/application coverage, malicious-guest escape
 resistance and the complete interruption matrix remain unqualified. Unsupported
 operations fail explicitly; there is no automatic NAT or shutdown fallback.
 
-Current source guidance was reviewed at Smart Tools `b9112cfb`, Creator
-`2554018e` (0.4.0), Converge `9c785283`, and Digital Twin Universe `c048abcc`
+Current source guidance was reviewed at Smart Tools `1eaca285`, Creator
+`02d1136b` (0.5.0), Converge `9c785283`, and Digital Twin Universe `c048abcc`
 (0.6.13). DTU's inspected Docker Compose environments do not replace this VM
 lifecycle; its full-host Codex path is not used as constrained planning.
 A [bounded model review](verification/model-review.json) informed documentation

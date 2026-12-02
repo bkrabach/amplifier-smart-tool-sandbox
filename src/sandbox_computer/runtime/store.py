@@ -23,6 +23,7 @@ from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
 from sandbox_computer.schemas import SandboxComputerError
 
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+REGISTRY_VERSION = 4
 
 
 def now() -> str:
@@ -93,13 +94,13 @@ class Store:
         existed = self.db.exists() and self.db.stat().st_size > 0
         with self.connection() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > REGISTRY_VERSION:
                 raise SandboxComputerError(
                     "registry-version-unsupported",
                     "This registry was written by a newer incompatible tool.",
                     "Use the corresponding tool version; this version does not alter that registry.",
                 )
-            if version < 3 and existed:
+            if version < REGISTRY_VERSION and existed:
                 self._backup_registry(db, version)
             db.execute(
                 "CREATE TABLE IF NOT EXISTS baselines (id TEXT, revision INTEGER, data TEXT NOT NULL, PRIMARY KEY(id,revision))"
@@ -107,13 +108,13 @@ class Store:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS instances (id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, fingerprint TEXT NOT NULL, data TEXT NOT NULL)"
             )
-            db.execute("PRAGMA user_version=3")
+            db.execute(f"PRAGMA user_version={REGISTRY_VERSION}")
         self.db.chmod(0o600)
 
     def _backup_registry(self, source: sqlite3.Connection, version: int) -> None:
-        target = self.root / f"registry-v{version}-before-v3.sqlite3"
+        target = self.root / f"registry-v{version}-before-v{REGISTRY_VERSION}.sqlite3"
         if target.exists() or target.is_symlink() or target.with_suffix(".partial").exists():
-            target = self.root / f"registry-v{version}-before-v3-{uuid.uuid4().hex}.sqlite3"
+            target = self.root / f"registry-v{version}-before-v{REGISTRY_VERSION}-{uuid.uuid4().hex}.sqlite3"
         temporary = target.with_suffix(".partial")
         try:
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

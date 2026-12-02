@@ -82,3 +82,18 @@ Use caller-owned probes for the conditions you need; arbitrary commands are not
 assumed read-only. Omitting checks observes only the provider's display channel.
 Inspect each stage status in the JSON. A historical pass is not fresh readiness.
 Use `--state-root` for a separate private registry.
+
+## Explicit restricted web access
+
+With an already approved prepared Linux QEMU baseline that declares Python3/QGA
+proxy support:
+
+```bash
+sandbox-computer acquire --baseline PREPARED_BASELINE --operation-id web-check-001 --owner me --network internet-only
+```
+
+Use the returned proxy URL inside that guest, for example
+`curl --proxy socks5h://127.0.0.1:1080 https://example.com/`. This enables only
+public IPv4 web ports through a checked proxy. No virtual NIC or transparent
+networking is added. See [network prerequisites and limits](network.md), then
+inspect and explicitly release/destroy the owned instance when finished.

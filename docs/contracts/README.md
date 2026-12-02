@@ -13,6 +13,8 @@ proposed and unassigned.
 
 - [Isolation and execution](isolation.md)
 
+- [Restricted Internet connection](network.md)
+
 - [Provider and consumer connections](connections.md)
 
 - [Verification and recovery](verification.md)

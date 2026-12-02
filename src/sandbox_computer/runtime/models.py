@@ -30,6 +30,7 @@ class BootSpec(DataModel):
     tpm_state: Path | None = None
     kernel_args: str = "console=ttyAMA0"
     guest_agent: bool = False
+    network_proxy: bool = False
     desktop: bool = False
     provider_image: str | None = None
     memory_mb: int = Field(default=1024, ge=256, le=65536)
@@ -59,7 +60,7 @@ class ManagedInstance(DataModel):
     generation: int = 1
     state: Literal["creating", "stopped", "starting", "running", "suspended", "failed", "unknown", "destroyed"]
     retention: Literal["destroy", "retain-on-failure", "persistent", "park"] = "destroy"
-    network: Literal["none"] = "none"
+    network: Literal["none", "internet-only"] = "none"
     pid: int | None = None
     process_identity: str | None = None
     created_at: str
