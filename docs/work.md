@@ -33,12 +33,19 @@ The provisional API and verified coverage are described in
 - Public repository policy files, scoped Microsoft recipe audit, CI and Pages;
   independent wheel/Git installation, Smart Tools conformance and privacy checks.
 
-## Current delivery checks
+## Preview delivery
 
-All owned live test instances have been discarded; protected baselines and private
-evidence remain. Refresh installed-artifact verification against the final public commit, run
-hooks/conformance and audit the complete public history. Publish recovery/model
-fixes and updated evidence through a PR, then verify the deployed site.
+The current code passes 120 automated tests on Linux ARM64 and macOS ARM64,
+lint/type/format checks and development hooks. Independent wheel and public Git
+installations passed all installed help/resource and deterministic validation
+checks without model credentials. Conformance reports 17 PASS, 0 FAIL, 0 SKIP.
+Public source, artifacts and reachable Git history passed the privacy audit.
+Desktop, tablet and mobile website checks passed, including copy and no-JavaScript
+behavior. See [the delivery record](verification/delivery.json) for revision/scope.
+
+All owned live test instances were discarded. Protected baselines and private
+evidence remain. Updates land through pull requests, with live CI status visible
+in GitHub Actions. The limits below remain explicit preview constraints.
 
 ## Remaining unverified or unavailable paths
 
