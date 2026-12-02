@@ -37,12 +37,12 @@ uv run sandbox-computer validate --request examples/request.json --inventory exa
 
 | Path | Observed result | Remaining evidence |
 |---|---|---|
-| Linux ARM64 / KVM | Boot, guest commands, true session save/restore, cold restart, staged files | Full negative isolation and recovery matrix |
-| Linux x86-64 / KVM | Native boot and guest shell | Further lifecycle and desktop journeys |
-| Apple Silicon / Tart | Signed macOS restore, explicit onboarding, actual desktop, no developer tools | Installer, clone and continuity qualification |
-| Windows x86-64 / KVM | Installation experiment running with UEFI and private TPM | Completed installed desktop workflow |
-| Built-in Windows Sandbox | Restricted configuration and native session adapter in development | Windows-host live qualification; see [provider notes](docs/windows-sandbox.md) |
-| Model planning and guest agent | Real validated plan and one guest task with an independent content check | Broader cancellation, adversarial and recovery coverage |
+| Linux ARM64 / KVM | Process/RAM continuity, cold restart, independent clone, bounded staging, negative network/path/ownership checks | Full interruption matrix and malicious-guest escape resistance |
+| Linux x86-64 / KVM | Native boot, process/RAM continuity, resource release, cold restart, captured clone and discard | Distribution desktop journeys |
+| Apple Silicon / Tart | Actual desktop, installer success/failure/repair, retained failure, saved process/RAM and resource release | Broader applications and recovery cases |
+| Windows x86-64 / KVM | Actual installed desktop, ready TPM, RAM continuity and resource release; captured clone boot | Broader applications and recovery; expired evaluation watermark observed |
+| Built-in Windows Sandbox | Restricted configuration and installed Windows help/discovery | Native startup blocked by host/client initialization errors; [experimental provider](docs/windows-sandbox.md) |
+| Model planning and guest agent | Real validated plan, independently checked guest task, cancellation/steering and adversarial-plan tests | Broader tasks and recovery coverage |
 
 These are narrow observations, not a general compatibility or containment
 certification. The Linux probe is deliberately instrumented. See the dated
@@ -64,7 +64,7 @@ weaker provider, translated architecture or ordinary NAT for a hard requirement.
 Only offline networking is implemented. Guests get no host workspace mounts,
 forwarded credentials, clipboard integration or privileged host devices through
 these adapters. Exported data goes to private staging and is never automatically
-run or applied on the host. These are implementation boundaries under active
+run or applied on the host by this tool. These are implementation boundaries under active
 verification; read [SECURITY.md](SECURITY.md) before experimenting.
 
 ## Contributing

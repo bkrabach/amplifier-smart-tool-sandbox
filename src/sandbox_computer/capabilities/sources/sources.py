@@ -45,9 +45,7 @@ class SourceRecord(DataModel):
 
 def _get(url: str, limit: int = 32 * 1024 * 1024) -> bytes:
     try:
-        with urllib.request.urlopen(
-            urllib.request.Request(url, headers={"User-Agent": "sandbox-computer/0.2"}), timeout=25
-        ) as response:
+        with _open(url, 25, {urlparse(url).hostname or ""}) as response:
             if urlparse(response.url).scheme != "https":
                 raise ValueError("HTTPS is required")
             data = response.read(limit + 1)
@@ -65,6 +63,17 @@ def _get(url: str, limit: int = 32 * 1024 * 1024) -> bytes:
 def resolve_source(
     os_name: str, architecture: str, selector: str = "latest-stable", state_root: Path | None = None
 ) -> SourceRecord:
+    try:
+        return _resolve_source(os_name, architecture, selector, state_root)
+    except (KeyError, TypeError, ValueError, IndexError, plistlib.InvalidFileException) as error:
+        raise SandboxComputerError(
+            "catalog-changed",
+            "The official catalog no longer matches the expected release schema.",
+            "Review the official source and update the adapter; no guessed release is substituted.",
+        ) from error
+
+
+def _resolve_source(os_name: str, architecture: str, selector: str, state_root: Path | None) -> SourceRecord:
     if architecture not in ("arm64", "x86_64"):
         raise SandboxComputerError(
             "unsupported-architecture",
@@ -225,9 +234,18 @@ def fetch_source(
         return {"path": str(target), "sha256": record.expected_sha256, "cached": True}
     temporary = target.with_suffix(".partial")
     with store.lock("fetch-" + record.expected_sha256[:32]):
+        if temporary.exists() or temporary.is_symlink():
+            raise SandboxComputerError(
+                "download-recovery-required",
+                "An earlier download left a partial artifact.",
+                "Inspect the retained partial file before explicitly removing it and retrying.",
+            )
+        created = False
         try:
-            with urllib.request.urlopen(record.media_url, timeout=30) as response, temporary.open("xb") as output:
-                if urlparse(response.url).hostname not in ALLOWED_MEDIA:
+            with _open(record.media_url, 30, ALLOWED_MEDIA) as response, temporary.open("xb") as output:
+                created = True
+                final = urlparse(response.url)
+                if final.scheme != "https" or final.hostname not in ALLOWED_MEDIA or final.username or final.password:
                     raise SandboxComputerError(
                         "untrusted-redirect",
                         "Media redirected outside the allowed official hosts.",
@@ -252,7 +270,30 @@ def fetch_source(
                     "Do not boot this image; inspect the source and refresh the catalog.",
                 )
             temporary.replace(target)
+        except OSError as error:
+            raise SandboxComputerError(
+                "source-download-failed",
+                f"The pinned media download failed ({type(error).__name__}).",
+                "Check connectivity and private storage, then retry explicitly; no image was accepted.",
+            ) from error
         except BaseException:
-            temporary.unlink(missing_ok=True)
             raise
+        finally:
+            if created:
+                temporary.unlink(missing_ok=True)
     return {"path": str(target), "sha256": record.expected_sha256, "cached": False, "bytes": count}
+
+
+def _open(url: str, timeout: float, allowed: set[str]):
+    class OfficialRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            parsed = urlparse(newurl)
+            if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password:
+                raise SandboxComputerError(
+                    "untrusted-redirect",
+                    "The official source redirected outside its allowed HTTPS hosts.",
+                    "Review the source; the redirect destination was not contacted.",
+                )
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    return urllib.request.build_opener(OfficialRedirect()).open(url, timeout=timeout)

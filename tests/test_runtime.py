@@ -206,3 +206,36 @@ def test_state_root_must_be_private_and_real(tmp_path):
     link.symlink_to(shared)
     with pytest.raises(SandboxComputerError):
         Store(link)
+
+
+def test_partial_suspension_never_silently_becomes_cold_start(managed):
+    root, _, _, statuses, _ = managed
+    value = lib.acquire("probe", "partial-suspend", "alice", state_root=root)
+    (Store(root).directory(value.id) / "session.partial").write_bytes(b"incomplete memory")
+    statuses[value.id] = "unreachable"
+    assert lib.inspect(value.id, root).state == "unknown"
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.lifecycle(value.id, "start", "alice", state_root=root)
+    assert failed.value.code == "invalid-state"
+
+
+def test_completed_save_is_discovered_after_registry_commit_interruption(managed):
+    root, _, _, statuses, _ = managed
+    value = lib.acquire("probe", "saved-uncommitted", "alice", state_root=root)
+    (Store(root).directory(value.id) / "session.bin").write_bytes(b"completed memory")
+    statuses[value.id] = "unreachable"
+    assert lib.inspect(value.id, root).state == "suspended"
+    with pytest.raises(SandboxComputerError):
+        lib.lifecycle(value.id, "start", "alice", state_root=root)
+    assert lib.lifecycle(value.id, "resume", "alice", state_root=root).state == "running"
+
+
+def test_uncommitted_provider_identity_blocks_deletion(managed):
+    root, _, _, statuses, calls = managed
+    value = lib.acquire("probe", "unknown-process", "alice", state_root=root, start=False)
+    statuses[value.id] = "running"
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.lifecycle(value.id, "destroy", "alice", state_root=root)
+    assert failed.value.code == "operation-recovery-required"
+    assert Store(root).directory(value.id).exists()
+    assert not any(call[0] == "stop" for call in calls)

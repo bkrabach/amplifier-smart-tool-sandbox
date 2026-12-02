@@ -1,7 +1,9 @@
 # Built-in Windows Sandbox
 
-Research checked against Microsoft documentation on 2026-12-02. Provider
-integration is in progress; no Windows-host live qualification is claimed yet.
+Research checked against Microsoft documentation on 2026-12-02. **Experimental:**
+configuration generation and installed Windows help/discovery are verified. Native
+startup failed on the available host; no successful native desktop or runtime
+isolation qualification is claimed.
 
 ## Where it fits
 
@@ -55,13 +57,13 @@ that does not return it.
 Sources: [Microsoft CLI](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli)
 and [client versions](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-versions).
 
-## Implementation work
+## Remaining qualification
 
-Add deterministic configuration generation and Windows-host feature/client
-discovery first. Then qualify launch, actual desktop, effective isolation,
-release and interruption on a suitable Windows host. Expose unavailable setup,
-restart-required and unsupported continuity as named outcomes. Feature enablement
-and host reboot are explicit setup operations, separate from ordinary acquire.
+Configuration generation, edition checks and modern-client discovery are
+implemented. Actual optional-feature readiness is not established by executable
+presence. Qualify native launch, actual desktop, effective isolation, release and
+interruption on a healthy supported Windows host. Feature enablement and host
+reboot remain explicit setup actions, separate from ordinary session creation.
 
 ## Preview API
 
@@ -73,7 +75,9 @@ block start. The native registry checks its Windows ACL before mutation.
 
 The installed wheel's discovery, configuration and packaged help have been
 exercised with Windows Python 3.13.18. Native-client lifecycle qualification is
-still in progress. One available host's Store client returned internal gRPC
+blocked on this host. One available host's Store client returned internal gRPC
 errors after closing its prior session; a restricted file-based attempt showed
 an initialization error. Those results are failures, not a successful desktop
-or a reason to relax policy automatically. Host setup/restart is not automated.
+or a reason to relax policy automatically. All authorized test windows and known
+project client processes were closed. A healthy client is required for the next
+live attempt. Host setup/restart is not automated.

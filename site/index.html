@@ -145,20 +145,20 @@
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Full isolation and interruption-recovery matrix.
+                  >Full hostile-guest and interruption-recovery matrix.
                 </td>
               </tr>
               <tr>
                 <th scope="row">Linux x86-64 <span>QEMU / KVM</span></th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
-                  ><span class="status observed">Native shell verified</span
-                  >Booted and executed commands without a virtual NIC.
+                  ><span class="status observed">Lifecycle checks passed</span
+                  >Process/RAM continuity, cold restart, captured clone and discard.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Further lifecycle and desktop journeys.
+                  >Distribution desktop and broader recovery journeys.
                 </td>
               </tr>
               <tr>
@@ -166,25 +166,25 @@
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
                   ><span class="status observed">Desktop verified</span>Signed
-                  restore, local onboarding and actual OS desktop.
+                  restore, desktop, installer success/failure/repair and retained failure.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Installer, independent clone and saved-session qualification.
+                  >Broader applications and recovery cases. Saved-session and independent-clone checks passed.
                 </td>
               </tr>
               <tr>
                 <th scope="row">Windows x86-64 <span>QEMU / KVM</span></th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
-                  ><span class="status pending">Installation in progress</span
-                  >Official evaluation media, UEFI and a private software TPM.
+                  ><span class="status observed">Desktop and session verified</span
+                  >Installed clone, disk persistence, RAM continuity and ready private TPM.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >A completed installed-desktop workflow.
+                  >Broader applications and recovery; expired evaluation watermark observed.
                 </td>
               </tr>
               <tr>
@@ -193,14 +193,13 @@
                 </th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
-                  ><span class="status pending">Provider work in progress</span
-                  >Microsoft documentation reviewed for a quick disposable
-                  desktop.
+                  ><span class="status pending">Experimental; host blocked</span
+                  >Restricted configuration, installed Windows discovery and help verified.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Integration, host-feature detection and live qualification.
+                  >Native startup failed with client initialization errors; desktop and runtime isolation remain unverified.
                 </td>
               </tr>
               <tr>
@@ -216,7 +215,7 @@
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Broader cancellation, adversarial and recovery checks.
+                  >Broader tasks and recovery. Cancellation, steering and adversarial-plan tests pass.
                 </td>
               </tr>
             </tbody>

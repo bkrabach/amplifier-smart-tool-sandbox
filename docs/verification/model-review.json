@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-02",
+  "method": "Bounded tool-free model review of public source and contracts; maintainer checked each finding against code and live receipts. Not an independent security certification.",
+  "dispositions": [
+    {
+      "finding": "Lifecycle and desktop observations may read as universal support.",
+      "action": "Clarified provider-scoped lifecycle, explicit unsupported behavior and separate display versus OS readiness. Preserved actual observed desktop/session results backed by live checks."
+    },
+    {
+      "finding": "Native Windows Sandbox availability is conditional.",
+      "action": "Accepted. Marked experimental prominently; startup failure and required healthy client remain visible. Configuration and installed discovery/help are the verified surface."
+    },
+    {
+      "finding": "Export wording may suggest an absolute safety guarantee.",
+      "action": "Clarified that the tool does not execute or apply staged data. Broader escape resistance remains unverified."
+    },
+    {
+      "finding": "Steering/cancellation semantics need detail.",
+      "action": "Documented bounded restart steering and advisory partial output. Added tests for result/event consumers, cancellation, timeout and rejected steering. Guest effects may outlive caller cancellation."
+    },
+    {
+      "finding": "Linux continuity or macOS desktop is not established solely by implementation.",
+      "action": "Agreed principle; no removal of independently observed results. Linux boot identity/process/RAM nonce and macOS GUI/process/resource receipts substantiate these narrow claims. The model had no live-host access."
+    }
+  ]
+}
