@@ -1,7 +1,7 @@
 {
   "status": "early-preview-in-progress",
   "observed_at": "2026-12-02",
-  "automated_tests": 117,
+  "automated_tests": 118,
   "automated_checks": [
     "pytest",
     "ruff lint",

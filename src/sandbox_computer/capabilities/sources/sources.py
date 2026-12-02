@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import time
 from typing import Any
 import urllib.error
 from urllib.parse import urljoin, urlparse
@@ -45,13 +46,18 @@ class SourceRecord(DataModel):
 
 def _get(url: str, limit: int = 32 * 1024 * 1024) -> bytes:
     try:
+        deadline = time.monotonic() + 90
         with _open(url, 25, {urlparse(url).hostname or ""}) as response:
             if urlparse(response.url).scheme != "https":
                 raise ValueError("HTTPS is required")
-            data = response.read(limit + 1)
-        if len(data) > limit:
-            raise ValueError("Catalog exceeds its bounded size")
-        return data
+            chunks = []
+            count = 0
+            while chunk := response.read1(65536):
+                count += len(chunk)
+                if count > limit or time.monotonic() > deadline:
+                    raise ValueError("Catalog exceeds its size or time bound")
+                chunks.append(chunk)
+        return b"".join(chunks)
     except (OSError, ValueError) as error:
         raise SandboxComputerError(
             "source-unavailable",
@@ -241,6 +247,7 @@ def fetch_source(
                 "Inspect the retained partial file before explicitly removing it and retrying.",
             )
         created = False
+        deadline = time.monotonic() + 1800
         try:
             with _open(record.media_url, 30, ALLOWED_MEDIA) as response, temporary.open("xb") as output:
                 created = True
@@ -253,7 +260,9 @@ def fetch_source(
                     )
                 digest = hashlib.sha256()
                 count = 0
-                while chunk := response.read(1024 * 1024):
+                while chunk := response.read1(1024 * 1024):
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("Media exceeded its total download deadline")
                     count += len(chunk)
                     if count > max_bytes:
                         raise SandboxComputerError(

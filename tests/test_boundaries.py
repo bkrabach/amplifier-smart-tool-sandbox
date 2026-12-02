@@ -85,7 +85,7 @@ def test_failed_download_removes_only_its_own_partial(monkeypatch, tmp_path, med
     class Response(io.BytesIO):
         url = media.media_url
 
-        def read(self, size=-1):
+        def read1(self, size=-1):
             raise TimeoutError("test interruption")
 
     monkeypatch.setattr(sources, "_open", lambda *args: Response(b""))
@@ -137,3 +137,15 @@ def test_truncated_guest_output_is_explicit():
     with pytest.raises(SandboxComputerError) as failed:
         _validate_guest_response("guest-exec-status", {"exited": True, "exitcode": 0, "out-truncated": True})
     assert failed.value.code == "guest-output-truncated"
+
+
+def test_trickling_catalog_cannot_extend_total_deadline(monkeypatch):
+    class Response(io.BytesIO):
+        url = sources.UBUNTU
+
+    clock = iter([0, 91])
+    monkeypatch.setattr(sources.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(sources, "_open", lambda *args: Response(b"trickle"))
+    with pytest.raises(SandboxComputerError) as failed:
+        sources._get(sources.UBUNTU)
+    assert failed.value.code == "source-unavailable"
