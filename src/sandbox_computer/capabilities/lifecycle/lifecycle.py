@@ -127,6 +127,19 @@ def import_baseline(
                         "Tart import needs an explicit image identity.",
                         "Create a private source image or supply an authorized OCI image reference.",
                     )
+                for name in ("cdrom", "answer_iso"):
+                    source = getattr(spec, name)
+                    if source is not None:
+                        _regular(source)
+                        destination = path / name
+                        if any(char in str(destination) for char in (":", "\r")):
+                            raise SandboxComputerError(
+                                "unsafe-input-media-path",
+                                "Tart media paths cannot contain colons or control characters.",
+                                "Use a private registry path compatible with Tart's disk option syntax.",
+                            )
+                        shutil.copyfile(source, destination)
+                        copied[name] = destination
                 image = f"base-{identity}-r{revision}"
                 TartProvider(store.root).clone_image(spec.provider_image, image)
                 copied["provider_image"] = image
@@ -637,6 +650,8 @@ def _capture_baseline(
     captured_spec = previous.spec.model_copy(
         update={
             "fidelity": fidelity,
+            "cdrom": None,
+            "answer_iso": None,
             "deviations": [
                 *previous.spec.deviations,
                 "Captured from a mutable instance; preparation is caller-declared and requires verification",

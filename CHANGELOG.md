@@ -1,5 +1,12 @@
 # Changes
 
+## 0.5.0 — explicit installer inputs (preview candidate)
+
+- Copy and checksum explicit Tart installer input files in the immutable baseline; attach only read-only virtual disks. Reject links, devices and option-delimiter paths.
+- Strip installer/input media from Tart captures as already done for QEMU. Keep preparation labels separate from verification.
+- Live vendor application journeys are being qualified; this candidate does not yet claim them complete.
+
+
 ## 0.4.0 — readiness and desktop qualification (preview)
 
 - Observe display, OS boot, login and application checks independently; record durable results scoped to an exact instance and provider generation. Historical success is never a fresh readiness assertion.

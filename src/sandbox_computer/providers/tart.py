@@ -107,6 +107,7 @@ class TartProvider:
     def start(
         self, identity: str, directory: Path, spec: BootSpec, resume: bool = False, provision: bool = False
     ) -> int:
+        media = input_media_arguments(spec)
         if not self.binary:
             self.command(["--version"])
         self.command(["set", identity, "--memory", str(spec.memory_mb), "--cpu", str(spec.cpus)])
@@ -121,6 +122,7 @@ class TartProvider:
             "--no-clipboard",
             "--suspendable",
             identity,
+            *media,
         ]
         if provision:
             credentials = directory / "guest-credentials.json"
@@ -246,6 +248,22 @@ class TartProvider:
 
     def destroy(self, identity: str) -> None:
         self.command(["delete", identity])
+
+
+def input_media_arguments(spec: BootSpec) -> list[str]:
+    """Explicit immutable input disks only; never expose a host directory or device."""
+    arguments = []
+    for path in (spec.cdrom, spec.answer_iso):
+        if path is None:
+            continue
+        if any(char in str(path) for char in (":", "\r", "\n", "\x00")) or path.is_symlink() or not path.is_file():
+            raise SandboxComputerError(
+                "unsafe-input-media-path",
+                "Tart input media must be regular immutable files without links or option delimiters.",
+                "Import an explicit read-only disk image in a private compatible registry; host devices/directories are not attached.",
+            )
+        arguments.append(f"--disk={path}:ro")
+    return arguments
 
 
 def _guest_password() -> str:

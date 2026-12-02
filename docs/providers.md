@@ -58,3 +58,13 @@ Offline is the only implemented network policy. Internet-only requests fail.
 Saved sessions depend on compatible provider versions, hardware and configuration;
 never relabel stop as suspend. Imported preparation labels are declarations until
 verified. The [preview record](verification/preview.json) describes actual coverage.
+
+## Explicit read-only installer inputs
+
+In 0.5, Tart accepts explicit `cdrom`/`answer_iso` files as additional read-only
+virtual disks. Baseline import copies and hashes those regular files into the
+private immutable store. Changed stored media fails before a clone starts;
+linked files, devices and option-delimiter paths are rejected. No host directory
+is shared. Capturing a stopped instance strips installer/input media for both
+providers; preparation inside the resulting disk must still be disclosed.
+This path requires 0.5; older Tart adapters did not attach these optional inputs.

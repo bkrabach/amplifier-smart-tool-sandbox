@@ -19,3 +19,8 @@ sandbox-computer capture --instance-id INSTANCE --name prepared-probe --owner de
 ## Result and failures
 
 JSON on stdout. Named failures on stderr include code, message, remedy and details, with exit 1; invalid invocation exits 2. --state-root, where available, selects a private mode-0700 registry (defaults to the user state directory). No command changes the current working directory or installation. Offline-only policy, unsupported provider behavior, missing prerequisites, ownership conflicts and uncertain effects fail explicitly.
+
+Both QEMU and Tart captures omit `cdrom`/`answer_iso` installer input media. The
+captured disk can contain installed applications and other preparation; choose
+its fidelity label from actual contents. Original protected baselines and media
+remain immutable, and capture alone does not verify guest identity or secrets.
