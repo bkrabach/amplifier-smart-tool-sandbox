@@ -27,13 +27,21 @@
         "uname reports x86_64",
         "local account and first-login onboarding",
         "only loopback interface",
-        "pkgconf and GCC absent before preparation"
+        "pkgconf and GCC absent before preparation",
+        "real Canonical pkgconf install failed exit 1 because pkgconf-bin was absent",
+        "failed release retained the same running owned instance",
+        "explicit offline dependency repair succeeded exit 0; privileged package audit clean",
+        "pkgconf 2.5.1 functional fixture returned version 1.2.3 and expected Cflags",
+        "stopped repaired capture labelled prepared",
+        "independent prepared clone retained application and functional fixture",
+        "protected minimal baseline hashes unchanged"
       ],
       "limits": [
         "account/autologin and onboarding are explicit deviations from first-boot fidelity",
         "registry baseline identity still requires a separate durable verification workflow",
-        "application failure/repair still in progress",
-        "no guest-agent or developer helper silently installed"
+        "no guest-agent or developer helper silently installed",
+        "read-only package input was explicitly attached using provider control; no general media attachment API yet",
+        "one prepared-clone keyboard command raced terminal readiness and lost its prefix; correctly reissued input passed"
       ],
       "measurements": {
         "clone_to_display_channel_seconds": 17.268386377952993,
@@ -69,5 +77,22 @@
       ]
     }
   ],
-  "private_evidence": "Exact receipts, screenshots and owned resource identities retained privately; no raw endpoints, credentials or OS media published."
+  "private_evidence": "Exact receipts, screenshots and owned resource identities retained privately; no raw endpoints, credentials or OS media published.",
+  "installed_readiness": {
+    "version": "0.4.0",
+    "boot_user_application_probes": "passed",
+    "absent_display": "unavailable, never promoted to desktop ready",
+    "after_stop_history": "stale",
+    "test_instance": "destroyed"
+  },
+  "review": {
+    "method": "Targeted maintainer code/contract review and regression/live checks, not an independent security audit",
+    "findings_addressed": [
+      "display-only false readiness",
+      "historical provider generation applicability",
+      "bounded readiness journal output",
+      "empty native success acknowledgements",
+      "OWNER RIGHTS accepted only with an independently private actual owner"
+    ]
+  }
 }

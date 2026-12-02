@@ -21,8 +21,12 @@ helpers. The exact preview validation is recorded with this increment.
 A SHA256-checked official Canonical Ubuntu desktop installer completed offline
 installation. A stopped capture stripped its installation media; an independent
 clone reached the installed GNOME desktop and identified Ubuntu 26.04.1 x86-64.
-Only loopback networking was present; pkgconf and GCC were absent. Application
-failure/repair and prepared capture are being checked separately.
+Only loopback networking was present; pkgconf and GCC were absent. A real
+pkgconf installation failed with a missing dependency and was retained. Explicit
+offline repair, a clean package audit and a functional fixture passed. A prepared
+capture produced an independent clone retaining that application/fixture; all
+protected minimal-baseline hashes stayed unchanged. The test clones were discarded.
+See [reproduction steps](qualification.md) and [dated results](verification/desktop-native.json).
 
 The authorized bounded native Windows retry is complete: one host failed
 initialization, while the other reached a real Windows Sandbox desktop and

@@ -6,6 +6,7 @@
 - Keep uninstrumented desktops uninstrumented: guest command checks report unavailable without an explicitly disclosed agent.
 - Accept empty successful acknowledgements from native Windows start/stop/connect commands while still checking session presence/absence. Lists still require valid JSON.
 - Recognize the Windows OWNER RIGHTS permission entry only when the actual owner is independently the current user, SYSTEM or Administrators; broader entries and foreign owners still fail.
+- Verify official Ubuntu desktop installation, a real missing-dependency failure, retained failure, offline repair, functional application checks, prepared clone persistence and unchanged minimal-baseline hashes.
 - Record the bounded two-host native Windows retry: an actual restricted desktop and guest/network checks succeeded on one host; the modern client became unhealthy after close, so automatic native lifecycle remains experimental.
 
 
