@@ -33,8 +33,7 @@ It is not a license to copy host/model credentials. Prepared captures do not
 persist an Internet allowance into new instances. Host helpers have owned process
 receipts; stop, suspend and destroy release them, and interrupted starts require
 explicit recovery. A gateway failure removes Internet access. External TCP sessions do not survive
-suspend; the guest helper reconnects its serial transport without replaying
-requests. Clean baselines lacking the explicitly declared runtime are ineligible.
+suspend; the tool starts a fresh helper and serial transport without replaying requests. Clean baselines lacking the explicitly declared runtime are ineligible.
 
 Verification needs a real public HTTPS response checked by the caller and denied
 host/LAN/metadata/direct/IPv6/DNS/alternate-proxy attempts, including a working

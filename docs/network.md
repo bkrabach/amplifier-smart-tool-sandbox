@@ -80,8 +80,8 @@ host denial-of-service resistance. Guest/host helpers carry no model or host
 credentials; any future credential exception needs a separate scoped design.
 
 Stop, suspend and destroy release the owned host gateway. Suspend preserves guest
-process state; existing external TCP sessions are lost. The guest helper reconnects
-its transport on resume, without replaying requests. A helper failure leaves no
+process state; existing external TCP sessions are lost. Before suspension the tool verifies and quiesces only its own guest helper using
+guest pidfds. Resume starts a fresh helper/transport without replaying requests. A helper failure leaves no
 direct route. Inspect retained state and use explicit lifecycle/recovery operations;
 starting a replacement guest is never automatic. An interrupted bootstrap whose
 guest helper never started may require explicit discard and a fresh operation.

@@ -446,7 +446,7 @@ def mutate(
                         update={
                             "connection": {
                                 **value.connection,
-                                **network_policy.prepare_guest(provider, identity, action == "resume"),
+                                **network_policy.prepare_guest(provider, identity),
                             }
                         }
                     )
@@ -461,6 +461,8 @@ def mutate(
                         "Inspect the instance; stop is not a substitute for suspend.",
                     )
                 value = _begin(store, value, action, actual.state)
+                if value.network == "internet-only":
+                    network_policy.quiesce_guest(provider, identity, value.connection)
                 provider.suspend(identity, directory, baseline.spec)
                 _wait_released(value)
                 network_policy.stop(directory, identity)
@@ -488,6 +490,8 @@ def mutate(
                     value = _destroy(store, value, baseline)
                 elif value.retention == "park" and actual.state == "running":
                     value = _begin(store, value, "suspend", actual.state)
+                    if value.network == "internet-only":
+                        network_policy.quiesce_guest(provider, identity, value.connection)
                     provider.suspend(identity, directory, baseline.spec)
                     _wait_released(value)
                     network_policy.stop(directory, identity)

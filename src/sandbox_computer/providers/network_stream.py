@@ -45,6 +45,7 @@ class Multiplexer:
         self.lock = threading.RLock()
         self.writer = threading.Lock()
         self.closed = threading.Event()
+        self.ready = threading.Event()
         self.serial = 0
         self.local_eof: set[int] = set()
         self.remote_eof: set[int] = set()
@@ -134,6 +135,9 @@ class Multiplexer:
         self.drop(identity)
 
     def add_client(self, channel: socket.socket) -> None:
+        if not self.ready.wait(5):
+            channel.close()
+            return
         with self.lock:
             if self.closed.is_set() or len(self.streams) >= MAX_STREAMS or self.serial >= 2**32 - 1:
                 channel.close()
@@ -157,9 +161,13 @@ class Multiplexer:
 
     def run(self) -> None:
         try:
-            self.write(MAGIC)
+            if self.accept is None:
+                self.write(MAGIC)
             if read_exact(self.fd, len(MAGIC)) != MAGIC:
                 raise ValueError("Incompatible network transport version")
+            if self.accept is not None:
+                self.write(MAGIC)
+            self.ready.set()
             threading.Thread(target=self.heartbeat, daemon=True).start()
             while not self.closed.is_set():
                 kind, identity, count = HEADER.unpack(read_exact(self.fd, HEADER.size))
@@ -244,13 +252,30 @@ def guest_main(ready: int) -> None:
         while True:
             fd = os.open(device, os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY)
             try:
+                # Discard bytes from a previous, explicitly terminated proxy
+                # session. The host replies only after this session's hello.
+                with suppress(BlockingIOError):
+                    while os.read(fd, MAX_DATA):
+                        pass
                 mux = Multiplexer(fd)
+                worker = threading.Thread(target=mux.run, daemon=True)
+                worker.start()
+                if not mux.ready.wait(5):
+                    mux.close()
+                    raise OSError("Guest network handshake unavailable")
                 current[0] = mux
                 if not reported:
-                    os.write(ready, json.dumps({"guest_proxy_pid": os.getpid(), "guest_proxy_port": 1080}).encode())
+                    identity = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+                    record = {"guest_proxy_pid": os.getpid(), "guest_proxy_start": identity}
+                    receipt = os.open(
+                        "/run/sandbox-network-proxy.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+                    )
+                    with os.fdopen(receipt, "w") as output:
+                        json.dump(record, output)
+                    os.write(ready, json.dumps(record).encode())
                     os.close(ready)
                     reported = True
-                mux.run()
+                worker.join()
             finally:
                 current[0] = None
                 os.close(fd)

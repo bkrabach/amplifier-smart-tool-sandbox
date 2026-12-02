@@ -1,5 +1,6 @@
 """Owned, explicit Linux QEMU proxy networking and helper lifecycle."""
 
+import json
 import os
 from pathlib import Path
 import platform
@@ -62,7 +63,7 @@ def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
                 probe.connect(str(endpoint))
             return [
                 "-chardev",
-                f"socket,path={endpoint},id=restricted",
+                f"socket,path={endpoint},id=restricted,reconnect-ms=100",
                 "-device",
                 "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
             ]
@@ -79,14 +80,8 @@ def stop(directory: Path, identity: str) -> None:
     process.stop_verified(directory, "network-process.json", identity)
 
 
-def prepare_guest(provider, identity: str, resume: bool) -> dict[str, str]:
-    if resume:
-        code = (
-            "import socket; s=socket.create_connection(('127.0.0.1',1080),timeout=5);"
-            "s.sendall(bytes([5,1,0]));assert s.recv(2)==bytes([5,0]);s.close()"
-        )
-    else:
-        code = Path(__file__).with_name("network_stream.py").read_text()
+def prepare_guest(provider, identity: str) -> dict[str, str]:
+    code = Path(__file__).with_name("network_stream.py").read_text()
     result = provider.execute(identity, ["/usr/bin/python3", "-I", "-c", code], 20)
     if result.exit_code:
         raise SandboxComputerError(
@@ -95,4 +90,73 @@ def prepare_guest(provider, identity: str, resume: bool) -> dict[str, str]:
             "Inspect the retained guest's Python3, virtio serial and loopback port; direct networking remains disabled.",
             details={"guest_exit_code": result.exit_code, "stderr": result.stderr[-2048:]},
         )
-    return {"network_proxy_url": PROXY_URL, "network_transport": "disclosed-guest-helper-over-virtio-serial"}
+    return check_guest(provider, identity)
+
+
+def check_guest(provider, identity: str) -> dict[str, str]:
+    code = """
+import socket,json,pathlib
+record=json.loads(pathlib.Path('/run/sandbox-network-proxy.json').read_text())
+pid=record['guest_proxy_pid'];assert type(pid) is int and pid>1
+assert pathlib.Path('/proc/'+str(pid)+'/stat').read_text().rsplit(')',1)[1].split()[19]==record['guest_proxy_start']
+with socket.create_connection(('127.0.0.1',1080),timeout=5) as channel:
+ channel.sendall(bytes([5,1,0]));assert channel.recv(2)==bytes([5,0])
+print(json.dumps(record))
+"""
+    result = provider.execute(identity, ["/usr/bin/python3", "-I", "-c", code], 10)
+    try:
+        record = json.loads(result.stdout)
+        if (
+            result.exit_code
+            or type(record["guest_proxy_pid"]) is not int
+            or not str(record["guest_proxy_start"]).isdigit()
+        ):
+            raise ValueError("Invalid proxy receipt")
+    except (ValueError, KeyError, TypeError) as error:
+        raise SandboxComputerError(
+            "guest-proxy-unavailable",
+            "The existing prepared proxy did not pass its ownership/channel check.",
+            "Inspect the retained guest and proxy; no replacement or direct network route was started.",
+        ) from error
+    return {
+        "network_proxy_url": PROXY_URL,
+        "network_transport": "disclosed-guest-helper-over-virtio-serial",
+        "guest_proxy_pid": str(record["guest_proxy_pid"]),
+        "guest_proxy_start": str(record["guest_proxy_start"]),
+    }
+
+
+def quiesce_guest(provider, identity: str, connection: dict[str, str]) -> None:
+    pid = connection.get("guest_proxy_pid", "")
+    started = connection.get("guest_proxy_start", "")
+    if not pid.isdigit() or int(pid) <= 1 or not started.isdigit():
+        raise SandboxComputerError(
+            "guest-proxy-identity-unverified",
+            "The owned guest proxy identity is unavailable for quiescing.",
+            "Retain the guest or explicitly discard it; no unrelated guest process is stopped.",
+        )
+    code = """
+import os,pathlib,signal,sys,select
+pid=int(sys.argv[1]);expected=sys.argv[2]
+def current():
+ try:return pathlib.Path('/proc/'+str(pid)+'/stat').read_text().rsplit(')',1)[1].split()[19]
+ except FileNotFoundError:return None
+assert hasattr(os,'pidfd_open') and hasattr(signal,'pidfd_send_signal'),'Guest pidfd support required'
+observed=current()
+if observed is not None:
+ assert observed==expected,'Guest proxy process identity changed'
+ fd=os.pidfd_open(pid)
+ try:
+  assert current()==expected,'Guest proxy process identity changed'
+  signal.pidfd_send_signal(fd,signal.SIGTERM)
+  assert select.select([fd],[],[],5)[0],'Guest proxy did not exit'
+ finally:os.close(fd)
+"""
+    result = provider.execute(identity, ["/usr/bin/python3", "-I", "-c", code, pid, started], 10)
+    if result.exit_code:
+        raise SandboxComputerError(
+            "guest-proxy-quiesce-failed",
+            "The owned guest proxy was not confirmed quiesced before suspension.",
+            "Inspect guest pidfd support and retained proxy identity; the VM was not suspended as a fallback.",
+            details={"guest_exit_code": result.exit_code, "stderr": result.stderr[-2048:]},
+        )

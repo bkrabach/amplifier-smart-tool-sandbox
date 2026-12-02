@@ -348,7 +348,7 @@ def recover(
                         "The existing guest has no verified running restricted gateway.",
                         "Retain or explicitly discard the instance; no ordinary NAT or replacement helper is started.",
                     )
-                connection.update(network.prepare_guest(provider, identity, resume=True))
+                connection.update(network.check_guest(provider, identity))
             value = value.model_copy(
                 update={
                     "state": "running",
