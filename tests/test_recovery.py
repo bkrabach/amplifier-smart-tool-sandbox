@@ -56,7 +56,7 @@ def managed_recovery(tmp_path, monkeypatch):
 
     monkeypatch.setattr(lifecycle, "QemuProvider", Provider)
     monkeypatch.setattr(lifecycle, "_process_identity", lambda pid: "test-process")
-    monkeypatch.setattr(lifecycle, "_process_alive", lambda *args: False)
+    monkeypatch.setattr(lifecycle, "_process_alive", lambda *args: any(v == "running" for v in statuses.values()))
     monkeypatch.setattr(lifecycle, "_wait_released", lambda value: None)
     monkeypatch.setattr(recovery, "_control_identity", lambda *args: None)
     monkeypatch.setattr(
@@ -191,7 +191,10 @@ def test_explicit_discard_of_verified_owned_instance_preserves_baseline(managed_
     assert calls == ["clone", "start", "stop"]
 
 
-def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(managed_recovery, monkeypatch):
+@pytest.mark.parametrize("lose_recovery_commit", [False, True])
+def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(
+    managed_recovery, monkeypatch, lose_recovery_commit
+):
     import json
     import subprocess
 
@@ -216,7 +219,32 @@ def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(m
     monkeypatch.setattr(Store, "save_baseline", save)
     before = Store(state).instance(v.id)
     assert before.pending_action == "capture"
+    if lose_recovery_commit:
+        from contextlib import contextmanager
+
+        connection = Store.connection
+
+        class InterruptedCommit:
+            def __init__(self, db):
+                self.db = db
+
+            def execute(self, sql, *args):
+                if sql.startswith("INSERT INTO recovery_history"):
+                    raise KeyboardInterrupt
+                return self.db.execute(sql, *args)
+
+        @contextmanager
+        def lose_event(self):
+            with connection(self) as db:
+                yield InterruptedCommit(db)
+
+        monkeypatch.setattr(Store, "connection", lose_event)
+        with pytest.raises(KeyboardInterrupt):
+            lib.recover(v.id, "owner", before.generation, "reconcile", state)
+        monkeypatch.setattr(Store, "connection", connection)
+        assert Store(state).instance(v.id).pending_action == "capture"
     report = lib.recover(v.id, "owner", before.generation, "reconcile", state)
+    assert len(report.history) == 1
     assert report.recovered_baseline is not None
     assert report.recovered_baseline.source_instance_id == v.id
     assert report.instance.pending_action is None
@@ -290,3 +318,57 @@ def test_provider_binary_replacement_invalidates_saved_session(managed_recovery)
         lib.recover(v.id, "owner", v.generation, "finalize-suspend", state)
     assert failed.value.code == "saved-state-incompatible"
     assert calls == ["clone"]
+
+
+def test_discard_capture_is_reachable_and_retains_incomplete_image(managed_recovery):
+    state, _, calls, _, _ = managed_recovery
+    v = lib.acquire("test", "discard-capture", "owner", state_root=state, start=False)
+    directory = Store(state).directory(v.id)
+    (directory / "capture.qcow2").write_bytes(b"retained incomplete capture")
+    Store(state).save_instance(
+        v.model_copy(
+            update={"pending_action": "capture", "pending_context": {"capture_id": "incomplete", "target": "target"}}
+        )
+    )
+    result = lib.recover(v.id, "owner", v.generation, "discard-capture", state)
+    assert result.instance.pending_action is None
+    retained = list(directory.glob("retained-*/capture.qcow2"))
+    assert len(retained) == 1
+    assert retained[0].read_bytes() == b"retained incomplete capture"
+    assert calls == ["clone"]
+
+
+def test_rejected_finalization_does_not_promote_manifest(managed_recovery):
+    state, _, _, _, binary = managed_recovery
+    v = lib.acquire("test", "unfinished-migration", "owner", state_root=state)
+    directory = Store(state).directory(v.id)
+    spec = Store(state).baseline("test").spec
+    (directory / "session.partial").write_bytes(b"test complete saved bytes")
+    saved_state.seal(directory, str(binary), spec)
+    (directory / "session.json").rename(directory / "session.json.new")
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.recover(v.id, "owner", v.generation, "finalize-suspend", state)
+    assert failed.value.code == "recovery-not-settled"
+    assert (directory / "session.json.new").exists()
+    assert not (directory / "session.json").exists()
+
+
+def test_stale_pid_does_not_authorize_destroy_of_reachable_provider(managed_recovery, monkeypatch):
+    state, _, calls, _, _ = managed_recovery
+    v = lib.acquire("test", "stale-pid", "owner", state_root=state)
+    monkeypatch.setattr(lifecycle, "_process_alive", lambda *args: False)
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.lifecycle(v.id, "destroy", "owner", state_root=state)
+    assert failed.value.code == "operation-recovery-required"
+    assert Store(state).directory(v.id).exists()
+    assert calls == ["clone", "start"]
+
+
+def test_process_receipt_from_another_host_boot_is_never_adopted(tmp_path, monkeypatch):
+    import os
+
+    from sandbox_computer.runtime import process
+
+    process.record(tmp_path, "provider-process.json", "test", os.getpid())
+    monkeypatch.setattr(process, "boot_identity", lambda: "different-host-boot")
+    assert process.verified(tmp_path, "provider-process.json", "test") is None

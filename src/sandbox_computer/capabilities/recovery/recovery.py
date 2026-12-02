@@ -111,11 +111,18 @@ def recover(
     resolution: str = "observe",
     state_root: Path | None = None,
 ) -> RecoveryReport:
-    if resolution not in ("observe", "reconcile", "discard-instance", "finalize-suspend", "discard-incomplete-save"):
+    if resolution not in (
+        "observe",
+        "reconcile",
+        "discard-instance",
+        "finalize-suspend",
+        "discard-incomplete-save",
+        "discard-capture",
+    ):
         raise SandboxComputerError(
             "invalid-recovery",
             "Unknown recovery resolution.",
-            "Use observe, reconcile, finalize-suspend, discard-incomplete-save or discard-instance.",
+            "Use observe, reconcile, finalize-suspend, discard-incomplete-save, discard-capture or discard-instance.",
         )
     if resolution != "observe" and generation is None:
         raise SandboxComputerError(
@@ -206,9 +213,6 @@ def recover(
                     "Observe provider-specific state instead.",
                 )
             validated = saved_state.validate(directory, provider.binary(baseline.spec), baseline.spec, partial=True)
-            if validated.get("receipt_file") == "session.json.new":
-                (directory / "session.json.new").replace(directory / "session.json")
-                process.sync_directory(directory)
             if actual == "postmigrate":
                 if receipt is None:
                     raise SandboxComputerError(
@@ -235,6 +239,9 @@ def recover(
                     "Provider has not completed saved-state transfer and exited.",
                     "A running guest is not terminated to pretend suspension succeeded.",
                 )
+            if validated.get("receipt_file") == "session.json.new":
+                (directory / "session.json.new").replace(directory / "session.json")
+                process.sync_directory(directory)
             (directory / "session.partial").replace(directory / "session.bin")
             process.sync_directory(directory)
             value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})

@@ -56,6 +56,9 @@ def managed(tmp_path, monkeypatch):
     monkeypatch.setattr(lifecycle, "QemuProvider", Provider)
     monkeypatch.setattr(lifecycle, "_process_identity", lambda pid: "fake-process")
     monkeypatch.setattr(lifecycle, "_wait_released", lambda value: None)
+    monkeypatch.setattr(
+        lifecycle, "_process_alive", lambda pid, identity: any(v == "running" for v in statuses.values())
+    )
     kernel = tmp_path / "kernel"
     kernel.write_bytes(b"explicit test kernel")
     spec = BootSpec(

@@ -311,6 +311,14 @@ class QemuProvider:
             return "unreachable"
 
     def stop(self, identity: str, force: bool = False, timeout: float = 30) -> None:
+        with QMP(self.socket(identity, "qmp")) as control:
+            info = control.call("query-name")
+            if not isinstance(info, dict) or info.get("name") != identity:
+                raise SandboxComputerError(
+                    "provider-identity-mismatch",
+                    "Control channel does not identify this owned VM.",
+                    "Inspect retained control/process state; no stop request was sent.",
+                )
         if force:
             with QMP(self.socket(identity, "qmp")) as qmp:
                 qmp.call("quit")

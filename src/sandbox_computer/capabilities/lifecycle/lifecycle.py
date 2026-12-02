@@ -494,11 +494,18 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
     state = provider.status(value.id)
     value = _begin(store, value, "destroy", value.state)
     if state in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
-        if value.pid is None or value.process_identity is None:
+        if value.pid is None or value.process_identity is None or not _process_alive(value.pid, value.process_identity):
             raise SandboxComputerError(
                 "operation-recovery-required",
                 "A provider is reachable but its process identity was not committed.",
                 "Reconcile the retained process before deletion; resource release cannot yet be verified.",
+            )
+        recorded = process.verified(directory, "provider-process.json", value.id)
+        if recorded is not None and (recorded["pid"] != value.pid or recorded["identity"] != value.process_identity):
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "The reachable provider differs from the committed process.",
+                "Reconcile its identity before deletion; no stopped-process receipt is accepted for a live VM.",
             )
         provider.stop(value.id, force=True)
         _wait_released(value)

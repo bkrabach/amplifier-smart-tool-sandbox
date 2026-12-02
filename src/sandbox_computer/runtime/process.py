@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import time
@@ -49,10 +50,25 @@ def command_hash(pid: int) -> str | None:
         return None
 
 
+def boot_identity() -> str | None:
+    try:
+        path = Path("/proc/sys/kernel/random/boot_id")
+        if path.exists():
+            return path.read_text().strip()
+        result = subprocess.run(
+            ["/usr/sbin/sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=3, check=False
+        )
+        found = re.search(r"\bsec\s*=\s*(\d+).*?\busec\s*=\s*(\d+)", result.stdout)
+        return ":".join(found.groups()) if result.returncode == 0 and found else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
 def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dict[str, str] | None = None) -> None:
     started = identity(pid)
     command = command_hash(pid)
-    if started is None or command is None or identity(pid) != started:
+    boot = boot_identity()
+    if started is None or command is None or boot is None or identity(pid) != started:
         raise SandboxComputerError(
             "uncertain-provider-effect",
             "Provider started but its process identity could not be committed.",
@@ -65,6 +81,7 @@ def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dic
         "identity": started,
         "command_sha256": command,
         "recorded_at": time.time(),
+        "boot_identity": boot,
     }
     destination = directory / name
     if destination.is_symlink():
@@ -108,6 +125,11 @@ def verified(directory: Path, name: str, instance_id: str) -> dict | None:
         ):
             raise ValueError("invalid receipt")
         if not alive(value["pid"], value["identity"]):
+            return None
+        current_boot = boot_identity()
+        if value.get("boot_identity") is None or current_boot is None:
+            raise ValueError("live process has no verifiable boot identity")
+        if value["boot_identity"] != current_boot:
             return None
         if value.get("command_sha256") != command_hash(value["pid"]):
             raise ValueError("process command changed")
