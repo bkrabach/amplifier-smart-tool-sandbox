@@ -11,6 +11,36 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.5
+
+Explicit Tart installer files are copied and checksummed with immutable baselines
+and attached as read-only virtual disks. Captures strip input media on both
+providers. No host directory sharing or Internet allowance is introduced.
+
+Official Mozilla Firefox installed in macOS without Xcode, passed deep strict
+signature and Gatekeeper checks, and rendered a known offline page through normal
+LaunchServices startup. Direct headless invocation failed profile access, including
+with an explicit temporary profile; no broader Terminal privacy permission was
+granted. The same instance was retained and the GUI path was checked separately.
+Windows 7-Zip's normal per-machine installation failed for insufficient privileges;
+explicit guest UAC elevation repaired it. Archive creation, integrity, extraction
+and an independent content comparison passed. The MSI was unsigned, and the
+Windows evaluation guest showed an expired-license watermark.
+
+Independent prepared clones retained both applications and their functional
+fixtures without the original input media. Protected minimal baseline hashes
+stayed unchanged; the owned working/clone instances were discarded. These narrow
+journeys do not qualify all installers, headless Firefox or production Windows
+licensing. See [procedures](qualification.md) and
+[dated application evidence](verification/applications.json).
+
+The Windows clone exposed a storage-backend final-removal failure after process
+exit. Its inspected empty directory was manually removed and reconciled. The
+resulting fix preserves ownership markers until last and permits explicit
+recovery only for the exact recorded private empty directory. A real Linux
+VM reproduced that boundary and completed recovery with unchanged baselines;
+168 automated tests include negative ownership cases.
+
 ## Increment 0.4
 
 Independent display, boot, login and application readiness observations are

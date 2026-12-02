@@ -132,6 +132,71 @@ def test_lost_destroy_commit_can_be_reconciled_without_deleting_again(managed_re
     assert calls == ["clone"]
 
 
+def test_partial_storage_removal_has_named_failure_and_explicit_recovery(managed_recovery, monkeypatch):
+    state, _, calls, _, _ = managed_recovery
+    v = lib.acquire("test", "partial-destroy", "owner", state_root=state, start=False)
+    directory = Store(state).directory(v.id)
+    original = lifecycle._remove_storage
+
+    def interrupted(path):
+        for file in path.iterdir():
+            file.unlink()
+        raise OSError("storage backend delayed directory removal")
+
+    monkeypatch.setattr(lifecycle, "_remove_storage", interrupted)
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.lifecycle(v.id, "destroy", "owner", state_root=state)
+    assert failed.value.code == "destroy-incomplete"
+    pending = Store(state).instance(v.id)
+    assert pending.pending_action == "destroy"
+    assert pending.error is not None
+    assert "storage removal did not complete" in pending.error
+    assert directory.exists()
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.lifecycle(v.id, "destroy", "owner", state_root=state)
+    assert failed.value.code == "operation-recovery-required"
+    monkeypatch.setattr(lifecycle, "_remove_storage", original)
+    result = lib.recover(v.id, "owner", pending.generation, "discard-instance", state)
+    assert result.instance.state == "destroyed"
+    assert not directory.exists()
+    assert calls == ["clone"]
+
+
+def test_missing_marker_never_authorizes_populated_or_replaced_storage(managed_recovery):
+    state, *_ = managed_recovery
+    v = lib.acquire("test", "replacement-storage", "owner", state_root=state, start=False)
+    store = Store(state)
+    directory = store.directory(v.id)
+    (directory / "ownership.json").unlink()
+    info = directory.stat()
+    context = {"storage_device": str(info.st_dev), "storage_inode": str(info.st_ino)}
+    store.save_instance(v.model_copy(update={"pending_action": "destroy", "pending_context": context}))
+    # A recorded inode never permits deleting remaining unmarked files.
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.recover(v.id, "owner", v.generation, "discard-instance", state)
+    assert failed.value.code == "ownership-mismatch"
+    for file in directory.iterdir():
+        file.unlink()
+    for context in ({}, {"storage_device": "invalid", "storage_inode": "invalid"}):
+        store.save_instance(v.model_copy(update={"pending_action": "destroy", "pending_context": context}))
+        with pytest.raises(SandboxComputerError) as failed:
+            lib.recover(v.id, "owner", v.generation, "discard-instance", state)
+        assert failed.value.code == "ownership-mismatch"
+    # A now-public directory is never adopted despite an exact identity match.
+    directory.chmod(0o755)
+    store.save_instance(
+        v.model_copy(
+            update={
+                "pending_action": "destroy",
+                "pending_context": {"storage_device": str(info.st_dev), "storage_inode": str(info.st_ino)},
+            }
+        )
+    )
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.recover(v.id, "owner", v.generation, "discard-instance", state)
+    assert failed.value.code == "ownership-mismatch"
+
+
 def test_complete_saved_transfer_after_lost_exit_ack_is_finalized(managed_recovery):
     state, _, calls, _, binary = managed_recovery
     v = lib.acquire("test", "lost-suspend", "owner", state_root=state, start=False)

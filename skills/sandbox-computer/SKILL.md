@@ -4,7 +4,7 @@ description: >-
   Manage isolated guest computers and bounded model-driven experiments. Drive it from the command line as `sandbox-computer`, or from Python through
   `sandbox_computer.lib`. Triggers on "sandbox-computer".
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
   repository: https://github.com/bkrabach/amplifier-smart-tool-sandbox
 ---
 

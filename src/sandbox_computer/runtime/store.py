@@ -269,6 +269,20 @@ class Store:
                 }:
                     raise ValueError("ownership marker mismatch")
             except (OSError, ValueError) as error:
+                # Deletion can lose its final rmdir acknowledgement after removing
+                # the marker. Only the recorded, private, now-empty directory is
+                # recoverable this way; remaining or replaced storage stays fenced.
+                if path.is_dir() and not any(path.iterdir()):
+                    value = self.instance(identity)
+                    info = path.stat()
+                    if (
+                        value.pending_action == "destroy"
+                        and value.pending_context.get("storage_device") == str(info.st_dev)
+                        and value.pending_context.get("storage_inode") == str(info.st_ino)
+                        and info.st_uid == os.getuid()
+                        and not stat.S_IMODE(info.st_mode) & 0o077
+                    ):
+                        return path
                 raise SandboxComputerError(
                     "ownership-mismatch",
                     f"Ownership of {identity} cannot be established.",
