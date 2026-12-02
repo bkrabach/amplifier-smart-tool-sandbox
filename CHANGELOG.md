@@ -1,11 +1,14 @@
 # Changes
 
-## 0.5.0 — explicit installer inputs (preview candidate)
+## 0.5.0 — installer inputs and real applications (preview)
 
 - Copy and checksum explicit Tart installer input files in the immutable baseline; attach only read-only virtual disks. Reject links, devices and option-delimiter paths.
 - Strip installer/input media from Tart captures as already done for QEMU. Keep preparation labels separate from verification.
-- Live vendor application journeys are being qualified; this candidate does not yet claim them complete.
+- Verify official Firefox installation/signing and GUI fixture on macOS, retaining its failed headless CLI limitation. Verify 7-Zip privilege failure, explicit guest UAC repair and archive round trip on Windows.
+- Verify independent prepared clones without installer input media, unchanged protected minimal baselines and test-instance cleanup. Windows evaluation licensing remains explicitly unqualified.
 
+
+- Preserve ownership evidence through partial storage removal. Report `destroy-incomplete` and explicitly recover only the exact recorded private empty directory after a lost final removal; retain populated or replaced unmarked storage.
 
 ## 0.4.0 — readiness and desktop qualification (preview)
 

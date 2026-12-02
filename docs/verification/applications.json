@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-02",
+  "release": "0.5.0-preview",
+  "automated_tests": 168,
+  "code_review": {
+    "scope": [
+      "immutable media copying and verification before clone",
+      "read-only Tart disk flags without host sharing",
+      "unsafe path/device rejection",
+      "capture strips media"
+    ],
+    "method": "Maintainer contract/code review, regression tests and live observations; no independent security audit claim"
+  },
+  "macos": {
+    "provider": "Tart2.42.0 on AppleSilicon",
+    "guest": "observed macOS27.2.1build26B131arm64",
+    "memory_mb": 4096,
+    "cpus": 2,
+    "network": "offline Ethernet frames discarded; no NAT",
+    "input": {
+      "version": "161.0.1",
+      "resolved_url": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0.1/mac/en-US/Firefox%20161.0.1.dmg",
+      "checksum_source": "https://archive.mozilla.org/pub/firefox/releases/161.0.1/SHA256SUMS",
+      "sha256": "ca0d765e5c4bbf95015aafedafcbfb3a5dfd610cbf3287d84f84e82812e48956",
+      "bytes": 166986443
+    },
+    "observed": [
+      "actual mount reports installer input cd9660 read-only",
+      "guest input DMG SHA256 matches Mozilla manifest",
+      "Xcode developer directory absent before installation",
+      "Firefox absent before installation",
+      "DMG mounted read-only",
+      "deep strict code signature verification exit0",
+      "MozillaDeveloperID43AQ936H96 with Applecertificate chain",
+      "installation copy exit0",
+      "Firefox reports161.0.1",
+      "GatekeeperassessmentacceptedNotarizedDeveloperID exit0",
+      "direct headless command fails profile access with macOS Terminal data-access-blocked notification",
+      "same running instance retained after failure",
+      "explicit temporary profile did not fix direct CLI failure",
+      "normal LaunchServices startup and browser onboarding rendered known local offline-browser-ok page",
+      "stopped prepared capture stripped installer input media",
+      "independent cold clone retained application and persistent functional fixture",
+      "original and prepared test instances destroyed",
+      "protected minimal baseline full hashes unchanged; prepared baseline hashes verified",
+      "prepared clone Firefox161.0.1 rendered persistent offline-browser-ok page through LaunchServices",
+      "Mac free space remained above12GiB"
+    ],
+    "limits": [
+      "headless CLI remains unqualified; no broader Terminal privacy grant applied",
+      "offline removable-media installation does not reproduce browser-download quarantine metadata",
+      "browser diagnostic opt-out selected during onboarding; no account or imported user data"
+    ]
+  },
+  "windows": {
+    "provider": "QEMU10.2.3/KVM x86_64; ready private software TPM",
+    "guest": "Windows11EnterpriseEvaluationbuild26100; expired evaluation watermark observed",
+    "memory_mb": 6144,
+    "cpus": 2,
+    "network": "no virtual NIC; no guest agent or host directory mounts",
+    "input": {
+      "vendor_page": "https://www.7-zip.org/download.html",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.msi",
+      "bytes": 2003456,
+      "sha256": "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f",
+      "license_source": "https://www.7-zip.org/license.txt",
+      "scope": "internal installation qualification; original installer not published",
+      "vendor_release_asset_digest_matched": true
+    },
+    "observed": [
+      "7-Zip absent before installation",
+      "normal caller token not elevated",
+      "guest MSI SHA256 matches official vendor-linked GitHub release asset digest",
+      "MSI Authenticode statusNotSigned; no signing claim",
+      "normal silent per-machine installation failed1603; logError1925 insufficient privileges",
+      "AlwaysInstallElevated user/machine policy0",
+      "same running instance retained after failure",
+      "explicit guest UAC approval then installation exit0",
+      "7-Zip product version26.06",
+      "archive creation exit0",
+      "archive integrity test exit0",
+      "archive extraction exit0",
+      "independent PowerShell literal-content comparison True",
+      "stopped prepared capture stripped installer input media",
+      "independent cold clone retained application and persistent functional fixture",
+      "original and prepared test instances destroyed",
+      "protected minimal baseline full hashes unchanged; prepared baseline hashes verified",
+      "prepared clone7-Zip26.06 and archive-content fixture independently rechecked",
+      "storage-backend final directory removal failed after provider/helper exit; inspected empty directory was manually removed and registry explicitly reconciled"
+    ],
+    "limits": [
+      "no production Windows licensing eligibility inferred from an expired evaluation guest",
+      "one elevation consent timed out before an installer ran; the explicit retry was observed and approved",
+      "first clone archive recheck named the wrong Desktop path; corrected persistent TEMP archive passed exit0"
+    ]
+  },
+  "private_evidence": "Exact receipts, screenshots, credentials and control identities retained privately; vendor installers and OS media not published.",
+  "recovery_regression": {
+    "trigger": "observed final directory removal failure on storage backend",
+    "fix": "preserve ownership marker until last, persist directory device/inode, name incomplete cleanup; explicit recovery accepts only exact private empty recorded directory",
+    "live_linux_check": [
+      "real guest command",
+      "injected lost final removal acknowledgement",
+      "destroy-incomplete retained",
+      "process/control absence observed",
+      "explicit discard recovered same identity",
+      "baseline unchanged"
+    ],
+    "negative_checks": [
+      "populated unmarked directory refused",
+      "replacement identity refused",
+      "missing deletion receipt refused",
+      "non-private empty directory refused"
+    ]
+  }
+}

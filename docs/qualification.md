@@ -2,7 +2,8 @@
 
 Use only media and provider licenses appropriate to your intended use. These are
 observed qualification procedures, not a compatibility or containment guarantee.
-The [dated evidence](verification/desktop-native.json) records the tested scope.
+The [desktop evidence](verification/desktop-native.json) and
+[application evidence](verification/applications.json) records the tested scope.
 Media, guest credentials and live control addresses are not distributed here.
 
 ## Ubuntu desktop
@@ -71,3 +72,51 @@ boot, login and application probes. An unavailable display stays unavailable
 even if command probes pass. `--history` returns historical observations; matching
 provider identity alone does not establish current application health. A live
 installed-wheel check demonstrated these distinctions and discarded its VM.
+
+## Firefox on macOS
+
+Use the official Mozilla macOS DMG and compare SHA256 with the matching official
+HTTPS release manifest. The tested 161.0.1 input was supplied on a containing ISO
+through Tart BootSpec `answer_iso`; the tool copies/checksums that file and passes
+only a read-only virtual disk flag. Check `mount` inside the guest for read-only
+media, hash the DMG again, and confirm Firefox and Xcode were initially absent.
+Mount the DMG read-only and use `codesign --verify --deep --strict`, certificate
+inspection, an explicit installation copy, `--version` and `spctl --assess`.
+Record these independent checks rather than treating a checksum as notarization.
+
+The observed direct headless invocation failed with a profile-folder error and
+a macOS Terminal data-access-blocked notification. An explicit temporary profile
+also failed. Retain that result; no broader Terminal privacy permission was
+needed for the separately tested normal `open -a /Applications/Firefox.app`
+LaunchServices path. Finish normal browser onboarding without account/import and
+render a local fixture containing a caller-chosen marker. This checks an offline
+GUI path, not Internet access or browser-download quarantine handling.
+
+Put the fixture in a persistent guest directory, gracefully shut down inside
+the guest, capture as prepared and discard the working instance. A cold independent
+clone must report the application version, lack the original input volume and
+render the persistent fixture. Check full protected baseline hashes and discard
+the clone. Preserve at least 12 GiB free on the qualification Mac throughout.
+
+## 7-Zip on Windows/KVM
+
+Use the official vendor-linked x64 MSI, record its release-asset digest and actual
+Authenticode status. The tested 26.06 MSI was NotSigned; no signing claim is made.
+Supply it through explicit read-only `answer_iso` with networking offline, no
+host mounts and no guest agent. Confirm application absence and a non-elevated
+caller token. A normal silent per-machine `msiexec /i ... ALLUSERS=1 /qn /norestart`
+with a guest-local log failed 1603; log Error 1925 established insufficient
+privileges. Machine/user AlwaysInstallElevated policies were both zero.
+
+Retain the same failed instance. Explicitly elevate the installer with guest UAC
+consent; record exit status and product version. Create, test and extract an
+archive with 7-Zip, then independently compare extracted text with a known literal.
+Check each exit code. One consent expired before installation; record an explicit
+retry instead of pretending the first request succeeded.
+
+Shut down inside the guest, capture as prepared, discard the source and boot an
+independent clone. Check version, absent original installation media and fixture
+contents again; test the archive again. Verify protected baseline hashes and
+clean up both test instances. The observed Windows 11 Enterprise Evaluation guest
+had an expired-evaluation watermark; these checks establish no production licensing
+eligibility. Prepared images retain guest accounts and are not redistributed.

@@ -47,15 +47,16 @@ desktop readiness remain separate observations.
 |---|---|---|
 | Linux ARM64 / KVM | Process/RAM continuity, cold restart, independent clone, bounded staging, negative network/path/ownership checks | Full interruption matrix and malicious-guest escape resistance |
 | Linux x86-64 / KVM | Probe continuity/cleanup plus official Ubuntu desktop install, real package failure/repair and captured clone | Application journeys and wider recovery |
-| Apple Silicon / Tart | Actual desktop, installer success/failure/repair, retained failure, saved process/RAM and resource release | Broader applications and recovery cases |
-| Windows x86-64 / KVM | Actual installed desktop, ready TPM, RAM continuity and resource release; captured clone boot | Broader applications and recovery; expired evaluation watermark observed |
+| Apple Silicon / Tart | Actual desktop, Firefox signing/GUI fixture, retained CLI failure, prepared clone, saved process/RAM and resource release | Broader applications and recovery cases |
+| Windows x86-64 / KVM | Actual installed desktop, ready TPM, 7-Zip privilege failure/repair/round trip and prepared clone; RAM continuity | Broader applications and recovery; expired evaluation watermark observed |
 | Built-in Windows Sandbox | Restricted native desktop, guest commands and narrow offline checks on one host | Modern client became unhealthy after close; [experimental provider and manual path](docs/windows-sandbox.md) |
 | Model planning and guest agent | Real validated plan, independently checked guest task, cancellation/steering and adversarial-plan tests | Broader tasks and recovery coverage |
 
 These are narrow observations, not a general compatibility or containment
 certification. The Linux probe is deliberately instrumented. See the dated
 [initial evidence](docs/verification/preview.json) and
-[new desktop/readiness results](docs/verification/desktop-native.json).
+[desktop/readiness results](docs/verification/desktop-native.json) and
+[real application journeys](docs/verification/applications.json).
 
 ## How to use it
 
