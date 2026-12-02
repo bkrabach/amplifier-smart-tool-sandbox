@@ -323,3 +323,44 @@ def parse_readiness_checks(content: str) -> ReadinessChecks:
     from sandbox_computer.core.parsing import parse_model
 
     return parse_model(ReadinessChecks, content, "ReadinessChecks")
+
+
+def task_create(
+    task_id: str,
+    instance_id: str,
+    owner: str,
+    objective: str,
+    context: str | None = None,
+    max_turns: int = 3,
+    verification: Verification | None = None,
+    state_root: Path | None = None,
+):
+    from sandbox_computer.capabilities.tasks import tasks
+
+    return tasks.create(task_id, instance_id, owner, objective, context, max_turns, verification, state_root)
+
+
+def task_control(
+    task_id: str,
+    owner: str,
+    action: str = "show",
+    message: str | None = None,
+    state_root: Path | None = None,
+    after: int = 0,
+) -> dict:
+    from sandbox_computer.capabilities.tasks import tasks
+
+    return tasks.control(task_id, owner, action, message, state_root, after)
+
+
+async def task_run(
+    task_id: str,
+    owner: str,
+    state_root: Path | None = None,
+    intelligence: Intelligence | None = None,
+    model: str | None = None,
+    additional_turns: int = 0,
+):
+    from sandbox_computer.capabilities.tasks import tasks
+
+    return await tasks.run(task_id, owner, state_root, intelligence, model, additional_turns)

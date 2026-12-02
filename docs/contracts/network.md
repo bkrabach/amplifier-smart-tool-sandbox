@@ -46,4 +46,4 @@ destination reached by this host, not the behavior of arbitrary remote services.
 Owner: Codex implements/integrates within the authorized backlog; Brian owns
 product direction. Primary provider reference:
 https://www.qemu.org/docs/master/system/invocation.html
-Live evidence is required before this proposal becomes delivered coverage.
+The prepared Linux path has narrow live evidence in [network checks](../verification/network.json). This does not qualify other providers or stronger containment.

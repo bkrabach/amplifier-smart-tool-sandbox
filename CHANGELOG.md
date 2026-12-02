@@ -1,5 +1,14 @@
 # Changes
 
+## 0.8.0 — durable guest task control (preview)
+
+- Add stable task creation, journalled progress, cooperative cancellation, data-only steering and explicit continuation budgets.
+- Persist pending commands before guest effects and known results after acknowledgement. Process loss leaves uncertainty and blocks continuation until independent inspection/review; saved commands are never automatically replayed.
+- Pin owner/provider generation, refuse duplicate runners, retain bounded result excerpts with full text hashes/counts and distinguish caller verification from model assessment.
+- Keep deterministic creation/control free of model credentials. Model calls remain tool-free, offline guest execution remains explicit and cancellation never implies rollback.
+
+Validation: automated contract/failure checks, installed actual guest effect followed by runner process death, blocked continuation, explicit review and independent verification; separate-process CLI cancellation, durable cursors and a real three-call model task with independent content/export checks. See docs/verification/tasks.json for exact scope and release checks.
+
 ## 0.7.0 — explicit task profiles and atomic staging (preview)
 
 - Carry installer/automation profiles through requests, inventory, selection and

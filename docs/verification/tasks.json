@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-02",
+  "release": "0.8.0-preview",
+  "scope": "Linux ARM64/QEMU8.2.2/KVM, explicitly prepared offline 512MiB Python3/QGA automation appliance; installed wheel outside source tree",
+  "live": {
+    "scripted_intelligence_for_failure_injection": true,
+    "process_death_after_actual_guest_effect_no_replay": true,
+    "explicit_review_and_independent_verification": true,
+    "separate_cli_process_cancellation_preserves_uncertain_effect": true,
+    "guest_command_not_rolled_back": true,
+    "durable_cursor_progress": true,
+    "actual_tool_free_model_and_caller_owned_guest_check_and_export": true,
+    "actual_model_calls": 3,
+    "outcome": "passed",
+    "cleanup": "destroyed",
+    "protected_baselines_unchanged": true
+  },
+  "automated_tests": 232,
+  "review": {
+    "method": "Maintainer contract/code review, failure injection, real process death and independent guest read/export/checks; no external security audit",
+    "limits": [
+      "Scripted intelligence used for deterministic interruption/cancellation checks",
+      "Three actual tool-free model calls separately completed a caller-verified guest task",
+      "Guest root/kernel can forge outputs",
+      "No semantic exactly-once guarantee or rollback on cancellation",
+      "New tasks pin owner/provider generation; generation changes require new work identity",
+      "Model history/output is explicitly excerpted with private full-result hashes/counts",
+      "No new network allowance, guest credentials or host tools"
+    ]
+  },
+  "installed_help_conformance_and_platform_checks": {
+    "linux_tests": 232,
+    "mac_source_tests_passed": 230,
+    "mac_linux_only_skips": 2,
+    "ruff_types_hooks": "passed",
+    "all_installed_help_resources": "passed",
+    "credential_free_creation_help_and_validation": "passed",
+    "installed_empty_working_directory_unchanged": true,
+    "wheel_sdist_private_paths_absent": true,
+    "smart_tools_conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    }
+  },
+  "reproduction": "docs/tasks.md; private exact receipts retained separately"
+}

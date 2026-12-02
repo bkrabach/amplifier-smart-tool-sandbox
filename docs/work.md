@@ -11,6 +11,22 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.8
+
+Durable task APIs now record objectives, budgets, ownership/generation, progress,
+command acknowledgements, cancellation and steering across caller interruption.
+Creation/control require no model credentials. A pending command blocks further
+work until independent inspection and explicit review; completed retries return
+saved results. New proposals never automatically replay the journal.
+
+Installed live checks killed a runner after its real guest write and before its
+acknowledgement. Independent inspection found exactly one effect; continuation
+was blocked until review and caller-owned verification passed. Separate-process
+CLI cancellation preserved uncertainty while the already-started guest command
+finished. A real three-call tool-free model task passed independent guest content
+and exported-byte checks. The VM was discarded and baseline hashes stayed unchanged.
+See [task usage](tasks.md) and [dated evidence](verification/tasks.json).
+
 ## Increment 0.7
 
 Explicit installer and prepared-automation profiles now flow through request

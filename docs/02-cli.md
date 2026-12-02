@@ -97,3 +97,14 @@ Use the returned proxy URL inside that guest, for example
 public IPv4 web ports through a checked proxy. No virtual NIC or transparent
 networking is added. See [network prerequisites and limits](network.md), then
 inspect and explicitly release/destroy the owned instance when finished.
+
+## Durable task control
+
+Use `task-create`, `task-run` and `task-control` to preserve progress and control
+across caller interruptions. Creation/control are deterministic. Run is explicitly
+model-backed and pins the owned prepared offline automation instance. Supply a
+caller-owned `--verification` at creation for independently checked completion.
+Use control with `--action cancel` or `--action steer --message TEXT` from another
+terminal. A pending uncertain guest effect blocks continuation until independent
+inspection and `--action review --message FINDINGS`; cancellation never implies
+rollback. See [the complete task walkthrough](tasks.md) and packaged command help.

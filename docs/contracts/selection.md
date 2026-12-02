@@ -1,6 +1,6 @@
 # Sandbox Environment selection and sources
 
-**Owner:** proposed environment resolver owner. **Consumers:** callers, provider owners, baseline owner.
+**Owner:** Codex in this continuation; Brian owns direction. **Consumers:** callers, provider owners, baseline owner.
 
 The request states hard requirements separately from preferences: guest OS/release/architecture, fidelity, isolation and access policy, desktop, lifecycle, resources, cost and host scope. Discover actual host OS, architecture, virtualization, provider versions, capacity and supported operations. Resolve release selectors from official sources with retrieval date, source, build and checksum or signature where offered. Distinguish latest released, available media, and latest compatible. An explicit latest request with stale or unavailable authoritative information fails or reports an explicitly accepted pinned alternative; never silently substitutes an older version. Do not mutate existing baselines when catalogs change. Never select a paid or unlicensed option automatically.
 
