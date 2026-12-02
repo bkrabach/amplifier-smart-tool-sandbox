@@ -1,6 +1,7 @@
 """Resolve current releases from retained official catalogs, without model guesses."""
 
 import hashlib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import plistlib
@@ -174,8 +175,7 @@ def _resolve_source(os_name: str, architecture: str, selector: str, state_root: 
             ],
         )
     else:
-        text = re.sub(r"<[^>]+>", " ", raw.decode(errors="replace"))
-        releases = re.findall(r"\b(2[0-9]H[12])\b", text)
+        releases = _windows_releases(raw)
         if not releases:
             raise SandboxComputerError(
                 "catalog-changed",
@@ -194,9 +194,11 @@ def _resolve_source(os_name: str, architecture: str, selector: str, state_root: 
         record = SourceRecord(
             **common,
             release=selected,
+            build=releases[selected],
             limitations=[
                 "Appropriately licensed media is required; no Windows image or product key is redistributed.",
                 "Evaluation media is available through Microsoft Evaluation Center and its terms.",
+                "General-availability release information does not establish eligibility on every device or architecture.",
             ],
         )
     store = Store(state_root)
@@ -206,6 +208,47 @@ def _resolve_source(os_name: str, architecture: str, selector: str, state_root: 
     (cache / (label + ".json")).write_text(record.model_dump_json(indent=2))
     (cache / (record.catalog_sha256 + ".catalog")).write_bytes(raw)
     return record
+
+
+def _windows_releases(raw: bytes) -> dict[str, str]:
+    class ReleaseRows(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.rows = []
+            self.row = None
+            self.cell = None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "tr":
+                self.row = []
+            elif tag in ("td", "th"):
+                self.cell = []
+
+        def handle_data(self, data):
+            if self.cell is not None:
+                self.cell.append(data)
+
+        def handle_endtag(self, tag):
+            if tag in ("td", "th") and self.row is not None and self.cell is not None:
+                self.row.append(" ".join("".join(self.cell).split()))
+                self.cell = None
+            elif tag == "tr" and self.row is not None:
+                self.rows.append(self.row)
+                self.row = None
+
+    parser = ReleaseRows()
+    parser.feed(raw.decode(errors="strict"))
+    today = now()[:10]
+    return {
+        row[0]: row[7]
+        for row in parser.rows
+        if len(row) == 8
+        and re.fullmatch(r"2[0-9]H[12]", row[0])
+        and row[1] == "General Availability Channel"
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[2])
+        and row[2] <= today
+        and re.fullmatch(r"\d+\.\d+", row[7])
+    }
 
 
 def fetch_source(

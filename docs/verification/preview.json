@@ -1,7 +1,7 @@
 {
   "status": "early-preview-in-progress",
   "observed_at": "2026-12-02",
-  "automated_tests": 118,
+  "automated_tests": 120,
   "automated_checks": [
     "pytest",
     "ruff lint",
@@ -158,6 +158,16 @@
         "Native lifecycle is experimental and host/client-blocked",
         "Feature enablement/reboot not automated",
         "No captured baselines, durable suspend/resume or native exec stdout offered"
+      ]
+    },
+    {
+      "capability": "official release resolution",
+      "verified": [
+        "Windows general-availability table parsed live with release/build and dated catalog hash",
+        "preview text and future availability dates excluded in tests"
+      ],
+      "limits": [
+        "Release catalog does not prove media availability or compatibility on each device/architecture"
       ]
     }
   ],

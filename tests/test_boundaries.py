@@ -149,3 +149,24 @@ def test_trickling_catalog_cannot_extend_total_deadline(monkeypatch):
     with pytest.raises(SandboxComputerError) as failed:
         sources._get(sources.UBUNTU)
     assert failed.value.code == "source-unavailable"
+
+
+def test_windows_latest_ignores_preview_text_and_unreleased_rows(monkeypatch, tmp_path):
+    raw = b"""<p>Preview 29H2</p><table>
+    <tr><td>25H2</td><td>General Availability Channel</td><td>2025-09-30</td><td>support</td><td>support</td><td>update</td><td>date</td><td>26200.100</td></tr>
+    <tr><td>29H2</td><td>General Availability Channel</td><td>2029-09-30</td><td>support</td><td>support</td><td>update</td><td>date</td><td>29999.100</td></tr></table>"""
+    monkeypatch.setattr(sources, "_get", lambda url: raw)
+    monkeypatch.setattr(sources, "now", lambda: "2026-12-02T00:00:00+00:00")
+    if sys.platform not in ("linux", "darwin"):
+        assert sources._windows_releases(raw) == {"25H2": "26200.100"}
+    else:
+        record = sources.resolve_source("windows", "x86_64", state_root=tmp_path / "state")
+        assert record.release == "25H2"
+        assert record.build == "26200.100"
+
+
+def test_windows_unknown_release_table_fails_instead_of_guessing(monkeypatch, tmp_path):
+    monkeypatch.setattr(sources, "_get", lambda url: b"<p>New preview 29H2; previous release 25H2</p>")
+    with pytest.raises(SandboxComputerError) as failed:
+        sources.resolve_source("windows", "x86_64", state_root=tmp_path / "state")
+    assert failed.value.code == "catalog-changed"
