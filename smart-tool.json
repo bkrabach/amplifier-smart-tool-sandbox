@@ -1,0 +1,5 @@
+{
+  "manifest": "src/sandbox_computer/SMART_TOOL.md",
+  "cli_argv": ["sandbox-computer"],
+  "deterministic_smoke": ["discover"]
+}

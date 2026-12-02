@@ -1,0 +1,636 @@
+"""Owned baseline and instance workflows, independent of CLI or agent sessions."""
+
+from contextlib import suppress
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import time
+
+from sandbox_computer.providers.qemu import QemuProvider, _run
+from sandbox_computer.providers.tart import TartProvider
+from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ManagedBaseline, ManagedInstance, ProviderFacts
+from sandbox_computer.runtime.store import Store, checked_id, digest, identity_for, now
+from sandbox_computer.schemas import SandboxComputerError
+
+
+def provider_facts(state_root: Path | None = None) -> list[ProviderFacts]:
+    store = Store(state_root)
+    return [QemuProvider(store.root).facts(), TartProvider(store.root).facts()]
+
+
+def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = None) -> ManagedBaseline:
+    store = Store(state_root)
+    checked_id(identity)
+    with store.lock("baseline-" + identity):
+        revisions = [b.revision for b in store.baselines() if b.id == identity]
+        revision = max(revisions, default=0) + 1
+        path = store.root / "baselines" / f"{identity}-r{revision}"
+        if path.exists():
+            raise SandboxComputerError(
+                "uncertain-baseline-import",
+                "A previous import left a directory without a registry record.",
+                "Inspect and reconcile that owned import before retrying; no directory is overwritten.",
+            )
+        path.mkdir(mode=0o700)
+        copied: dict[str, object] = {}
+        try:
+            if spec.provider == "qemu":
+                if spec.disk is not None:
+                    _regular(spec.disk)
+                    details = json.loads(
+                        _run(
+                            ["qemu-img", "info", "-f", spec.disk_format, "--output=json", str(spec.disk.absolute())]
+                        ).stdout
+                    )
+                    if details.get("backing-filename") or "data-file" in json.dumps(details.get("format-specific", {})):
+                        raise SandboxComputerError(
+                            "unsafe-image-dependency",
+                            "Imported images must not reference external backing or data files.",
+                            "Flatten the source in a trusted environment and import a standalone image.",
+                        )
+                    _run(
+                        [
+                            "qemu-img",
+                            "convert",
+                            "-f",
+                            spec.disk_format,
+                            "-O",
+                            "qcow2",
+                            str(spec.disk.absolute()),
+                            str(path / "disk.qcow2"),
+                        ]
+                    )
+                    copied["disk"] = path / "disk.qcow2"
+                    copied["disk_format"] = "qcow2"
+                elif not spec.kernel and not spec.cdrom:
+                    raise SandboxComputerError(
+                        "missing-boot-media",
+                        "The baseline has no disk, kernel or installation media.",
+                        "Supply explicit boot media in BootSpec.",
+                    )
+                for name in ("kernel", "initrd", "firmware", "firmware_vars", "cdrom", "answer_iso"):
+                    source = getattr(spec, name)
+                    if source is not None:
+                        _regular(source)
+                        destination = path / name
+                        shutil.copyfile(source, destination)
+                        copied[name] = destination
+                if spec.tpm_state is not None:
+                    if spec.tpm_state.is_symlink() or not spec.tpm_state.is_dir():
+                        raise SandboxComputerError(
+                            "unsafe-input",
+                            "TPM state must be an owned real directory.",
+                            "Capture a stopped managed software TPM.",
+                        )
+                    for artifact in spec.tpm_state.rglob("*"):
+                        if artifact.is_symlink() or not (artifact.is_dir() or artifact.is_file()):
+                            raise SandboxComputerError(
+                                "unsafe-input",
+                                "TPM state contains a link or special file.",
+                                "Use stopped software TPM state only.",
+                            )
+                    shutil.copytree(spec.tpm_state, path / "tpm")
+                    copied["tpm_state"] = path / "tpm"
+            else:
+                if not spec.provider_image:
+                    raise SandboxComputerError(
+                        "missing-provider-image",
+                        "Tart import needs an explicit image identity.",
+                        "Create a private source image or supply an authorized OCI image reference.",
+                    )
+                image = f"base-{identity}-r{revision}"
+                TartProvider(store.root).clone_image(spec.provider_image, image)
+                copied["provider_image"] = image
+            updated = spec.model_copy(update=copied)
+            hashes = {}
+            for file in path.rglob("*"):
+                if file.is_file():
+                    hashes[str(file.relative_to(path))] = digest(file)
+                    file.chmod(0o400)
+            baseline = ManagedBaseline(id=identity, revision=revision, spec=updated, sha256=hashes, created_at=now())
+            store.save_baseline(baseline)
+            return baseline
+        except Exception:
+            # Retain uncertain provider effects and input provenance for inspection rather than retrying effects.
+            (path / "failed-import.json").write_text(spec.model_dump_json(indent=2))
+            raise
+
+
+def create_macos(identity: str, ipsw: str = "latest", state_root: Path | None = None) -> dict[str, str]:
+    store = Store(state_root)
+    checked_id(identity)
+    with store.lock("macos-" + identity):
+        if shutil.disk_usage(store.root).free < 40 * 1024**3:
+            raise SandboxComputerError(
+                "insufficient-storage",
+                "At least 40 GiB of free space is required for a fresh macOS restore.",
+                "Use a larger private state volume; no existing images or other files are removed.",
+            )
+        TartProvider(store.root).create_macos("source-" + identity, ipsw)
+        return {
+            "provider_image": "source-" + identity,
+            "fidelity": "first-boot",
+            "source": ipsw,
+            "verification": "restored-image-only; onboard and verify before a minimally-onboarded capture",
+        }
+
+
+def _verify_baseline(store: Store, baseline: ManagedBaseline) -> None:
+    root = store.root / "baselines" / f"{baseline.id}-r{baseline.revision}"
+    if root.is_symlink():
+        raise SandboxComputerError(
+            "baseline-changed",
+            "Protected baseline directory is a symlink.",
+            "Restore the recorded immutable baseline revision.",
+        )
+    for name, expected in baseline.sha256.items():
+        file = root / name
+        if file.is_symlink() or not file.is_file() or digest(file) != expected:
+            raise SandboxComputerError(
+                "baseline-changed",
+                f"Protected baseline artifact {name} changed.",
+                "Restore it from its recorded source or import a new revision; no instance was booted.",
+            )
+
+
+def acquire(
+    baseline_id: str,
+    operation_id: str,
+    owner: str,
+    revision: int | None = None,
+    retention: str = "destroy",
+    network: str = "none",
+    state_root: Path | None = None,
+    start: bool = True,
+) -> ManagedInstance:
+    value, created = _clone_instance(baseline_id, operation_id, owner, revision, retention, network, state_root, start)
+    if created and start:
+        return mutate(value.id, "start", owner, state_root=state_root)
+    return value
+
+
+def _clone_instance(
+    baseline_id: str,
+    operation_id: str,
+    owner: str,
+    revision: int | None,
+    retention: str,
+    network: str,
+    state_root: Path | None,
+    start: bool,
+) -> tuple[ManagedInstance, bool]:
+    if network != "none":
+        raise SandboxComputerError(
+            "unsupported-policy",
+            "Only offline networking is currently enforceable by these providers.",
+            "Request network=none or use a separately verified Internet policy; no NAT fallback is allowed.",
+        )
+    if not operation_id or not owner or retention not in ("destroy", "retain-on-failure", "persistent", "park"):
+        raise SandboxComputerError(
+            "invalid-acquire",
+            "A stable operation id, owner and valid retention policy are required.",
+            "Use a caller-persisted operation id and an explicit owner.",
+        )
+    store = Store(state_root)
+    fingerprint = hashlib.sha256(
+        json.dumps([baseline_id, revision, owner, retention, network, start]).encode()
+    ).hexdigest()
+    identity = identity_for(operation_id)
+    with store.lock(identity):
+        existing = store.operation(operation_id, fingerprint)
+        if existing is not None:
+            if existing.state == "creating":
+                raise SandboxComputerError(
+                    "operation-recovery-required",
+                    "Acquire was interrupted before clone completion.",
+                    "Inspect this operation's recorded instance; its identity is reserved and no second VM will be created.",
+                    details={"instance_id": existing.id},
+                )
+            return _inspect(store, existing), False
+        baseline = store.baseline(baseline_id, revision)
+        _verify_baseline(store, baseline)
+        value = ManagedInstance(
+            id=identity,
+            operation_id=operation_id,
+            baseline_id=baseline.id,
+            baseline_revision=baseline.revision,
+            owner=owner,
+            state="creating",
+            retention=retention,
+            created_at=now(),
+            updated_at=now(),
+        )
+        store.save_instance(value, fingerprint)
+        try:
+            directory = store.create_directory(identity)
+            if baseline.spec.provider == "qemu":
+                QemuProvider(store.root).clone(baseline.spec.disk, directory / "disk.qcow2", baseline.spec.disk_size_gb)
+                if baseline.spec.firmware_vars:
+                    shutil.copyfile(baseline.spec.firmware_vars, directory / "firmware-vars")
+                if baseline.spec.tpm_state:
+                    shutil.copytree(baseline.spec.tpm_state, directory / "tpm")
+                    for artifact in (directory / "tpm").rglob("*"):
+                        if artifact.is_file():
+                            artifact.chmod(0o600)
+            else:
+                source_image = baseline.spec.provider_image
+                if source_image is None:
+                    raise SandboxComputerError(
+                        "invalid-baseline",
+                        "The Tart baseline has no image identity.",
+                        "Import a valid baseline revision.",
+                    )
+                TartProvider(store.root).clone_image(source_image, identity)
+            value = value.model_copy(update={"state": "stopped", "updated_at": now()})
+            store.save_instance(value)
+            return value, True
+        except Exception as error:
+            store.save_instance(value.model_copy(update={"state": "failed", "error": str(error), "updated_at": now()}))
+            raise
+
+
+def list_instances(state_root: Path | None = None) -> list[ManagedInstance]:
+    store = Store(state_root)
+    return [_inspect(store, item) for item in store.instances()]
+
+
+def inspect(identity: str, state_root: Path | None = None) -> ManagedInstance:
+    store = Store(state_root)
+    return _inspect(store, store.instance(identity))
+
+
+def _inspect(store: Store, value: ManagedInstance) -> ManagedInstance:
+    if value.state == "destroyed":
+        return value
+    if value.state == "creating" and not store.directory(value.id, verify=False).exists():
+        return value.model_copy(
+            update={
+                "state": "unknown",
+                "error": "Acquire interrupted before owned directory creation; operation identity retained",
+            }
+        )
+    store.directory(value.id)
+    baseline = store.baseline(value.baseline_id, value.baseline_revision)
+    provider = _provider(store, baseline.spec)
+    actual = provider.status(value.id)
+    if actual in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
+        state = "running" if actual == "running" else "unknown"
+    elif actual == "suspended":
+        state = "suspended"
+    elif actual == "stopped":
+        state = "stopped"
+    elif value.state in ("stopped", "suspended", "failed"):
+        state = value.state
+    elif value.pid is not None and not _process_alive(value.pid, value.process_identity):
+        state = "stopped" if value.state != "creating" else "unknown"
+    else:
+        state = "unknown"
+    # Inspect reports an observation without changing guest state, ownership or generation.
+    return value.model_copy(update={"state": state})
+
+
+def mutate(
+    identity: str,
+    action: str,
+    owner: str,
+    generation: int | None = None,
+    force: bool = False,
+    failed: bool = False,
+    state_root: Path | None = None,
+) -> ManagedInstance:
+    store = Store(state_root)
+    with store.lock(identity):
+        value = _owned(store, identity, owner, generation)
+        if value.state == "destroyed":
+            if action == "destroy":
+                return value
+            raise SandboxComputerError(
+                "invalid-state", "Instance was destroyed.", "Acquire a fresh instance with a new operation id."
+            )
+        directory = store.directory(identity)
+
+        baseline = store.baseline(value.baseline_id, value.baseline_revision)
+        provider = _provider(store, baseline.spec)
+        actual = _inspect(store, value)
+        try:
+            if action in ("start", "resume"):
+                expected = "suspended" if action == "resume" else "stopped"
+                if actual.state != expected:
+                    raise SandboxComputerError(
+                        "invalid-state",
+                        f"{action} requires {expected}, observed {actual.state}.",
+                        "Inspect the instance and choose the matching operation; suspend and stop are distinct.",
+                    )
+                _verify_baseline(store, baseline)
+                store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
+                pid = provider.start(identity, directory, baseline.spec, resume=action == "resume")
+                value = value.model_copy(
+                    update={"pid": pid, "process_identity": _process_identity(pid), "state": "running", "error": None}
+                )
+                store.save_instance(value)
+                if baseline.spec.guest_agent and baseline.spec.provider == "qemu":
+                    QemuProvider(store.root).wait_agent(identity)
+                    value = value.model_copy(update={"connection": {"readiness": "guest-agent-ready"}})
+                if baseline.spec.desktop:
+                    connection = (
+                        provider.desktop(identity, directory)
+                        if baseline.spec.provider == "tart"
+                        else provider.desktop(identity)
+                    )
+                    value = value.model_copy(update={"connection": connection})
+                if action == "resume" and baseline.spec.provider == "qemu":
+                    (directory / "session.bin").unlink(missing_ok=True)
+            elif action == "suspend":
+                if actual.state != "running":
+                    raise SandboxComputerError(
+                        "invalid-state",
+                        f"Suspend requires running, observed {actual.state}.",
+                        "Inspect the instance; stop is not a substitute for suspend.",
+                    )
+                provider.suspend(identity, directory, baseline.spec)
+                _wait_released(value)
+                value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
+            elif action == "stop":
+                if actual.state != "running":
+                    raise SandboxComputerError(
+                        "invalid-state",
+                        f"Stop requires running, observed {actual.state}.",
+                        "Inspect the instance; saved running state is never discarded implicitly.",
+                    )
+                provider.stop(identity, force=force)
+                _wait_released(value)
+                value = value.model_copy(update={"state": "stopped", "pid": None, "process_identity": None})
+            elif action == "release":
+                if value.retention == "destroy" or (value.retention == "retain-on-failure" and not failed):
+                    value = _destroy(store, value, baseline)
+                elif value.retention == "park" and actual.state == "running":
+                    provider.suspend(identity, directory, baseline.spec)
+                    _wait_released(value)
+                    value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
+                else:
+                    value = actual
+            elif action == "destroy":
+                value = _destroy(store, value, baseline)
+            else:
+                raise SandboxComputerError(
+                    "unsupported-operation",
+                    f"Unknown lifecycle action {action}.",
+                    "Use start, stop, suspend, resume, release or destroy.",
+                )
+            value = value.model_copy(update={"generation": value.generation + 1, "updated_at": now()})
+            store.save_instance(value)
+            return value
+        except SandboxComputerError as error:
+            retained = store.instance(identity).model_copy(update={"error": str(error), "updated_at": now()})
+            store.save_instance(retained)
+            raise
+
+
+def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) -> ManagedInstance:
+    if value.state == "destroyed":
+        return value
+    directory = store.directory(value.id)
+    provider = _provider(store, baseline.spec)
+    state = provider.status(value.id)
+    if state in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
+        provider.stop(value.id, force=True)
+        _wait_released(value)
+    elif value.pid is not None and _process_alive(value.pid, value.process_identity):
+        raise SandboxComputerError(
+            "uncertain-provider-effect",
+            "The recorded process is alive but its control channel is unavailable.",
+            "Reconcile it before destroy; no process is killed by an unverified PID.",
+        )
+    if baseline.spec.provider == "tart":
+        TartProvider(store.root).destroy(value.id)
+    shutil.rmtree(directory)
+    if directory.exists():
+        raise SandboxComputerError(
+            "destroy-incomplete",
+            "Managed storage still exists after removal.",
+            "Inspect retained ownership state before retrying.",
+        )
+    return value.model_copy(update={"state": "destroyed", "pid": None, "process_identity": None})
+
+
+def execute(
+    identity: str,
+    argv: list[str],
+    owner: str,
+    timeout: float = 60,
+    generation: int | None = None,
+    state_root: Path | None = None,
+) -> ExecutionResult:
+    if not argv or not all(isinstance(arg, str) and "\x00" not in arg for arg in argv) or not 0 < timeout <= 3600:
+        raise SandboxComputerError(
+            "invalid-command",
+            "Command argv and bounded timeout are required.",
+            "Supply an explicit guest argv and timeout between 0 and 3600 seconds.",
+        )
+    store = Store(state_root)
+    with store.lock(identity):
+        value = _owned(store, identity, owner, generation)
+        baseline = store.baseline(value.baseline_id, value.baseline_revision)
+        if not baseline.spec.guest_agent:
+            raise SandboxComputerError(
+                "unsupported-operation",
+                "This baseline has no disclosed guest command agent.",
+                "Use its desktop, or explicitly prepare a separate instrumented baseline; no helper is installed automatically.",
+            )
+        if _inspect(store, value).state != "running":
+            raise SandboxComputerError(
+                "invalid-state",
+                "Guest execution requires a running instance.",
+                "Inspect and explicitly start or resume it.",
+            )
+        return _provider(store, baseline.spec).execute(identity, argv, timeout)
+
+
+def desktop(identity: str, state_root: Path | None = None) -> dict[str, str]:
+    store = Store(state_root)
+    value = store.instance(identity)
+    baseline = store.baseline(value.baseline_id, value.baseline_revision)
+    if not baseline.spec.desktop:
+        raise SandboxComputerError(
+            "unsupported-operation",
+            "This baseline does not declare a desktop.",
+            "Use a graphical baseline; an unverified display is not substituted.",
+        )
+    provider = _provider(store, baseline.spec)
+    return (
+        provider.desktop(identity, store.directory(identity))
+        if baseline.spec.provider == "tart"
+        else provider.desktop(identity)
+    )
+
+
+def capture(
+    identity: str, baseline_id: str, owner: str, state_root: Path | None = None, fidelity: str = "prepared"
+) -> ManagedBaseline:
+    store = Store(state_root)
+    with store.lock(identity):
+        value = _owned(store, identity, owner, None)
+        if _inspect(store, value).state != "stopped":
+            raise SandboxComputerError(
+                "capture-requires-stop",
+                "Baseline capture requires a stopped consistent guest.",
+                "Gracefully shut down first; live or suspended captures are not silently treated as consistent disk images.",
+            )
+        previous = store.baseline(value.baseline_id, value.baseline_revision)
+        if fidelity not in ("first-boot", "minimally-onboarded", "prepared"):
+            raise SandboxComputerError(
+                "invalid-fidelity",
+                "Unknown baseline preparation level.",
+                "Declare the actual preparation level explicitly.",
+            )
+        captured_spec = previous.spec.model_copy(
+            update={
+                "fidelity": fidelity,
+                "deviations": [
+                    *previous.spec.deviations,
+                    "Captured from a mutable instance; preparation is caller-declared and requires verification",
+                ],
+            }
+        )
+        if previous.spec.provider == "tart":
+            return import_baseline(
+                baseline_id, captured_spec.model_copy(update={"provider_image": identity}), store.root
+            )
+        directory = store.directory(identity)
+        captured_spec = captured_spec.model_copy(
+            update={
+                "cdrom": None,
+                "answer_iso": None,
+                "firmware_vars": directory / "firmware-vars" if previous.spec.firmware_vars else None,
+                "tpm_state": directory / "tpm" if previous.spec.tpm else None,
+            }
+        )
+        flattened = directory / "capture.qcow2"
+        _run(["qemu-img", "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)])
+        try:
+            return import_baseline(baseline_id, captured_spec.model_copy(update={"disk": flattened}), store.root)
+        finally:
+            flattened.unlink(missing_ok=True)
+
+
+def claim(
+    identity: str, owner: str, new_owner: str, generation: int, state_root: Path | None = None
+) -> ManagedInstance:
+    store = Store(state_root)
+    with store.lock(identity):
+        value = _owned(store, identity, owner, generation)
+        if not new_owner:
+            raise SandboxComputerError(
+                "invalid-owner", "The receiving owner must be named.", "Supply the accepted receiving owner identity."
+            )
+        value = value.model_copy(update={"owner": new_owner, "generation": value.generation + 1, "updated_at": now()})
+        store.save_instance(value)
+        return value
+
+
+def _owned(store: Store, identity: str, owner: str, generation: int | None) -> ManagedInstance:
+    value = store.instance(identity)
+    if value.owner != owner:
+        raise SandboxComputerError(
+            "ownership-conflict",
+            "This owner does not hold the managed instance.",
+            "Arrange an explicit claim handoff from the current owner.",
+        )
+    if generation is not None and value.generation != generation:
+        raise SandboxComputerError(
+            "stale-generation",
+            "The caller holds a stale instance generation.",
+            "Inspect current ownership and generation before another mutation.",
+        )
+    return value
+
+
+def _provider(store: Store, spec: BootSpec):
+    return QemuProvider(store.root) if spec.provider == "qemu" else TartProvider(store.root)
+
+
+def _regular(path: Path) -> None:
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("Input is not a regular file")
+    except OSError as error:
+        raise SandboxComputerError(
+            "unsafe-input",
+            f"Cannot import {path.name}: {error}",
+            "Use an explicitly authorized regular file, not a link or device.",
+        ) from error
+
+
+def _process_identity(pid: int) -> str | None:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except OSError:
+        result = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True, timeout=3, check=False
+        )
+        return result.stdout.strip() or None
+
+
+def _process_alive(pid: int, identity: str | None) -> bool:
+    if identity is None or _process_identity(pid) != identity:
+        return False
+    try:
+        stat_path = Path(f"/proc/{pid}/stat")
+        if stat_path.exists() and stat_path.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+            return False
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def _wait_released(value: ManagedInstance) -> None:
+    deadline = time.monotonic() + 20
+    while value.pid is not None and _process_alive(value.pid, value.process_identity):
+        if time.monotonic() >= deadline:
+            raise SandboxComputerError(
+                "resource-release-unverified",
+                "The provider process has not exited.",
+                "Inspect it before claiming CPU/RAM release.",
+            )
+        time.sleep(0.1)
+    if value.pid is not None:
+        with suppress(ChildProcessError):
+            os.waitpid(value.pid, os.WNOHANG)
+
+
+def prepare_macos(identity: str, owner: str, state_root: Path | None = None) -> ManagedInstance:
+    store = Store(state_root)
+    with store.lock(identity):
+        value = _owned(store, identity, owner, None)
+        baseline = store.baseline(value.baseline_id, value.baseline_revision)
+        if (
+            baseline.spec.provider != "tart"
+            or baseline.spec.fidelity != "first-boot"
+            or _inspect(store, value).state != "stopped"
+        ):
+            raise SandboxComputerError(
+                "unsupported-preparation",
+                "Automatic onboarding requires a stopped first-boot Tart instance on macOS 27 or newer.",
+                "Use the original first-boot image; no prepared baseline is relabelled implicitly.",
+            )
+        directory = store.directory(identity)
+        store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
+        pid = TartProvider(store.root).start(identity, directory, baseline.spec, provision=True)
+        value = value.model_copy(
+            update={
+                "state": "running",
+                "pid": pid,
+                "process_identity": _process_identity(pid),
+                "generation": value.generation + 1,
+                "updated_at": now(),
+                "error": "Preparation requested: local sandbox account, automatic login, SSH disabled. Verify the desktop before minimally-onboarded capture.",
+            }
+        )
+        store.save_instance(value)
+        return value

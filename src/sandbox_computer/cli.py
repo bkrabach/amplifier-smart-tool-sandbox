@@ -1,0 +1,421 @@
+"""Command line entry point for Sandbox Computer."""
+
+from collections.abc import Callable
+import io
+import json
+from pathlib import Path
+import sys
+from typing import Annotated, Any
+
+import typer
+
+# Typer 0.27 vendors Click, so a command that overrides Click's own hooks has to speak the vendored types.
+from typer._click import Context, Parameter
+from typer._coercion import bool_flag_type_descriptor
+from typer.core import TyperCommand, TyperOption
+from typer.models import CommandFunctionType
+
+from sandbox_computer import lib
+from sandbox_computer.core.skill import DISTRIBUTION
+from sandbox_computer.schemas import SandboxComputerError
+
+
+class CapabilityCommand(TyperCommand):
+    """Every capability answers `-h` with the generated summary and `--help` with its skill from the library."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["add_help_option"] = False
+        super().__init__(*args, **kwargs)
+
+    def get_params(self, ctx: Context) -> list[Parameter]:
+        def short(ctx: Context, param: Parameter, value: bool) -> None:
+            if value and not ctx.resilient_parsing:
+                typer.echo(ctx.get_help())
+                ctx.exit()
+
+        def capability_skill(ctx: Context, param: Parameter, value: bool) -> None:
+            if value and not ctx.resilient_parsing:
+                typer.echo(lib.skill(self.name))
+                ctx.exit()
+
+        return [
+            *super().get_params(ctx),
+            TyperOption(
+                param_decls=["-h"],
+                type_descriptor=bool_flag_type_descriptor(),
+                is_flag=True,
+                is_eager=True,
+                expose_value=False,
+                callback=short,
+                help="Terse summary of this capability.",
+            ),
+            TyperOption(
+                param_decls=["--help"],
+                type_descriptor=bool_flag_type_descriptor(),
+                is_flag=True,
+                is_eager=True,
+                expose_value=False,
+                callback=capability_skill,
+                help="This capability's skill, for an agent about to call it.",
+            ),
+        ]
+
+
+class SmartToolTyper(typer.Typer):
+    """A Typer whose commands are CapabilityCommand by default, so a capability added later inherits the help split."""
+
+    def command(
+        self, *args: Any, cls: type[TyperCommand] | None = None, **kwargs: Any
+    ) -> Callable[[CommandFunctionType], CommandFunctionType]:
+        return super().command(*args, cls=cls or CapabilityCommand, **kwargs)
+
+
+app = SmartToolTyper(
+    no_args_is_help=True,
+    pretty_exceptions_show_locals=False,
+    # `-h` is the terse summary and `--help` is the skill, at both scopes. On the root, the callback's parameter
+    # claims `--help` and Click drops a help option name a parameter already took, which leaves the generated
+    # summary on `-h`; on a capability, CapabilityCommand splits the two itself.
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+
+
+def _print_skill(value: bool) -> None:
+    """Answer the root `--help` with the skill the library composes, leaving `-h` to Typer."""
+    if value:
+        typer.echo(lib.skill())
+        raise typer.Exit()
+
+
+def _print_version(value: bool) -> None:
+    if value:
+        typer.echo(f"{DISTRIBUTION} {lib.version()}")
+        raise typer.Exit()
+
+
+@app.callback()
+def cli(
+    version: Annotated[
+        bool,
+        typer.Option("--version", "-V", is_eager=True, callback=_print_version, help="Print the version and exit."),
+    ] = False,
+    help: Annotated[
+        bool,
+        typer.Option(
+            "--help", is_eager=True, callback=_print_skill, help="This tool's skill, for an agent driving it."
+        ),
+    ] = False,
+) -> None:
+    """Manage isolated guest computers and bounded model-driven experiments."""
+
+
+@app.command()
+def manifest() -> None:
+    """Print the tool's manifest as JSON. Deterministic."""
+    typer.echo(lib.load_manifest().model_dump_json(indent=2))
+
+
+@app.command()
+def discover() -> None:
+    """Read local host facts as JSON. Deterministic; no provider probes."""
+    typer.echo(lib.discover().model_dump_json(indent=2))
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise SandboxComputerError(
+            "input-unreadable", f"Cannot read {path}: {error}", "Provide an existing readable UTF-8 JSON file."
+        ) from error
+
+
+@app.command("validate")
+def validate(
+    request: Annotated[Path, typer.Option(help="Environment request JSON file.")],
+    inventory: Annotated[Path, typer.Option(help="Explicit test or reported inventory JSON file.")],
+) -> None:
+    """Return eligible candidates and exclusions as JSON. Deterministic."""
+    report = lib.validate_request(lib.parse_request(_read(request)), lib.parse_inventory(_read(inventory)))
+    typer.echo(report.model_dump_json(indent=2))
+
+
+def _emit(value: object) -> None:
+    from pydantic import BaseModel
+
+    def encode(item: object) -> object:
+        if isinstance(item, BaseModel):
+            return item.model_dump(mode="json")
+        if isinstance(item, Path):
+            return str(item)
+        raise TypeError(f"Unsupported CLI result {type(item).__name__}")
+
+    typer.echo(json.dumps(value, default=encode, indent=2))
+
+
+@app.command()
+def providers(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
+    """Discover installed providers and adapter limitations. Deterministic."""
+    _emit(lib.providers(state_root))
+
+
+@app.command("baseline-import")
+def baseline_import(
+    name: Annotated[str, typer.Argument(help="New baseline name.")],
+    spec: Annotated[Path, typer.Option(help="BootSpec JSON file.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Import explicit source media as an immutable baseline revision."""
+    _emit(lib.baseline_import(name, lib.parse_boot_spec(_read(spec)), state_root))
+
+
+@app.command()
+def baselines(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
+    """List recorded baseline revisions."""
+    _emit(lib.baselines(state_root))
+
+
+@app.command("macos-create")
+def macos_create(
+    name: Annotated[str, typer.Argument(help="Owned source image name.")],
+    ipsw: Annotated[str, typer.Option(help="Explicit Apple restore URL/path or latest compatible.")] = "latest",
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Restore a first-boot macOS source image on Apple Silicon."""
+    _emit(lib.macos_create(name, ipsw, state_root))
+
+
+@app.command()
+def acquire(
+    baseline: Annotated[str, typer.Option(help="Baseline name.")],
+    operation_id: Annotated[str, typer.Option(help="Caller-persisted idempotent operation identity.")],
+    owner: Annotated[str, typer.Option(help="Explicit work owner.")],
+    revision: Annotated[
+        int | None, typer.Option(help="Pinned baseline revision; latest recorded when omitted.")
+    ] = None,
+    retention: Annotated[str, typer.Option(help="destroy, retain-on-failure, persistent or park.")] = "destroy",
+    network: Annotated[str, typer.Option(help="Required network policy; currently only none is enforceable.")] = "none",
+    stopped: Annotated[
+        bool, typer.Option(help="Clone without starting, for first-boot onboarding or inspection.")
+    ] = False,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Clone and start an independent instance; report guest-agent or display-channel readiness."""
+    _emit(lib.acquire(baseline, operation_id, owner, revision, retention, network, state_root, start=not stopped))
+
+
+@app.command("prepare-macos")
+def prepare_macos(
+    instance_id: Annotated[str, typer.Option(help="Stopped first-boot Tart instance.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Explicitly onboard a macOS guest with a generated local account and SSH disabled."""
+    _emit(lib.prepare_macos(instance_id, owner, state_root))
+
+
+@app.command()
+def instances(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
+    """List observed managed instances without changing guest state."""
+    _emit(lib.instances(state_root))
+
+
+@app.command()
+def inspect(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Inspect provider observations, ownership and saved lifecycle state."""
+    _emit(lib.inspect(instance_id, state_root))
+
+
+def _register_lifecycle(action: str) -> None:
+    def command(
+        instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+        owner: Annotated[str, typer.Option(help="Current work owner.")],
+        generation: Annotated[int | None, typer.Option(help="Expected generation for fencing stale callers.")] = None,
+        force: Annotated[
+            bool, typer.Option(help="Explicit force stop; no implicit graceful-to-force fallback.")
+        ] = False,
+        failed: Annotated[bool, typer.Option(help="Retain a failed test when release policy requests it.")] = False,
+        state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+    ) -> None:
+        _emit(lib.lifecycle(instance_id, action, owner, generation, force, failed, state_root))
+
+    command.__doc__ = f"Apply the managed {action} operation. Deterministic."
+    app.command(action)(command)
+
+
+for _action in ("start", "stop", "suspend", "resume", "release", "destroy"):
+    _register_lifecycle(_action)
+
+
+@app.command()
+def claim(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    owner: Annotated[str, typer.Option(help="Current owner accepting the handoff.")],
+    new_owner: Annotated[str, typer.Option(help="Receiving work owner.")],
+    generation: Annotated[int, typer.Option(help="Current generation; stale claims are rejected.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Transfer work ownership and fence stale callers."""
+    _emit(lib.claim(instance_id, owner, new_owner, generation, state_root))
+
+
+@app.command()
+def capture(
+    instance_id: Annotated[str, typer.Option(help="Stopped managed instance.")],
+    name: Annotated[str, typer.Option(help="New baseline name.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    fidelity: Annotated[str, typer.Option(help="Actual preparation level; defaults to prepared.")] = "prepared",
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Capture a stopped instance as a new immutable baseline."""
+    _emit(lib.capture(instance_id, name, owner, state_root, fidelity))
+
+
+@app.command()
+def desktop(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Return a private display connection; distinguish channel from OS readiness."""
+    _emit(lib.desktop(instance_id, state_root))
+
+
+@app.command("exec")
+def execute(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    argv: Annotated[list[str], typer.Argument(help="Guest executable and arguments; use -- before argv.")],
+    timeout: Annotated[float, typer.Option(help="Bounded guest execution timeout in seconds.")] = 60,
+    generation: Annotated[int | None, typer.Option(help="Expected owner generation.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Execute only inside a disclosed guest-agent baseline."""
+    result = lib.execute(instance_id, argv, owner, timeout, generation, state_root)
+    _emit(result)
+    if result.exit_code:
+        raise typer.Exit(1)
+
+
+@app.command()
+def transfer(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    direction: Annotated[str, typer.Option(help="upload or export.")],
+    guest_path: Annotated[str, typer.Option(help="Explicit file below the guest staging root.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    source: Annotated[Path | None, typer.Option(help="Authorized regular host input for upload only.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Stage bounded files without host mounts or automatic adoption."""
+    _emit(lib.transfer(instance_id, direction, guest_path, owner, source, state_root))
+
+
+@app.command("source-resolve")
+def source_resolve(
+    os_name: Annotated[str, typer.Option(help="ubuntu, macos or windows.")],
+    architecture: Annotated[str, typer.Option(help="arm64 or x86_64.")],
+    selector: Annotated[
+        str, typer.Option(help="latest-stable, latest-lts (Ubuntu), or pinned release.")
+    ] = "latest-stable",
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Resolve an exact release and media provenance from official sources."""
+    _emit(lib.source_resolve(os_name, architecture, selector, state_root))
+
+
+@app.command("source-fetch")
+def source_fetch(
+    record: Annotated[Path, typer.Option(help="SourceRecord JSON with an official published SHA256.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Fetch bounded official media and verify its pinned checksum."""
+    _emit(lib.source_fetch(lib.parse_source_record(_read(record)), state_root))
+
+
+@app.command()
+def plan(
+    intent: Annotated[str, typer.Argument(help="Natural-language environment objective.")],
+    inventory: Annotated[Path, typer.Option(help="Explicit inventory JSON file.")],
+    request: Annotated[Path | None, typer.Option(help="Optional immutable hard-requirements JSON.")] = None,
+    context: Annotated[Path | None, typer.Option(help="Optional UTF-8 context file passed as data.")] = None,
+    model: Annotated[str | None, typer.Option(help="Configured model identifier.")] = None,
+    timeout: Annotated[float, typer.Option(help="Bounded model request timeout.")] = 90,
+) -> None:
+    """Interpret intent with a tool-free model, then validate the typed proposal."""
+    import asyncio
+
+    _emit(
+        asyncio.run(
+            lib.plan(
+                intent,
+                lib.parse_inventory(_read(inventory)),
+                requirements=lib.parse_request(_read(request)) if request else None,
+                context=_read(context) if context else None,
+                model=model,
+                timeout=timeout,
+            )
+        )
+    )
+
+
+@app.command()
+def agent(
+    objective: Annotated[str, typer.Argument(help="Bounded guest-only experimental objective.")],
+    instance_id: Annotated[str, typer.Option(help="Owned running guest-agent instance.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    context: Annotated[Path | None, typer.Option(help="Explicit context data file.")] = None,
+    max_turns: Annotated[int, typer.Option(help="Hard turn budget, 1 to 10.")] = 3,
+    model: Annotated[str | None, typer.Option(help="Configured model identifier.")] = None,
+    verification: Annotated[
+        Path | None, typer.Option(help="Caller-owned verification JSON with argv and optional timeout.")
+    ] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Run a bounded model loop whose only action executes in the owned VM."""
+    import asyncio
+
+    _emit(
+        asyncio.run(
+            lib.agent(
+                instance_id,
+                owner,
+                objective,
+                context=_read(context) if context else None,
+                max_turns=max_turns,
+                state_root=state_root,
+                model=model,
+                verification=lib.parse_verification(_read(verification)) if verification else None,
+            )
+        )
+    )
+
+
+def main() -> int:
+    # A Windows console or pipe defaults to a legacy code page, which cannot encode much of what a tool prints.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+    try:
+        app()
+    except SandboxComputerError as error:
+        typer.echo(
+            json.dumps(
+                {
+                    "error": {
+                        "code": error.code,
+                        "message": error.message,
+                        "remedy": error.remedy,
+                        "details": error.details,
+                    }
+                }
+            ),
+            err=True,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

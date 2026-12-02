@@ -1,0 +1,44 @@
+---
+smart_tool_format: 1
+name: sandbox-computer
+version: 0.1.0
+description: Manage isolated guest computers and bounded model-driven experiments
+use_cases:
+  - Test installers and guest commands in independently cloned computers
+  - Save and restore running sessions where the provider is qualified
+  - Plan environments with a tool-free model and deterministic validation
+platforms:
+  - linux
+  - macos
+---
+
+Sandbox Computer is an early preview. The library owns every capability; the CLI
+is a JSON adapter. Read each capability's --help before use and the repository's
+verification matrix before relying on a platform claim.
+
+Install from https://github.com/bkrabach/amplifier-smart-tool-sandbox:
+
+```bash
+uv tool install git+https://github.com/bkrabach/amplifier-smart-tool-sandbox
+sandbox-computer discover
+sandbox-computer providers
+```
+
+Deterministic discovery and validation need no model credentials. Managed guests
+require separately installed QEMU or Tart, explicit authorized media and private
+state. Only offline networking is implemented; unsupported policies fail.
+No host mounts, credential forwarding or implicit guest helper installation.
+
+Use protected baselines and stable acquire operation IDs. Acquire starts a clone
+unless --stopped is explicit. A display handshake establishes a channel, not OS
+readiness. Stop loses volatile memory; suspend preserves it only where qualified.
+Retention, ownership and uncertain effects remain explicit.
+
+Model-backed plan and agent require the openai extra and authorized API access.
+The model receives no tools. Proposed guest commands execute only in the owned
+VM. Supply a caller-owned verification for independently checked completion;
+otherwise the result is model-assessed. Model cancellation does not roll back a
+guest process already started. Exports stay untrusted in private staging.
+
+Results are JSON on stdout; named errors use stderr and exit 1; invocation errors
+exit 2. Detailed docs, current limits and ongoing work are in the repository.

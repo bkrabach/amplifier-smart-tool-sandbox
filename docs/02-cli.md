@@ -1,0 +1,36 @@
+# CLI reference
+
+The CLI reads inputs, calls [the library](01-library.md) and prints JSON. Use
+`-h` for terse arguments and `--help` for complete packaged capability instructions.
+
+```bash
+sandbox-computer discover
+sandbox-computer providers
+sandbox-computer validate --request request.json --inventory inventory.json
+sandbox-computer baseline-import probe --spec boot.json
+sandbox-computer acquire --baseline probe --operation-id test-001 --owner demo --retention persistent
+sandbox-computer instances
+sandbox-computer exec --instance-id INSTANCE --owner demo -- /bin/sh -c 'uname -a'
+sandbox-computer suspend --instance-id INSTANCE --owner demo
+sandbox-computer resume --instance-id INSTANCE --owner demo
+sandbox-computer destroy --instance-id INSTANCE --owner demo
+```
+
+Replace INSTANCE with the acquired identity. These commands require authorized
+media and installed prerequisites; the examples do not create or download them.
+Use `--stopped` on acquire before explicit first-boot onboarding. Managed commands
+accept `--state-root` for a private mode-0700 registry outside the installation.
+
+Other capabilities cover inspect, start, stop, release, claim, capture, desktop,
+prepare-macos, macos-create, transfer, source-resolve and source-fetch. Read the
+individual help before use. Internet access is not an implemented guest policy.
+
+For tool-free model planning or a bounded guest-only agent, install the OpenAI
+extra, configure authorized credentials and use `plan --help` or `agent --help`.
+A caller-owned verification JSON contains `argv` and optional `timeout`; pass it
+with `agent --verification check.json`. Model credentials never enter a guest.
+
+Success prints JSON on stdout and exits 0. Named failures print JSON on stderr
+with error.code, message, remedy and details, and exit 1. Invalid invocation
+exits 2. Guest exec with a nonzero guest exit also exits 1. Nothing prompts for
+input, and current-directory files are read only when explicitly named.

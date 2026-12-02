@@ -1,0 +1,106 @@
+{
+  "status": "early-preview-in-progress",
+  "observed_at": "2026-12-02",
+  "automated_tests": 64,
+  "automated_checks": [
+    "pytest",
+    "ruff lint",
+    "ruff format",
+    "ty"
+  ],
+  "observations": [
+    {
+      "host": "Linux ARM64",
+      "provider": "QEMU 8.2.2 / KVM",
+      "guest": "instrumented Linux qualification initramfs",
+      "verified": [
+        "boot",
+        "guest exec",
+        "offline guest without a virtual NIC",
+        "memory/process continuity",
+        "provider process exit on suspension",
+        "cold restart",
+        "scoped upload and staged export"
+      ],
+      "limits": [
+        "Not a pristine distribution or a Linux desktop",
+        "No broad VM escape resistance claim"
+      ]
+    },
+    {
+      "host": "Linux x86-64",
+      "provider": "QEMU 10.2.3 / KVM",
+      "guest": "instrumented Linux qualification initramfs",
+      "verified": [
+        "native boot",
+        "guest shell",
+        "no virtual network interface"
+      ],
+      "limits": [
+        "Further lifecycle qualification in progress"
+      ]
+    },
+    {
+      "host": "Apple Silicon macOS",
+      "provider": "Tart 2.42.0",
+      "guest": "macOS 27.2.1 build 26B131",
+      "verified": [
+        "signed Apple restore",
+        "explicit local-account onboarding",
+        "actual graphical desktop",
+        "guest architecture and OS version",
+        "developer tools absent"
+      ],
+      "limits": [
+        "Installer, clone and session-continuity journeys in progress",
+        "VNC handshake alone is not OS readiness",
+        "Separately licensed provider"
+      ]
+    },
+    {
+      "capability": "model planning",
+      "verified": [
+        "real Responses API call with tools disabled",
+        "typed proposal accepted by deterministic validator"
+      ]
+    },
+    {
+      "capability": "guest-only agent",
+      "verified": [
+        "real model-driven guest commands",
+        "caller-owned content check returned zero"
+      ],
+      "limits": [
+        "One bounded Linux task; not general autonomous-agent security qualification"
+      ]
+    }
+  ],
+  "not_yet_qualified": [
+    "completed Windows workflow",
+    "Windows host",
+    "Internet-only networking",
+    "Windows ARM",
+    "cross-architecture emulation",
+    "malicious-guest escape resistance",
+    "full interruption/recovery matrix"
+  ],
+  "evidence_policy": "Private raw experiment receipts and credentials remain unpublished; this is a sanitized observation summary, not independent certification.",
+  "packaging": {
+    "independent_base_wheel": "passed without model credentials",
+    "conformance": {
+      "pass": 16,
+      "fail": 0,
+      "skip": 1,
+      "skip_reason": "Optional manifest requires-entry check: prerequisites are capability-specific and described in provider/help docs"
+    },
+    "site_checks": [
+      "1440px desktop",
+      "390px mobile",
+      "768px tablet",
+      "assets",
+      "copy command",
+      "no JavaScript fallback",
+      "mobile evidence and limitations visible"
+    ]
+  }
+}

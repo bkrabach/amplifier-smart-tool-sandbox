@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-02",
+  "decision_owner": "Brian Krabach",
+  "authorization": "Yes, go for it.",
+  "accepted_scope": [
+    "Clean Apple Silicon desktop workflow first",
+    "Required suspend-to-disk verified as a separate milestone; desktop prototype may precede it",
+    "Initial VM policy: no host mounts, credential forwarding or host/LAN access; Internet allowance explicit",
+    "Execute local S0 foundation assignment in docs/work.md"
+  ],
+  "implementation_owner": "Codex in this chat",
+  "limits": [
+    "Local project dependencies and checks only",
+    "No paid services or model runs",
+    "No virtualization-provider installation, guest media or VMs",
+    "No remote repository creation or publication",
+    "Stop after verified delivery or two unsuccessful repairs of the same blocking problem"
+  ],
+  "reviewed_packet": [
+    {
+      "path": "README.md",
+      "sha256": "fc212afb6a6b9f4938b5a8aae478c35bb17683e694442f0a773f2dff1a28f569"
+    },
+    {
+      "path": "docs/00-vision.md",
+      "sha256": "8f7a091de4a4b111fe8c0e889c6dd83f87f1b4868bb576f6c5298fc8fe25fa46"
+    },
+    {
+      "path": "docs/contracts/README.md",
+      "sha256": "b03212e1682c0bf353852727711fdb38a4555ea8662f95f32c6ae598c7bc0415"
+    },
+    {
+      "path": "docs/contracts/connections.md",
+      "sha256": "59962686eb2c5c8e73df504fe4f4d2aba1288f550eada1b088c199c99d993f09"
+    },
+    {
+      "path": "docs/contracts/isolation.md",
+      "sha256": "8efbaa8f1ddc45eb3b270ce75eebca18143c4f8b4bcf02774e682800da1e994b"
+    },
+    {
+      "path": "docs/contracts/lifecycle.md",
+      "sha256": "e9aaab2a5642dadae5aa1e06589aed3a13a1417712df8337f40c577671d7811e"
+    },
+    {
+      "path": "docs/contracts/selection.md",
+      "sha256": "9a5d32fede1478707c0369cce7a1c4263e0fadf4f8a2f98cf66b6a5ae078b517"
+    },
+    {
+      "path": "docs/contracts/verification.md",
+      "sha256": "9fb5a38c3a536d5e666d582f5b3fcbc08d60b02fd2b42d3d3b8d86b45b61c862"
+    },
+    {
+      "path": "docs/decisions.md",
+      "sha256": "fa418f7c5727d92f296016831400a206e4d1e177f65f90a7f276fadc93f3b494"
+    },
+    {
+      "path": "docs/work.md",
+      "sha256": "9fdb00419e8684e1738f2a8b57b0a749fd49953b447b6616781283dc8ad17186"
+    }
+  ],
+  "status": "Direction and S0 authorized; unresolved technical bets and later execution remain open"
+}

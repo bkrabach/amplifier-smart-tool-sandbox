@@ -1,0 +1,258 @@
+"""Resolve current releases from retained official catalogs, without model guesses."""
+
+import hashlib
+import json
+from pathlib import Path
+import plistlib
+import re
+from typing import Any
+import urllib.error
+from urllib.parse import urljoin, urlparse
+import urllib.request
+
+from pydantic import Field
+
+from sandbox_computer.runtime.store import Store, now
+from sandbox_computer.schemas import DataModel, SandboxComputerError
+
+UBUNTU = "https://cloud-images.ubuntu.com/releases/streams/v1/com.ubuntu.cloud:released:download.json"
+APPLE = "https://mesu.apple.com/assets/macos/com_apple_macOSIPSW/com_apple_macOSIPSW.xml"
+WINDOWS = "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information"
+ALLOWED_MEDIA = {
+    "cloud-images.ubuntu.com",
+    "updates.cdn-apple.com",
+    "download.microsoft.com",
+    "software-download.microsoft.com",
+    "software.download.prss.microsoft.com",
+}
+
+
+class SourceRecord(DataModel):
+    os: str
+    architecture: str
+    release: str
+    build: str | None = None
+    selector: str
+    catalog_url: str
+    catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    retrieved_at: str
+    media_url: str | None = None
+    expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_sha1: str | None = Field(default=None, pattern=r"^[a-f0-9]{40}$")
+    media_bytes: int | None = None
+    limitations: list[str] = Field(default_factory=list)
+
+
+def _get(url: str, limit: int = 32 * 1024 * 1024) -> bytes:
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers={"User-Agent": "sandbox-computer/0.2"}), timeout=25
+        ) as response:
+            if urlparse(response.url).scheme != "https":
+                raise ValueError("HTTPS is required")
+            data = response.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("Catalog exceeds its bounded size")
+        return data
+    except (OSError, ValueError) as error:
+        raise SandboxComputerError(
+            "source-unavailable",
+            f"Official source could not be resolved ({type(error).__name__}).",
+            f"Retry {url} or explicitly select a previously pinned release; no stale latest result is substituted.",
+        ) from error
+
+
+def resolve_source(
+    os_name: str, architecture: str, selector: str = "latest-stable", state_root: Path | None = None
+) -> SourceRecord:
+    if architecture not in ("arm64", "x86_64"):
+        raise SandboxComputerError(
+            "unsupported-architecture",
+            "Catalog resolution supports arm64 and x86_64.",
+            "Use a supported architecture or supply explicitly licensed pinned media.",
+        )
+    url = UBUNTU if os_name == "ubuntu" else APPLE if os_name == "macos" else WINDOWS if os_name == "windows" else None
+    if url is None:
+        raise SandboxComputerError(
+            "unsupported-source",
+            f"No official catalog adapter for {os_name}.",
+            "Use ubuntu, macos or windows, or explicitly import pinned authorized media.",
+        )
+    raw = _get(url)
+    common: dict[str, Any] = {
+        "os": os_name,
+        "architecture": architecture,
+        "selector": selector,
+        "catalog_url": url,
+        "catalog_sha256": hashlib.sha256(raw).hexdigest(),
+        "retrieved_at": now(),
+    }
+    if os_name == "ubuntu":
+        catalog = json.loads(raw)
+        arch = "amd64" if architecture == "x86_64" else architecture
+        candidates = []
+        for product in catalog["products"].values():
+            if product.get("arch") != arch or not product.get("supported"):
+                continue
+            if selector == "latest-lts" and "LTS" not in product.get("release_title", ""):
+                continue
+            if selector not in ("latest-stable", "latest-lts") and product.get("version") != selector:
+                continue
+            candidates.append(product)
+        if not candidates:
+            raise SandboxComputerError(
+                "release-unavailable",
+                "No supported Ubuntu release matches this selector.",
+                "Choose a supported pinned release; old images are never substituted for latest.",
+            )
+        selected = max(candidates, key=lambda p: tuple(int(x) for x in p["version"].split(".")))
+        build = max(selected["versions"])
+        item = selected["versions"][build]["items"].get("disk1.img")
+        if item is None:
+            raise SandboxComputerError(
+                "media-unavailable",
+                "The resolved release has no qcow2 cloud image.",
+                "Choose explicit official installation media for the requested architecture.",
+            )
+        record = SourceRecord(
+            **common,
+            release=selected["version"],
+            build=build,
+            media_url=urljoin("https://cloud-images.ubuntu.com/", item["path"]),
+            expected_sha256=item["sha256"],
+            media_bytes=item.get("size"),
+            limitations=[
+                "Cloud images are prepared server baselines, not first-boot desktop installers.",
+                "Guest OS identity and compatibility still require live verification.",
+            ],
+        )
+    elif os_name == "macos":
+        if architecture != "arm64":
+            raise SandboxComputerError(
+                "unsupported-architecture",
+                "This official restore catalog adapter supports Apple Silicon macOS only.",
+                "Intel macOS remains a separate supported-hardware investigation.",
+            )
+        catalog = plistlib.loads(raw)
+        versions = catalog["MobileDeviceSoftwareVersionsByVersion"]["1"]["MobileDeviceSoftwareVersions"][
+            "VirtualMac2,1"
+        ]
+        restores = [value["Restore"] for value in versions.values() if "Restore" in value]
+        if selector != "latest-stable":
+            restores = [r for r in restores if r["ProductVersion"] == selector]
+        if not restores:
+            raise SandboxComputerError(
+                "release-unavailable",
+                "The official restore catalog does not offer this macOS release.",
+                "Supply authorized compatible pinned restore media; no older release is selected automatically.",
+            )
+        selected = max(restores, key=lambda r: tuple(int(x) for x in r["ProductVersion"].split(".")))
+        record = SourceRecord(
+            **common,
+            release=selected["ProductVersion"],
+            build=selected["BuildVersion"],
+            media_url=selected["FirmwareURL"],
+            expected_sha1=selected.get("FirmwareSHA1"),
+            limitations=[
+                "Apple restore signature and hardware compatibility must be checked by Virtualization.framework.",
+                "Latest released and latest supported on a particular host can differ.",
+            ],
+        )
+    else:
+        text = re.sub(r"<[^>]+>", " ", raw.decode(errors="replace"))
+        releases = re.findall(r"\b(2[0-9]H[12])\b", text)
+        if not releases:
+            raise SandboxComputerError(
+                "catalog-changed",
+                "The Microsoft release page could not be parsed.",
+                "Review the official page and update the catalog adapter; no model-supplied release is used.",
+            )
+        selected = (
+            max(set(releases), key=lambda x: (int(x[:2]), int(x[-1]))) if selector == "latest-stable" else selector
+        )
+        if selected not in releases:
+            raise SandboxComputerError(
+                "release-unavailable",
+                "The requested Windows release is not in the official release page.",
+                "Use an offered pinned release with appropriately licensed media.",
+            )
+        record = SourceRecord(
+            **common,
+            release=selected,
+            limitations=[
+                "Appropriately licensed media is required; no Windows image or product key is redistributed.",
+                "Evaluation media is available through Microsoft Evaluation Center and its terms.",
+            ],
+        )
+    store = Store(state_root)
+    cache = store.root / "sources"
+    cache.mkdir(mode=0o700, exist_ok=True)
+    label = hashlib.sha256(record.model_dump_json().encode()).hexdigest()
+    (cache / (label + ".json")).write_text(record.model_dump_json(indent=2))
+    (cache / (record.catalog_sha256 + ".catalog")).write_bytes(raw)
+    return record
+
+
+def fetch_source(
+    record: SourceRecord, state_root: Path | None = None, max_bytes: int = 32 * 1024**3
+) -> dict[str, object]:
+    if record.media_url is None or not record.expected_sha256:
+        raise SandboxComputerError(
+            "source-verification-required",
+            "Automatic fetch requires official media with a published SHA256.",
+            "Use provider-verified signed Apple restore media or obtain licensed Microsoft media and its published hash explicitly.",
+        )
+    parsed = urlparse(record.media_url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_MEDIA or parsed.username or parsed.password:
+        raise SandboxComputerError(
+            "untrusted-source",
+            "Media URL is outside the supported official hosts.",
+            "Resolve media from an official catalog; arbitrary redirects or credentials are not accepted.",
+        )
+    store = Store(state_root)
+    cache = store.root / "sources"
+    cache.mkdir(mode=0o700, exist_ok=True)
+    target = cache / (record.expected_sha256 + ".img")
+    if target.exists():
+        from sandbox_computer.runtime.store import digest
+
+        if target.is_symlink() or digest(target) != record.expected_sha256:
+            raise SandboxComputerError(
+                "cached-media-changed",
+                "Cached media no longer matches its pinned hash.",
+                "Inspect the retained source; it is never silently replaced or used.",
+            )
+        return {"path": str(target), "sha256": record.expected_sha256, "cached": True}
+    temporary = target.with_suffix(".partial")
+    with store.lock("fetch-" + record.expected_sha256[:32]):
+        try:
+            with urllib.request.urlopen(record.media_url, timeout=30) as response, temporary.open("xb") as output:
+                if urlparse(response.url).hostname not in ALLOWED_MEDIA:
+                    raise SandboxComputerError(
+                        "untrusted-redirect",
+                        "Media redirected outside the allowed official hosts.",
+                        "Review the official source instead of following an arbitrary mirror.",
+                    )
+                digest = hashlib.sha256()
+                count = 0
+                while chunk := response.read(1024 * 1024):
+                    count += len(chunk)
+                    if count > max_bytes:
+                        raise SandboxComputerError(
+                            "media-too-large",
+                            "Download exceeded the configured size limit.",
+                            "Select bounded media or explicitly raise the limit after checking capacity.",
+                        )
+                    digest.update(chunk)
+                    output.write(chunk)
+            if digest.hexdigest() != record.expected_sha256:
+                raise SandboxComputerError(
+                    "source-hash-mismatch",
+                    "Downloaded media does not match the official pinned checksum.",
+                    "Do not boot this image; inspect the source and refresh the catalog.",
+                )
+            temporary.replace(target)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+    return {"path": str(target), "sha256": record.expected_sha256, "cached": False, "bytes": count}

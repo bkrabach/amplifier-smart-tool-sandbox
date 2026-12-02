@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "kind": "test",
+  "candidates": [
+    {
+      "id": "test-linux-minimal",
+      "host_id": "synthetic-x86-host",
+      "host_os": "linux",
+      "host_architecture": "x86_64",
+      "provider": "test-provider",
+      "guest_os": "linux",
+      "guest_architecture": "x86_64",
+      "guest_release": "test-release-1",
+      "execution_mode": "native",
+      "baseline": {
+        "id": "test-minimal",
+        "revision": 1,
+        "fidelity": "minimally-onboarded"
+      },
+      "isolation": "vm",
+      "desktop": true,
+      "no_charge": true,
+      "license_eligible": true,
+      "operations": [
+        "clone",
+        "start",
+        "stop",
+        "suspend",
+        "resume",
+        "destroy",
+        "desktop"
+      ],
+      "restrictions": [
+        "no-host-mounts",
+        "no-host-credentials",
+        "no-host-privileged-interfaces",
+        "deny-host-lan",
+        "deny-network"
+      ]
+    },
+    {
+      "id": "test-arm-translated",
+      "host_id": "synthetic-arm-host",
+      "host_os": "linux",
+      "host_architecture": "arm64",
+      "provider": "test-provider",
+      "guest_os": "linux",
+      "guest_architecture": "arm64",
+      "guest_release": "test-release-1",
+      "execution_mode": "native",
+      "baseline": {
+        "id": "test-minimal",
+        "revision": 1,
+        "fidelity": "minimally-onboarded"
+      },
+      "isolation": "vm",
+      "desktop": true,
+      "no_charge": true,
+      "license_eligible": true,
+      "operations": [
+        "clone",
+        "start",
+        "stop",
+        "suspend",
+        "resume",
+        "destroy",
+        "desktop"
+      ],
+      "restrictions": [
+        "no-host-mounts",
+        "no-host-credentials",
+        "no-host-privileged-interfaces",
+        "deny-host-lan",
+        "deny-network"
+      ],
+      "application_translation": [
+        "x86_64"
+      ]
+    },
+    {
+      "id": "test-prepared",
+      "host_id": "synthetic-x86-host",
+      "host_os": "linux",
+      "host_architecture": "x86_64",
+      "provider": "test-provider",
+      "guest_os": "linux",
+      "guest_architecture": "x86_64",
+      "guest_release": "test-release-1",
+      "execution_mode": "native",
+      "baseline": {
+        "id": "test-prepared",
+        "revision": 1,
+        "fidelity": "prepared"
+      },
+      "isolation": "vm",
+      "desktop": true,
+      "no_charge": true,
+      "license_eligible": true,
+      "operations": [
+        "clone",
+        "start",
+        "stop",
+        "suspend",
+        "resume",
+        "destroy",
+        "desktop"
+      ],
+      "restrictions": [
+        "no-host-mounts",
+        "no-host-credentials",
+        "no-host-privileged-interfaces",
+        "deny-host-lan",
+        "deny-network"
+      ]
+    },
+    {
+      "id": "test-no-policy",
+      "host_id": "synthetic-x86-host",
+      "host_os": "linux",
+      "host_architecture": "x86_64",
+      "provider": "test-provider",
+      "guest_os": "linux",
+      "guest_architecture": "x86_64",
+      "guest_release": "test-release-1",
+      "execution_mode": "native",
+      "baseline": {
+        "id": "test-minimal",
+        "revision": 1,
+        "fidelity": "minimally-onboarded"
+      },
+      "isolation": "vm",
+      "desktop": true,
+      "no_charge": true,
+      "license_eligible": true,
+      "operations": [
+        "clone",
+        "start",
+        "stop",
+        "suspend",
+        "resume",
+        "destroy",
+        "desktop"
+      ],
+      "restrictions": []
+    },
+    {
+      "id": "test-no-suspend",
+      "host_id": "synthetic-x86-host",
+      "host_os": "linux",
+      "host_architecture": "x86_64",
+      "provider": "test-provider",
+      "guest_os": "linux",
+      "guest_architecture": "x86_64",
+      "guest_release": "test-release-1",
+      "execution_mode": "native",
+      "baseline": {
+        "id": "test-minimal",
+        "revision": 1,
+        "fidelity": "minimally-onboarded"
+      },
+      "isolation": "vm",
+      "desktop": true,
+      "no_charge": true,
+      "license_eligible": true,
+      "operations": [
+        "clone",
+        "start",
+        "stop",
+        "destroy",
+        "desktop"
+      ],
+      "restrictions": [
+        "no-host-mounts",
+        "no-host-credentials",
+        "no-host-privileged-interfaces",
+        "deny-host-lan",
+        "deny-network"
+      ]
+    },
+    {
+      "id": "test-missing-provider",
+      "host_id": "synthetic-x86-host",
+      "host_os": "linux",
+      "host_architecture": "x86_64",
+      "provider": "test-provider",
+      "guest_os": "linux",
+      "guest_architecture": "x86_64",
+      "guest_release": "test-release-1",
+      "execution_mode": "native",
+      "baseline": {
+        "id": "test-minimal",
+        "revision": 1,
+        "fidelity": "minimally-onboarded"
+      },
+      "isolation": "vm",
+      "desktop": true,
+      "no_charge": true,
+      "license_eligible": true,
+      "operations": [
+        "clone",
+        "start",
+        "stop",
+        "suspend",
+        "resume",
+        "destroy",
+        "desktop"
+      ],
+      "restrictions": [
+        "no-host-mounts",
+        "no-host-credentials",
+        "no-host-privileged-interfaces",
+        "deny-host-lan",
+        "deny-network"
+      ],
+      "missing_prerequisites": [
+        "test-provider executable (synthetic)"
+      ]
+    }
+  ]
+}

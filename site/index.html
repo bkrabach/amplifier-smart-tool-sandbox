@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Sandbox Computer: an early preview of disposable guest computers, desktop installer testing and bounded agent experiments. See real verification coverage and get started."
+    />
+    <meta name="theme-color" content="#17374a" />
+    <title>Sandbox Computer · Amplifier Smart Tool</title>
+    <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
+    <link
+      rel="preload"
+      href="assets/atkinson.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="masthead">
+      <a class="identity" href="./" aria-label="Sandbox Computer home"
+        ><img src="assets/mark.svg" width="34" height="34" alt="" /><span
+          >Sandbox Computer</span
+        ></a
+      >
+      <nav aria-label="Main navigation">
+        <a href="#coverage">What works</a><a href="#start">Get started</a
+        ><a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox"
+          >GitHub</a
+        >
+      </nav>
+    </header>
+    <main id="main">
+      <div class="preview-note">
+        <strong>Early preview</strong
+        ><span
+          >Work is underway. Follow the evidence as capabilities take
+          shape.</span
+        ><a
+          href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/pulls"
+          >View ongoing work</a
+        >
+      </div>
+      <section class="introduction" aria-labelledby="intro-title">
+        <div class="intro-copy">
+          <h1 id="intro-title">A fresh computer for the next experiment.</h1>
+          <p class="lead">
+            Test an installer. Give an agent a place to work. Keep a useful
+            session, or throw the experiment away.
+          </p>
+          <p>
+            Sandbox Computer is a Python library and command-line tool for
+            managing isolated guest computers from protected baselines.
+          </p>
+          <a class="primary" href="#start">Try the preview</a>
+          <a
+            class="text-action"
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/00-vision.md"
+            >Read the design</a
+          >
+        </div>
+        <figure class="desktop-evidence">
+          <img
+            src="assets/macos-desktop.webp"
+            width="1280"
+            height="960"
+            alt="A real macOS guest desktop reached during the Apple Silicon qualification test, with the default wallpaper and applications."
+          />
+          <figcaption>
+            <strong>From the actual test.</strong> A macOS desktop after
+            explicit local-account setup. No developer tools or hidden command
+            helper installed.
+          </figcaption>
+        </figure>
+      </section>
+      <section class="workflow" aria-labelledby="workflow-title">
+        <h2 id="workflow-title">Start clean. Work independently.</h2>
+        <ol>
+          <li>
+            <h3>Choose a baseline</h3>
+            <p>
+              Pin the OS, architecture and preparation level. A first-boot image
+              stays distinct from a prepared one.
+            </p>
+          </li>
+          <li>
+            <h3>Run the experiment</h3>
+            <p>
+              Use an independent clone through its desktop or an explicitly
+              installed guest command agent.
+            </p>
+          </li>
+          <li>
+            <h3>Keep or discard</h3>
+            <p>
+              Retain a failure, discard the clone, or save a running session
+              where continuity is qualified.
+            </p>
+          </li>
+        </ol>
+        <p class="boundary">
+          The implemented guest policy is offline. No host workspace mounts,
+          forwarded credentials or automatic adoption of guest output. Broader
+          security qualification is still in progress.
+        </p>
+      </section>
+      <section class="coverage" id="coverage" aria-labelledby="coverage-title">
+        <div class="section-heading">
+          <h2 id="coverage-title">What has actually been checked</h2>
+          <p>
+            Observed on December 2, 2026. A working adapter and a verified user
+            journey are different milestones.
+          </p>
+        </div>
+        <div
+          class="table-scroll"
+          role="region"
+          aria-label="Verification coverage"
+          tabindex="0"
+        >
+          <table role="table">
+            <caption class="visually-hidden">
+              Current verification coverage by guest path
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Guest path</th>
+                <th scope="col">Observed</th>
+                <th scope="col">Still being checked</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Linux ARM64 <span>QEMU / KVM</span></th>
+                <td data-label="Observed">
+                  <span class="mobile-label" aria-hidden="true">Observed</span
+                  ><span class="status observed">Live checks passed</span>Shell,
+                  file staging, saved process state and cold restart.
+                </td>
+                <td data-label="Still being checked">
+                  <span class="mobile-label" aria-hidden="true"
+                    >Still being checked</span
+                  >Full isolation and interruption-recovery matrix.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Linux x86-64 <span>QEMU / KVM</span></th>
+                <td data-label="Observed">
+                  <span class="mobile-label" aria-hidden="true">Observed</span
+                  ><span class="status observed">Native shell verified</span
+                  >Booted and executed commands without a virtual NIC.
+                </td>
+                <td data-label="Still being checked">
+                  <span class="mobile-label" aria-hidden="true"
+                    >Still being checked</span
+                  >Further lifecycle and desktop journeys.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">macOS on Apple Silicon <span>Tart</span></th>
+                <td data-label="Observed">
+                  <span class="mobile-label" aria-hidden="true">Observed</span
+                  ><span class="status observed">Desktop verified</span>Signed
+                  restore, local onboarding and actual OS desktop.
+                </td>
+                <td data-label="Still being checked">
+                  <span class="mobile-label" aria-hidden="true"
+                    >Still being checked</span
+                  >Installer, independent clone and saved-session qualification.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Windows x86-64 <span>QEMU / KVM</span></th>
+                <td data-label="Observed">
+                  <span class="mobile-label" aria-hidden="true">Observed</span
+                  ><span class="status pending">Installation in progress</span
+                  >Official evaluation media, UEFI and a private software TPM.
+                </td>
+                <td data-label="Still being checked">
+                  <span class="mobile-label" aria-hidden="true"
+                    >Still being checked</span
+                  >A completed installed-desktop workflow.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  Built-in Windows Sandbox <span>Windows host</span>
+                </th>
+                <td data-label="Observed">
+                  <span class="mobile-label" aria-hidden="true">Observed</span
+                  ><span class="status pending">Provider work in progress</span
+                  >Microsoft documentation reviewed for a quick disposable
+                  desktop.
+                </td>
+                <td data-label="Still being checked">
+                  <span class="mobile-label" aria-hidden="true"
+                    >Still being checked</span
+                  >Integration, host-feature detection and live qualification.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  Model-backed work <span>Tool-free model calls</span>
+                </th>
+                <td data-label="Observed">
+                  <span class="mobile-label" aria-hidden="true">Observed</span
+                  ><span class="status observed">One bounded task verified</span
+                  >Typed planning and guest-only commands with a caller-owned
+                  content check.
+                </td>
+                <td data-label="Still being checked">
+                  <span class="mobile-label" aria-hidden="true"
+                    >Still being checked</span
+                  >Broader cancellation, adversarial and recovery checks.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="evidence-links">
+          The Linux probe is deliberately instrumented; these results do not
+          certify a pristine Linux desktop or general escape resistance.
+          <a
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/verification/preview.json"
+            >Read the evidence and limits</a
+          >.
+        </p>
+      </section>
+      <section class="getting-started" id="start" aria-labelledby="start-title">
+        <div>
+          <h2 id="start-title">Meet the tool</h2>
+          <p>
+            Start with discovery and packaged help. They work without model
+            credentials or a running guest.
+          </p>
+          <p>
+            Requires Python 3.13+ and
+            <a href="https://docs.astral.sh/uv/">uv</a>. Guest providers and
+            authorized OS media are separate prerequisites.
+          </p>
+        </div>
+        <div class="installation">
+          <div class="code-heading">
+            <span>Install from GitHub</span
+            ><button type="button" id="copy" hidden>Copy command</button>
+          </div>
+          <pre><code id="install-command">uv tool install git+https://github.com/bkrabach/amplifier-smart-tool-sandbox</code></pre>
+          <pre class="next-commands"><code>sandbox-computer discover
+sandbox-computer --help
+sandbox-computer providers</code></pre>
+          <p id="copy-status" role="status" aria-live="polite"></p>
+        </div>
+        <p class="install-note">
+          This preview API can change. Model-backed features require an optional
+          dependency and your authorized API access. Provider installation or a
+          successful inventory check does not establish live containment.
+        </p>
+      </section>
+      <section class="read-next" aria-labelledby="read-next-title">
+        <h2 id="read-next-title">Look a little closer</h2>
+        <div class="reading-links">
+          <a
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/01-library.md"
+            ><strong>Build with the library</strong
+            ><span>Compose typed capabilities in Python.</span></a
+          ><a
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/providers.md"
+            ><strong>Choose a provider</strong
+            ><span>Check requirements and current limits.</span></a
+          ><a
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/work.md"
+            ><strong>Follow the work</strong
+            ><span>See what is being verified next.</span></a
+          >
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>Sandbox Computer <span>An Amplifier Smart Tool preview</span></p>
+      <div>
+        <a
+          href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/LICENSE"
+          >MIT license</a
+        ><a
+          href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/SECURITY.md"
+          >Security</a
+        ><a
+          href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/NOTICE"
+          >Attribution</a
+        >
+      </div>
+      <small
+        >An independent community project. Operating-system and provider names
+        belong to their respective owners.</small
+      >
+    </footer>
+  </body>
+</html>

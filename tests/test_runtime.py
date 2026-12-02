@@ -1,0 +1,202 @@
+"""Registry/lifecycle failure tests. Fakes do not establish live VM support."""
+
+import pytest
+
+from sandbox_computer import lib
+from sandbox_computer.capabilities.lifecycle import lifecycle
+from sandbox_computer.runtime.models import BootSpec
+from sandbox_computer.runtime.store import Store, identity_for
+from sandbox_computer.schemas import SandboxComputerError
+
+
+@pytest.fixture
+def managed(tmp_path, monkeypatch):
+    root = tmp_path / "state"
+    statuses = {}
+    calls = []
+
+    class Provider:
+        def __init__(self, root):
+            pass
+
+        def clone(self, source, destination, size_gb=16):
+            calls.append(("clone", destination))
+            destination.write_bytes(b"private clone")
+
+        def start(self, identity, directory, spec, resume=False):
+            calls.append(("resume" if resume else "start", identity))
+            statuses[identity] = "running"
+            return 123456789
+
+        def status(self, identity):
+            return statuses.get(identity, "unreachable")
+
+        def stop(self, identity, force=False):
+            calls.append(("stop", force))
+            statuses[identity] = "stopped"
+
+        def suspend(self, identity, directory, spec):
+            statuses[identity] = "suspended"
+            (directory / "session.bin").write_bytes(b"memory")
+
+        def wait_agent(self, identity):
+            pass
+
+        def execute(self, identity, argv, timeout):
+            from sandbox_computer.runtime.models import ExecutionResult
+
+            return ExecutionResult(instance_id=identity, exit_code=0, stdout="guest", stderr="")
+
+    monkeypatch.setattr(lifecycle, "QemuProvider", Provider)
+    monkeypatch.setattr(lifecycle, "_process_identity", lambda pid: "fake-process")
+    monkeypatch.setattr(lifecycle, "_wait_released", lambda value: None)
+    kernel = tmp_path / "kernel"
+    kernel.write_bytes(b"explicit test kernel")
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="test",
+        fidelity="prepared",
+        source_url="test-only",
+        kernel=kernel,
+        guest_agent=True,
+    )
+    baseline = lib.baseline_import("probe", spec, root)
+    return root, spec, baseline, statuses, calls
+
+
+def test_acquire_starts_and_retries_without_replaying_even_after_new_revision(managed):
+    root, spec, _baseline, _statuses, calls = managed
+    first = lib.acquire("probe", "stable-operation", "alice", state_root=root)
+    assert first.state == "running"
+    assert first.connection["readiness"] == "guest-agent-ready"
+    lib.baseline_import("probe", spec, root)
+    again = lib.acquire("probe", "stable-operation", "alice", state_root=root)
+    assert again.id == first.id
+    assert again.baseline_revision == 1
+    assert len([call for call in calls if call[0] == "clone"]) == 1
+    assert len([call for call in calls if call[0] == "start"]) == 1
+    with pytest.raises(SandboxComputerError, match="different inputs"):
+        lib.acquire("probe", "stable-operation", "bob", state_root=root)
+
+
+def test_stopped_clone_and_fenced_handoff(managed):
+    root, *_ = managed
+    value = lib.acquire("probe", "handoff", "alice", state_root=root, start=False)
+    assert value.state == "stopped"
+    claimed = lib.claim(value.id, "alice", "bob", value.generation, root)
+    with pytest.raises(SandboxComputerError) as old:
+        lib.lifecycle(value.id, "start", "alice", state_root=root)
+    assert old.value.code == "ownership-conflict"
+    with pytest.raises(SandboxComputerError) as stale:
+        lib.lifecycle(value.id, "start", "bob", generation=value.generation, state_root=root)
+    assert stale.value.code == "stale-generation"
+    assert lib.lifecycle(value.id, "start", "bob", generation=claimed.generation, state_root=root).state == "running"
+
+
+def test_stop_and_suspend_are_distinct_and_destroy_preserves_baseline(managed):
+    root, *_ = managed
+    value = lib.acquire("probe", "continuity", "alice", state_root=root)
+    with pytest.raises(SandboxComputerError) as wrong:
+        lib.lifecycle(value.id, "resume", "alice", state_root=root)
+    assert wrong.value.code == "invalid-state"
+    assert lib.lifecycle(value.id, "suspend", "alice", state_root=root).state == "suspended"
+    assert lib.lifecycle(value.id, "resume", "alice", state_root=root).state == "running"
+    assert not (Store(root).directory(value.id) / "session.bin").exists()
+    assert lib.lifecycle(value.id, "stop", "alice", state_root=root).state == "stopped"
+    assert lib.lifecycle(value.id, "destroy", "alice", state_root=root).state == "destroyed"
+    assert lib.lifecycle(value.id, "destroy", "alice", state_root=root).state == "destroyed"
+    assert len(lib.baselines(root)) == 1
+
+
+@pytest.mark.parametrize(
+    ("retention", "failed", "expected"),
+    [
+        ("destroy", False, "destroyed"),
+        ("retain-on-failure", False, "destroyed"),
+        ("retain-on-failure", True, "running"),
+        ("persistent", False, "running"),
+        ("park", False, "suspended"),
+    ],
+)
+def test_retention_policies(managed, retention, failed, expected):
+    root, *_ = managed
+    value = lib.acquire("probe", "retention", "alice", retention=retention, state_root=root)
+    assert lib.lifecycle(value.id, "release", "alice", failed=failed, state_root=root).state == expected
+
+
+def test_baseline_tamper_fails_before_clone(managed):
+    root, _, baseline, _, calls = managed
+    baseline.spec.kernel.chmod(0o600)
+    baseline.spec.kernel.write_bytes(b"changed")
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.acquire("probe", "tampered", "alice", state_root=root)
+    assert failed.value.code == "baseline-changed"
+    assert calls == []
+    assert lib.instances(root) == []
+
+
+def test_interrupted_acquire_keeps_reserved_identity(managed, monkeypatch):
+    root, *_ = managed
+
+    def interrupted(self, identity):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Store, "create_directory", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        lib.acquire("probe", "interrupted", "alice", state_root=root)
+    identity = identity_for("interrupted")
+    assert lib.inspect(identity, root).state == "unknown"
+    with pytest.raises(SandboxComputerError) as repeated:
+        lib.acquire("probe", "interrupted", "alice", state_root=root)
+    assert repeated.value.code == "operation-recovery-required"
+    assert len(Store(root).instances()) == 1
+
+
+def test_two_callers_cannot_hold_mutation_lock(managed):
+    root, *_ = managed
+    one, two = Store(root), Store(root)
+    with one.lock("exclusive"), pytest.raises(SandboxComputerError) as busy, two.lock("exclusive"):
+        pytest.fail("second caller entered")
+    assert busy.value.code == "operation-busy"
+    with two.lock("exclusive"):
+        pass
+
+
+def test_ownership_marker_and_instance_symlinks_block_mutation(managed, tmp_path):
+    root, *_ = managed
+    value = lib.acquire("probe", "marker", "alice", start=False, state_root=root)
+    marker = Store(root).directory(value.id) / "ownership.json"
+    marker.unlink()
+    marker.symlink_to(tmp_path / "unrelated")
+    with pytest.raises(SandboxComputerError) as blocked:
+        lib.lifecycle(value.id, "destroy", "alice", state_root=root)
+    assert blocked.value.code == "ownership-mismatch"
+    assert marker.parent.exists()
+
+
+def test_network_request_is_rejected_before_managed_effects(managed):
+    root, *_, calls = managed
+    with pytest.raises(SandboxComputerError) as blocked:
+        lib.acquire("probe", "network", "alice", network="internet", state_root=root)
+    assert blocked.value.code == "unsupported-policy"
+    assert not calls
+
+
+@pytest.mark.parametrize("name", ["../escape", "UPPER", "a/b", "a" * 81])
+def test_invalid_managed_ids_are_named_failures(tmp_path, name):
+    with pytest.raises(SandboxComputerError) as bad:
+        Store(tmp_path / "private").instance(name)
+    assert bad.value.code == "invalid-identity"
+
+
+def test_state_root_must_be_private_and_real(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o755)
+    with pytest.raises(SandboxComputerError) as bad:
+        Store(shared)
+    assert bad.value.code == "unsafe-state-root"
+    link = tmp_path / "link"
+    link.symlink_to(shared)
+    with pytest.raises(SandboxComputerError):
+        Store(link)

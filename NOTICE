@@ -1,0 +1,12 @@
+Sandbox Computer
+Copyright (c) 2026 Brian Krabach.
+
+The initial Python scaffold was generated with Microsoft's Amplifier Smart Tool
+Creator 0.4.0. Its MIT copyright and permission notice is preserved in LICENSE.
+Microsoft Amplifier, Apple, macOS, Windows, QEMU and Tart are names of their
+respective owners. This independent community preview is not a Microsoft,
+Apple, Cirrus Labs or QEMU product and implies no endorsement.
+
+Tart and QEMU are independently installed providers, not bundled software.
+Tart has separate FSL-1.1-ALv2 terms; review its current license for your use.
+No operating-system media, product keys or guest credentials are distributed.

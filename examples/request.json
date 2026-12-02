@@ -1,0 +1,16 @@
+{
+  "guest_os": "linux",
+  "guest_architecture": "x86_64",
+  "execution_mode": "native",
+  "guest_release": "test-release-1",
+  "fidelity": "minimally-onboarded",
+  "desktop": true,
+  "required_operations": [
+    "clone",
+    "start",
+    "stop",
+    "suspend",
+    "resume",
+    "destroy"
+  ]
+}

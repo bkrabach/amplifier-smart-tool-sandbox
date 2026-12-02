@@ -1,0 +1,135 @@
+{
+  "date": "2026-12-02",
+  "assignment": "S0 deterministic foundation",
+  "version": "0.1.0",
+  "implementation_commit": "10c7e33f1d380517da14b29275222f0a5a7a8bd9",
+  "source_fingerprint": {
+    "scheme": "SHA256 of sorted lines: file_sha256 + two spaces + path + newline",
+    "scope": "Git-tracked src/, tests/, pyproject.toml, uv.lock and smart-tool.json",
+    "sha256": "912c5238971d9588478c33aee22d299dde2c71be0616fdfe052335769b6978c2"
+  },
+  "checker": "Codex in this chat",
+  "conditions": {
+    "host_os": "linux",
+    "architecture": "arm64",
+    "python": "3.13.11",
+    "inventory": "synthetic test inventory; no real provider"
+  },
+  "checks": {
+    "pytest": {
+      "passed": 46,
+      "failed": 0
+    },
+    "hooks": {
+      "uv-lock": "PASS",
+      "ruff-check": "PASS",
+      "ruff-format": "PASS",
+      "ty-check": "PASS"
+    },
+    "installed_wheel": {
+      "cli_library_equivalence": "PASS",
+      "help_resources": "PASS",
+      "stdin_closed": "PASS",
+      "no_model_credentials": "PASS",
+      "outside_checkout": "PASS",
+      "working_directory_unchanged": "PASS"
+    },
+    "local_git_install": {
+      "source_revision": "10c7e33f1d380517da14b29275222f0a5a7a8bd9",
+      "validation": "PASS"
+    },
+    "archive_exclusion": "Original private archive unchanged, ignored by Git, absent from wheel and source artifact"
+  },
+  "conformance": {
+    "repository": "microsoft/amplifier-smart-tools",
+    "revision": "b9112cfbe5bf23ecee64ec8487dea2cdba75c79c",
+    "checkout": {
+      "pass": 16,
+      "fail": 0,
+      "skip": 1
+    },
+    "source_distribution": {
+      "pass": 16,
+      "fail": 0,
+      "skip": 1
+    },
+    "rules": [
+      {
+        "id": "descriptor-present",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-present",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-frontmatter-parses",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-fields-closed",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-required-fields",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-field-shapes",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-name-format",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-version-matches-package",
+        "status": "PASS"
+      },
+      {
+        "id": "manifest-requires-shape",
+        "status": "SKIP",
+        "reason": "no 'requires' entries to validate"
+      },
+      {
+        "id": "manifest-single-per-root",
+        "status": "PASS"
+      },
+      {
+        "id": "loads-without-provider",
+        "status": "PASS"
+      },
+      {
+        "id": "help-flags-supported",
+        "status": "PASS"
+      },
+      {
+        "id": "cli-version",
+        "status": "PASS"
+      },
+      {
+        "id": "capability-help-supported",
+        "status": "PASS"
+      },
+      {
+        "id": "deterministic-capability-runs",
+        "status": "PASS"
+      },
+      {
+        "id": "failure-exits-non-zero",
+        "status": "PASS"
+      },
+      {
+        "id": "no-hang-stdin-closed",
+        "status": "PASS"
+      }
+    ]
+  },
+  "not_established": [
+    "Model-backed capability (required before calling this a complete Smart Tool)",
+    "Virtualization providers, desktop journeys, suspend/resource release and isolation enforcement",
+    "Actual OS release identity, licensing or provider compatibility",
+    "macOS or Windows host support",
+    "Remote repository availability or publication"
+  ]
+}

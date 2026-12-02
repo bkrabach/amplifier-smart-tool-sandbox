@@ -1,0 +1,234 @@
+"""Top level entry point for the Sandbox Computer library."""
+
+from pathlib import Path
+
+from sandbox_computer.capabilities.agent.agent import Verification
+from sandbox_computer.capabilities.discover import discover as discovery
+from sandbox_computer.capabilities.plan.plan import Plan
+from sandbox_computer.capabilities.sources.sources import SourceRecord
+from sandbox_computer.capabilities.validate import validate as validation
+from sandbox_computer.core import manifest
+from sandbox_computer.core import skill as skill_module
+from sandbox_computer.intelligence.interface import Intelligence
+from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ManagedBaseline, ManagedInstance, ProviderFacts
+from sandbox_computer.schemas import EnvironmentRequest, HostFacts, Inventory, Manifest, ValidationReport
+
+
+def load_manifest() -> Manifest:
+    """The tool's manifest as structured data, read from the SMART_TOOL.md shipped inside the package."""
+    return manifest.load_manifest()
+
+
+def skill(capability: str | None = None) -> str:
+    """The tool's skill, or the named capability's own skill, wrapped so a reader knows where the tool's files are."""
+    return skill_module.skill(capability)
+
+
+def version() -> str:
+    """The installed package's version, from its metadata."""
+    return skill_module.version()
+
+
+def discover() -> HostFacts:
+    """Read local OS, architecture and runtime facts; provider support remains unverified."""
+    return discovery.discover(version())
+
+
+def parse_request(content: str) -> EnvironmentRequest:
+    """Parse JSON content into a strict typed request, raising an actionable domain failure."""
+    return validation.parse_request(content)
+
+
+def parse_inventory(content: str) -> Inventory:
+    """Parse JSON content into a strict, explicitly labelled inventory."""
+    return validation.parse_inventory(content)
+
+
+def validate_request(request: EnvironmentRequest, inventory: Inventory) -> ValidationReport:
+    """Return eligible candidates and all exclusions, or fail with a complete exclusion report."""
+    return validation.validate_request(request, inventory)
+
+
+# Managed capabilities are imported lazily so manifest/validation do not depend on
+# provider binaries, POSIX state or optional model packages at import time.
+def providers(state_root: Path | None = None) -> list[ProviderFacts]:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.provider_facts(state_root)
+
+
+def baseline_import(name: str, spec: BootSpec, state_root: Path | None = None) -> ManagedBaseline:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.import_baseline(name, spec, state_root)
+
+
+def baselines(state_root: Path | None = None) -> list[ManagedBaseline]:
+    from sandbox_computer.runtime.store import Store
+
+    return Store(state_root).baselines()
+
+
+def macos_create(name: str, ipsw: str = "latest", state_root: Path | None = None) -> dict[str, str]:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.create_macos(name, ipsw, state_root)
+
+
+def acquire(
+    baseline_id: str,
+    operation_id: str,
+    owner: str,
+    revision: int | None = None,
+    retention: str = "destroy",
+    network: str = "none",
+    state_root: Path | None = None,
+    start: bool = True,
+) -> ManagedInstance:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.acquire(baseline_id, operation_id, owner, revision, retention, network, state_root, start)
+
+
+def instances(state_root: Path | None = None) -> list[ManagedInstance]:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.list_instances(state_root)
+
+
+def inspect(instance_id: str, state_root: Path | None = None) -> ManagedInstance:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.inspect(instance_id, state_root)
+
+
+def lifecycle(
+    instance_id: str,
+    action: str,
+    owner: str,
+    generation: int | None = None,
+    force: bool = False,
+    failed: bool = False,
+    state_root: Path | None = None,
+) -> ManagedInstance:
+    from sandbox_computer.capabilities.lifecycle import lifecycle as operations
+
+    return operations.mutate(instance_id, action, owner, generation, force, failed, state_root)
+
+
+def claim(
+    instance_id: str, owner: str, new_owner: str, generation: int, state_root: Path | None = None
+) -> ManagedInstance:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.claim(instance_id, owner, new_owner, generation, state_root)
+
+
+def capture(
+    instance_id: str, name: str, owner: str, state_root: Path | None = None, fidelity: str = "prepared"
+) -> ManagedBaseline:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.capture(instance_id, name, owner, state_root, fidelity)
+
+
+def desktop(instance_id: str, state_root: Path | None = None) -> dict[str, str]:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.desktop(instance_id, state_root)
+
+
+def execute(
+    instance_id: str,
+    argv: list[str],
+    owner: str,
+    timeout: float = 60,
+    generation: int | None = None,
+    state_root: Path | None = None,
+) -> ExecutionResult:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.execute(instance_id, argv, owner, timeout, generation, state_root)
+
+
+def transfer(
+    instance_id: str,
+    direction: str,
+    guest_path: str,
+    owner: str,
+    source: Path | None = None,
+    state_root: Path | None = None,
+) -> dict[str, object]:
+    from sandbox_computer.capabilities.transfer import transfer as operation
+
+    return operation.transfer(instance_id, direction, guest_path, owner, source, state_root)
+
+
+def source_resolve(
+    os_name: str, architecture: str, selector: str = "latest-stable", state_root: Path | None = None
+) -> SourceRecord:
+    from sandbox_computer.capabilities.sources import sources
+
+    return sources.resolve_source(os_name, architecture, selector, state_root)
+
+
+def source_fetch(record: SourceRecord, state_root: Path | None = None) -> dict[str, object]:
+    from sandbox_computer.capabilities.sources import sources
+
+    return sources.fetch_source(record, state_root)
+
+
+async def plan(
+    intent: str,
+    inventory: Inventory,
+    requirements: EnvironmentRequest | None = None,
+    context: str | None = None,
+    intelligence: Intelligence | None = None,
+    model: str | None = None,
+    timeout: float = 90,
+) -> Plan:
+    from sandbox_computer.capabilities.plan import plan as operation
+
+    return await operation.plan(intent, inventory, requirements, context, intelligence, model, timeout)
+
+
+async def agent(
+    instance_id: str,
+    owner: str,
+    objective: str,
+    context: str | None = None,
+    max_turns: int = 3,
+    state_root: Path | None = None,
+    intelligence: Intelligence | None = None,
+    model: str | None = None,
+    verification: Verification | None = None,
+) -> dict[str, object]:
+    from sandbox_computer.capabilities.agent import agent as operation
+
+    return await operation.run_agent(
+        instance_id, owner, objective, context, max_turns, state_root, intelligence, model, verification
+    )
+
+
+def parse_verification(content: str) -> Verification:
+    from sandbox_computer.core.parsing import parse_model
+
+    return parse_model(Verification, content, "Verification")
+
+
+def parse_boot_spec(content: str) -> BootSpec:
+    from sandbox_computer.core.parsing import parse_model
+
+    return parse_model(BootSpec, content, "BootSpec")
+
+
+def parse_source_record(content: str) -> SourceRecord:
+    from sandbox_computer.core.parsing import parse_model
+
+    return parse_model(SourceRecord, content, "SourceRecord")
+
+
+def prepare_macos(instance_id: str, owner: str, state_root: Path | None = None) -> ManagedInstance:
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+
+    return lifecycle.prepare_macos(instance_id, owner, state_root)

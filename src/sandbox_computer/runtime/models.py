@@ -1,0 +1,84 @@
+"""Managed identities and persisted provider configuration."""
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field
+
+from sandbox_computer.schemas import Architecture, DataModel, Fidelity, GuestOS
+
+
+class BootSpec(DataModel):
+    guest_os: GuestOS
+    architecture: Architecture
+    release: str = Field(min_length=1)
+    build: str | None = None
+    fidelity: Fidelity
+    source_url: str = Field(min_length=1)
+    provider: Literal["qemu", "tart"] = "qemu"
+    disk: Path | None = None
+    disk_format: Literal["raw", "qcow2"] = "qcow2"
+    kernel: Path | None = None
+    initrd: Path | None = None
+    firmware: Path | None = None
+    firmware_vars: Path | None = None
+    cdrom: Path | None = None
+    answer_iso: Path | None = None
+    disk_size_gb: int = Field(default=16, ge=1, le=2048)
+    disk_bus: Literal["virtio", "sata"] = "virtio"
+    tpm: bool = False
+    tpm_state: Path | None = None
+    kernel_args: str = "console=ttyAMA0"
+    guest_agent: bool = False
+    desktop: bool = False
+    provider_image: str | None = None
+    memory_mb: int = Field(default=1024, ge=256, le=65536)
+    cpus: int = Field(default=2, ge=1, le=32)
+    accelerator: Literal["kvm", "tcg", "hvf"] = "kvm"
+    deviations: list[str] = Field(default_factory=list)
+
+
+class ManagedBaseline(DataModel):
+    id: str
+    revision: int
+    spec: BootSpec
+    sha256: dict[str, str]
+    created_at: str
+    verification: Literal["unverified", "observed"] = "unverified"
+
+
+class ManagedInstance(DataModel):
+    id: str
+    operation_id: str
+    baseline_id: str
+    baseline_revision: int
+    owner: str
+    generation: int = 1
+    state: Literal["creating", "stopped", "starting", "running", "suspended", "failed", "unknown", "destroyed"]
+    retention: Literal["destroy", "retain-on-failure", "persistent", "park"] = "destroy"
+    network: Literal["none"] = "none"
+    pid: int | None = None
+    process_identity: str | None = None
+    created_at: str
+    updated_at: str
+    connection: dict[str, str] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class ExecutionResult(DataModel):
+    instance_id: str
+    exit_code: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+
+
+class ProviderFacts(DataModel):
+    name: str
+    installed: bool
+    version: str | None = None
+    host_compatible: bool
+    accelerator_accessible: bool = False
+    operations: list[str] = Field(default_factory=list)
+    policies: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
