@@ -27,3 +27,6 @@ JSON on stdout. Named failures on stderr include code, message, remedy and detai
 Restricted-web instances are rejected with agent-network-ineligible before model
 setup or calls. This capability retains its offline-only contract; a broader
 autonomous-work profile requires separate qualification.
+
+Version0.7 also requires an instance acquired with profile=automation; the tool
+never promotes an existing installer instance to model execution implicitly.

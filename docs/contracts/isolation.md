@@ -8,7 +8,7 @@ Support both external guest control and running an agent inside a suitable sandb
 
 Planning receives the authorized request, context and capability inventory. It must not acquire host write, shell, credential or network authority merely because an intelligence adapter exposes those tools. Enforce its allowed actions during the run; validation of the final plan cannot undo earlier side effects. A prompt or temporary working directory alone does not enforce this restriction. Preparation and diagnosis receive only the additional scoped operations their assignment requires.
 
-**Checks:** denied host file reads, guest attempts to reach host/LAN and credentials, scoped exports, path traversal, unsupported policy, attempts to alter policy from guest, guest agent without host shell access; a planning request attempts a host-side write before returning a valid plan and the write is denied. **Open:** precise threat profiles and credential mediation design; these block stronger autonomous-execution claims, not ordinary clean desktop prototyping.
+**Checks:** denied host file reads, guest attempts to reach host/LAN and credentials, scoped exports, path traversal, unsupported policy, attempts to alter policy from guest, guest agent without host shell access; a planning request attempts a host-side write before returning a valid plan and the write is denied. Explicit installer/automation profiles and the unavailable hostile-guest profile are defined in [the current policy](../profiles.md). Guest credential exceptions and stronger containment remain unavailable.
 
 ## First supported policy
 

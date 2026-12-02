@@ -226,6 +226,48 @@ async def test_offline_agent_contract_rejects_web_instance_before_any_model_call
     assert rejected.value.code == "agent-network-ineligible"
 
 
+def test_explicit_automation_profile_and_unsupported_profiles_never_promote_existing_work(managed):
+    root, _, _, _, calls = managed
+    with pytest.raises(SandboxComputerError) as rejected:
+        lib.acquire("probe", "hostile-refused", "alice", profile="hostile-guest", state_root=root)
+    assert rejected.value.code == "unsupported-threat-profile"
+    assert not calls
+    value = lib.acquire("probe", "explicit-profile", "alice", start=False, profile="automation", state_root=root)
+    assert value.profile == "automation"
+    with pytest.raises(SandboxComputerError) as rejected:
+        lib.acquire("probe", "explicit-profile", "alice", start=False, state_root=root)
+    assert rejected.value.code == "operation-conflict"
+    assert Store(root).instance(value.id).profile == "automation"
+
+
+async def test_installer_instance_is_not_implicitly_promoted_to_a_model_agent(managed, monkeypatch):
+    from sandbox_computer.capabilities.agent import agent
+
+    root, *_ = managed
+    value = lib.acquire("probe", "installer-agent-refused", "alice", state_root=root)
+    monkeypatch.setattr(agent, "OpenAIIntelligence", lambda *args: pytest.fail("Model must not be constructed"))
+    with pytest.raises(SandboxComputerError) as rejected:
+        await lib.agent(value.id, "alice", "test objective", state_root=root)
+    assert rejected.value.code == "agent-profile-ineligible"
+
+
+def test_staging_rejects_owner_generation_and_pending_effects_before_guest_access(managed):
+    root, *_ = managed
+    value = lib.acquire("probe", "staging-fences", "alice", state_root=root)
+    for owner, generation, expected in (
+        ("other", value.generation, "ownership-conflict"),
+        ("alice", value.generation - 1, "stale-generation"),
+    ):
+        with pytest.raises(SandboxComputerError) as failed:
+            lib.transfer(value.id, "export", "/workspace/file", owner, state_root=root, generation=generation)
+        assert failed.value.code == expected
+    Store(root).save_instance(value.model_copy(update={"pending_action": "capture"}))
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.transfer(value.id, "export", "/workspace/file", "alice", state_root=root)
+    assert failed.value.code == "operation-recovery-required"
+    assert not list((Store(root).root / "staging").iterdir())
+
+
 @pytest.mark.parametrize("name", ["../escape", "UPPER", "a/b", "a" * 81])
 def test_invalid_managed_ids_are_named_failures(tmp_path, name):
     with pytest.raises(SandboxComputerError) as bad:

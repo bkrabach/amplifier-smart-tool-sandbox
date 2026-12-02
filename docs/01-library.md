@@ -126,7 +126,21 @@ SOCKS5 proxy. Configure guest applications for proxy-side DNS; the host gateway
 independently checks destinations. No network allowance is captured into a new
 instance. Offline remains the default. See [setup, protocol and limits](network.md).
 
-Version0.6 upgrades metadata to registry format4 after private backup; older
+Version 0.7 upgrades metadata to registry format 5 after private backup; older
 versions must not open it. Offline saved-state signatures remain compatible;
 restricted-network saves also bind the exact helper code. External TCP sessions
 are not preserved across suspend. A failed gateway leaves no direct route.
+
+## Task profiles and atomic files
+
+`lib.policy("automation")` returns typed assumptions, restrictions and limits
+without effects. Requests and `acquire` accept an explicit `profile`; model tasks
+require prepared offline automation. `hostile-guest` is always ineligible.
+See [profiles](profiles.md).
+
+`lib.transfer(identity, direction, guest_path, owner, source=None,
+state_root=None, generation=None)` stages a regular file up to 4 MiB with explicit
+ownership and optional generation fencing. Declared Linux Python3/QGA is required.
+Uploads never overwrite; lost acknowledgements name uncertain effects instead of
+replaying them. Exports return independently checked private staging/provenance.
+See [scope, prerequisites and recovery](staging.md).

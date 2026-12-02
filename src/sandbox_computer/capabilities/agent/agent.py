@@ -49,6 +49,12 @@ async def run_agent(
             "The current model-driven guest agent is qualified only for offline instances.",
             "Use an explicitly offline instrumented guest; restricted web access does not enable a broader agent policy.",
         )
+    if value.profile != "automation":
+        raise SandboxComputerError(
+            "agent-profile-ineligible",
+            "Model tasks require an explicitly selected automation profile.",
+            "Acquire a fresh prepared offline Linux instance with profile=automation; existing work is never promoted implicitly.",
+        )
     baseline = store.baseline(value.baseline_id, value.baseline_revision)
     if inspect(identity, state_root).state != "running" or not baseline.spec.guest_agent:
         raise SandboxComputerError(

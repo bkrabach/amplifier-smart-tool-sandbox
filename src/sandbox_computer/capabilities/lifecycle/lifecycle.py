@@ -12,6 +12,7 @@ import subprocess
 import time
 import uuid
 
+from sandbox_computer.capabilities.policy.policy import require_profile
 from sandbox_computer.providers import network as network_policy
 from sandbox_computer.providers.qemu import QemuProvider, _run
 from sandbox_computer.providers.tart import TartProvider
@@ -221,6 +222,13 @@ def _verify_baseline(store: Store, baseline: ManagedBaseline) -> None:
             )
 
 
+def acquire_fingerprint(baseline_id, revision, owner, retention, network, start, profile="installer") -> str:
+    fields = [baseline_id, revision, owner, retention, network, start]
+    if profile != "installer":
+        fields.append(profile)
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
 def acquire(
     baseline_id: str,
     operation_id: str,
@@ -230,8 +238,11 @@ def acquire(
     network: str = "none",
     state_root: Path | None = None,
     start: bool = True,
+    profile: str = "installer",
 ) -> ManagedInstance:
-    value, created = _clone_instance(baseline_id, operation_id, owner, revision, retention, network, state_root, start)
+    value, created = _clone_instance(
+        baseline_id, operation_id, owner, revision, retention, network, state_root, start, profile
+    )
     if created and start:
         return mutate(value.id, "start", owner, state_root=state_root)
     return value
@@ -246,6 +257,7 @@ def _clone_instance(
     network: str,
     state_root: Path | None,
     start: bool,
+    profile: str,
 ) -> tuple[ManagedInstance, bool]:
     if network not in ("none", "internet-only"):
         raise SandboxComputerError(
@@ -260,9 +272,7 @@ def _clone_instance(
             "Use a caller-persisted operation id and an explicit owner.",
         )
     store = Store(state_root)
-    fingerprint = hashlib.sha256(
-        json.dumps([baseline_id, revision, owner, retention, network, start]).encode()
-    ).hexdigest()
+    fingerprint = acquire_fingerprint(baseline_id, revision, owner, retention, network, start, profile)
     identity = identity_for(operation_id)
     with store.lock(identity):
         existing = store.operation(operation_id, fingerprint)
@@ -276,6 +286,7 @@ def _clone_instance(
                 )
             return _inspect(store, existing), False
         baseline = store.baseline(baseline_id, revision)
+        chosen_profile = require_profile(profile, baseline.spec, network)
         if network == "internet-only" and (
             baseline.spec.provider != "qemu"
             or baseline.spec.guest_os != "linux"
@@ -298,6 +309,7 @@ def _clone_instance(
             state="creating",
             retention=retention,
             network=network,
+            profile=chosen_profile,
             created_at=now(),
             updated_at=now(),
         )

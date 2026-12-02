@@ -5,6 +5,7 @@ from pathlib import Path
 from sandbox_computer.capabilities.agent.agent import Verification
 from sandbox_computer.capabilities.discover import discover as discovery
 from sandbox_computer.capabilities.plan.plan import Plan
+from sandbox_computer.capabilities.policy.policy import PolicyReport
 from sandbox_computer.capabilities.readiness.readiness import ReadinessChecks
 from sandbox_computer.capabilities.sources.sources import SourceRecord
 from sandbox_computer.capabilities.validate import validate as validation
@@ -123,10 +124,17 @@ def acquire(
     network: str = "none",
     state_root: Path | None = None,
     start: bool = True,
+    profile: str = "installer",
 ) -> ManagedInstance:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 
-    return lifecycle.acquire(baseline_id, operation_id, owner, revision, retention, network, state_root, start)
+    return lifecycle.acquire(baseline_id, operation_id, owner, revision, retention, network, state_root, start, profile)
+
+
+def policy(profile: str = "installer") -> PolicyReport:
+    from sandbox_computer.capabilities.policy import policy as operation
+
+    return operation.policy(profile)
 
 
 def instances(state_root: Path | None = None) -> list[ManagedInstance]:
@@ -197,10 +205,11 @@ def transfer(
     owner: str,
     source: Path | None = None,
     state_root: Path | None = None,
+    generation: int | None = None,
 ) -> dict[str, object]:
     from sandbox_computer.capabilities.transfer import transfer as operation
 
-    return operation.transfer(instance_id, direction, guest_path, owner, source, state_root)
+    return operation.transfer(instance_id, direction, guest_path, owner, source, state_root, generation)
 
 
 def source_resolve(

@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-02",
+  "release": "0.7.0-preview",
+  "automated_tests": 222,
+  "scope": "Linux ARM64/QEMU8.2.2/KVM; instrumented offline 512MiB QGA/Python3 appliance, automation profile; trusted guest kernel",
+  "observed": {
+    "existing_target_refused": true,
+    "four_mib_roundtrip": true,
+    "oversized_host_input_refused": true,
+    "oversized_guest_output_refused": true,
+    "upload/workspace/link-trap/new-file": {
+      "refused": "unsafe-guest-path"
+    },
+    "export/workspace/link-trap/export_me": {
+      "refused": "unsafe-guest-path"
+    },
+    "export/workspace/fifo-trap": {
+      "refused": "unsafe-guest-file"
+    },
+    "race": {
+      "accepted_uploads": 15,
+      "refused_uploads": 9,
+      "accepted_exports": 11,
+      "refused_exports": 13
+    },
+    "outside_canary_unchanged": true,
+    "bind_mount_crossing_refused": true
+  },
+  "lost_acknowledgement": {
+    "completed_upload_ack_lost": true,
+    "named_uncertain_result_with_expected_hash": true,
+    "one_upload_effect_before_explicit_reconciliation": true,
+    "export_independently_matched": true,
+    "explicit_retry_cannot_overwrite": true,
+    "owner_and_generation_denied": true
+  },
+  "cleanup": {
+    "unsafe_profiles_refused_before_instance_creation": true,
+    "owned_vm_destroyed": true,
+    "original_and_prepared_baseline_full_hashes_unchanged": true,
+    "registry_v4_private_backup_present": true
+  },
+  "review": {
+    "method": "Maintainer policy/code review, negative contract tests, real-kernel held-descriptor checks and independent caller-owned live canary/content checks; no independent security audit",
+    "limits": [
+      "Guest root/kernel can forge observations",
+      "Directory scope attaches to held object, not immutable pathname",
+      "Concurrent content changes are not an authenticated snapshot",
+      "Host harness tools remain outside guest boundary",
+      "No hostile-guest/hypervisor/host denial-of-service certification",
+      "No guest credential exceptions; model agent remains offline",
+      "Only disclosed prepared Linux/Python3/QGA path; unsupported kernels/filesystems/guests refuse without fallback"
+    ]
+  },
+  "compatibility": {
+    "registry_format": 5,
+    "private_backup_before_upgrade": true,
+    "older_readers_forbidden": "0.6 or earlier",
+    "legacy_default_operation_identity_and_approval_regressions": true
+  },
+  "installed_artifact_checks": {
+    "unsafe_profiles_no_instance": true,
+    "four_mib_roundtrip": true,
+    "private_artifact_and_provenance": true,
+    "no_overwrite": true,
+    "race": {
+      "accepted_uploads": 5,
+      "accepted_exports": 7,
+      "refused": 12
+    },
+    "outside_canary_unchanged": true,
+    "outcome": "passed",
+    "cleanup": "destroyed",
+    "protected_baselines_unchanged": true,
+    "all_packaged_help_resolves": true,
+    "library_cli_validation_agree": true,
+    "no_model_credentials": true,
+    "stdin_closed": true,
+    "outside_source_empty_cwd_unchanged": true,
+    "wheel_and_sdist_private_paths_absent": true,
+    "smart_tools_conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    }
+  },
+  "reproduction": "docs/staging.md; no media, credentials or live control identities published",
+  "mac_source_checks": {
+    "passed": 220,
+    "skipped": 2,
+    "ruff": "passed",
+    "ty": "passed",
+    "skips": "Linux-only pidfd and openat2 checks; live qualification remains Linux"
+  }
+}

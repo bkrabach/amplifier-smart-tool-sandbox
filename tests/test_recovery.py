@@ -317,7 +317,7 @@ def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(
     assert calls == ["clone"]
 
 
-@pytest.mark.parametrize("version", [0, 3])
+@pytest.mark.parametrize("version", [0, 3, 4])
 def test_registry_upgrade_preserves_consistent_private_backup(tmp_path, version):
     import sqlite3
     import stat
@@ -329,12 +329,12 @@ def test_registry_upgrade_preserves_consistent_private_backup(tmp_path, version)
         db.execute("INSERT INTO legacy_notes VALUES ('preserved record')")
         db.execute(f"PRAGMA user_version={version}")
     store = Store(root)
-    backup = root / f"registry-v{version}-before-v4.sqlite3"
+    backup = root / f"registry-v{version}-before-v5.sqlite3"
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
     with sqlite3.connect(backup) as db:
         assert db.execute("SELECT note FROM legacy_notes").fetchone()[0] == "preserved record"
     with store.connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
 
 
 def test_new_offline_spec_default_preserves_pre_network_saved_signature(managed_recovery):
@@ -346,6 +346,7 @@ def test_new_offline_spec_default_preserves_pre_network_saved_signature(managed_
     spec = Store(state).baseline("test").spec
     old_spec = spec.model_dump(mode="json")
     del old_spec["network_proxy"]
+    del old_spec["guest_python"]
     previous = {
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "host_architecture": platform.machine(),

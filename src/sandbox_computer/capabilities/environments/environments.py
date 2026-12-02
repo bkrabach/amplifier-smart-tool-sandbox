@@ -25,6 +25,7 @@ from sandbox_computer.schemas import (
     Operation,
     Restriction,
     SandboxComputerError,
+    ThreatProfile,
     ValidationReport,
 )
 
@@ -43,6 +44,21 @@ class LaunchResult(DataModel):
     selection: Selection
     instance: ManagedInstance
     selection_reused: bool
+
+
+def _spec_approval_hashes(spec) -> set[str]:
+    excluded = {"guest_python"} if not spec.guest_python else set()
+    variants = [excluded]
+    if not spec.network_proxy:
+        variants.append(excluded | {"network_proxy"})
+    return {hashlib.sha256(spec.model_dump_json(exclude=fields).encode()).hexdigest() for fields in [set(), *variants]}
+
+
+def _request_data(request: EnvironmentRequest) -> dict:
+    value = request.model_dump(mode="json")
+    if request.profile == "installer":
+        value.pop("profile")
+    return value
 
 
 def _tables(store: Store) -> str:
@@ -103,7 +119,7 @@ def _approval(store: Store, baseline: ManagedBaseline) -> dict:
     if row is None:
         return {}
     value = json.loads(row[0])
-    if value.get("spec_sha256") != hashlib.sha256(baseline.spec.model_dump_json().encode()).hexdigest():
+    if value.get("spec_sha256") not in _spec_approval_hashes(baseline.spec):
         return {}
     return value
 
@@ -259,6 +275,9 @@ def inventory(state_root: Path | None = None) -> Inventory:
             and network.supported()
         ):
             restrictions.append("internet-only")
+        profiles: list[ThreatProfile] = ["installer"]
+        if spec.provider == "qemu" and spec.guest_os == "linux" and spec.guest_agent and spec.fidelity == "prepared":
+            profiles.append("automation")
         candidates.append(
             Candidate(
                 id=f"{baseline.id}-r{baseline.revision}",
@@ -277,6 +296,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 license_eligible=approval.get("license_eligible") is True,
                 operations=operations,
                 restrictions=restrictions,
+                profiles=profiles,
                 missing_prerequisites=missing,
                 distribution=spec.distribution,
                 memory_mb=spec.memory_mb,
@@ -363,7 +383,7 @@ def launch(
     store = Store(state_root)
     _tables(store)
     fingerprint = hashlib.sha256(
-        json.dumps([request.model_dump(mode="json"), owner, retention, candidate_id], sort_keys=True).encode()
+        json.dumps([_request_data(request), owner, retention, candidate_id], sort_keys=True).encode()
     ).hexdigest()
     lock = "launch-" + hashlib.sha256(operation_id.encode()).hexdigest()[:32]
     with store.lock(lock):
@@ -381,11 +401,15 @@ def launch(
             selection = Selection.model_validate_json(row[1])
             try:
                 pinned = selection.candidate.baseline
-                expected = hashlib.sha256(
-                    json.dumps(
-                        [pinned.id, pinned.revision, owner, retention, selection.resolved.network, True]
-                    ).encode()
-                ).hexdigest()
+                expected = lifecycle.acquire_fingerprint(
+                    pinned.id,
+                    pinned.revision,
+                    owner,
+                    retention,
+                    selection.resolved.network,
+                    True,
+                    selection.resolved.profile,
+                )
                 existing = store.operation(operation_id, expected)
                 if existing is None:
                     raise SandboxComputerError(
@@ -436,6 +460,13 @@ def launch(
                 )
             baseline = selection.candidate.baseline
             value = lifecycle.acquire(
-                baseline.id, operation_id, owner, baseline.revision, retention, selection.resolved.network, store.root
+                baseline.id,
+                operation_id,
+                owner,
+                baseline.revision,
+                retention,
+                selection.resolved.network,
+                store.root,
+                profile=selection.resolved.profile,
             )
             return LaunchResult(selection=selection, instance=value, selection_reused=row is not None)
