@@ -1,6 +1,6 @@
 {
   "date": "2026-12-02",
-  "release": "0.4.0-preview-candidate",
+  "release": "0.4.0-preview",
   "automated_tests": 162,
   "observations": [
     {
@@ -34,7 +34,8 @@
         "pkgconf 2.5.1 functional fixture returned version 1.2.3 and expected Cflags",
         "stopped repaired capture labelled prepared",
         "independent prepared clone retained application and functional fixture",
-        "protected minimal baseline hashes unchanged"
+        "protected minimal baseline hashes unchanged",
+        "all three Ubuntu installation/application/clone test instances discarded; minimal/prepared baselines retained"
       ],
       "limits": [
         "account/autologin and onboarding are explicit deviations from first-boot fidelity",
