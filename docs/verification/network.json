@@ -1,7 +1,7 @@
 {
   "date": "2026-12-02",
-  "release": "0.6.0-preview-candidate",
-  "automated_tests": 200,
+  "release": "0.6.0-preview",
+  "automated_tests": 201,
   "scope": "Linux ARM64 instrumented qualification appliance on Linux ARM64/QEMU8.2.2/KVM; not a distribution or desktop compatibility claim",
   "configuration": {
     "memory_mb": 512,
@@ -26,7 +26,13 @@
     "cold restart changed boot identity and kept disk fixture",
     "HTTPS after cold restart passed",
     "test guest/gateway destroyed",
-    "protected baseline full hashes unchanged"
+    "protected baseline full hashes unchanged",
+    "installed wheel connected request selected explicit network policy and retried same instance",
+    "installed versioned transport verified HTTPS/content and same-boot suspend/resume",
+    "guest proxy PID/birth verified and quiesced before suspend; fresh helper launched after resume",
+    "lost start acknowledgement reconciled existing guest/proxy without another VM",
+    "captured prepared runtime produced default-offline clone with no proxy listener or NIC",
+    "installed gateway self-receipt survived injected launcher interruption before VM start; explicit discard cleaned it"
   ],
   "regression_checks": [
     "all DNS answers validated and numeric destination pinned",
@@ -40,7 +46,6 @@
     "offline saved-state signatures preserved"
   ],
   "limits": [
-    "candidate installed connected-request and final CI/release checks still in progress",
     "explicit guest-only clock correction was required after TLS initially reported not-yet-valid; certificate validation never disabled",
     "only declared prepared Linux/QEMU path qualified; clean desktops/Tart/native Windows remain offline",
     "external TCP sessions do not survive suspend; no request replay",
@@ -48,5 +53,15 @@
     "host-side harness authority remains outside guest protection",
     "atomic concurrent-mutation staging and stronger autonomous threat profiles remain in backlog"
   ],
-  "evidence": "Private exact receipts/identities retained separately; public reproduction in docs/network.md. No guest images, control addresses or credentials published."
+  "evidence": "Private exact receipts/identities retained separately; public reproduction in docs/network.md. No guest images, control addresses or credentials published.",
+  "review": {
+    "method": "Maintainer contract/code inspection plus independent caller-owned content checks, failure injection and regression tests; no outside security audit",
+    "findings_repaired": [
+      "worker owns receipt before listening",
+      "legacy numeric addresses rejected consistently across resolvers",
+      "stream-close cannot release handler quota prematurely",
+      "fresh guest proxy transport after verified quiescing; external TCP not treated as RAM continuity",
+      "socket parser fixtures independent of OS temporary-path length"
+    ]
+  }
 }

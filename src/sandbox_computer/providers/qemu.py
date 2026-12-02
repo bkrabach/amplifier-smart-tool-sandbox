@@ -286,6 +286,12 @@ class QemuProvider:
             )
         finally:
             log.close()
+        if child.poll() is not None:
+            raise SandboxComputerError(
+                "provider-start-failed",
+                (directory / "provider.log").read_text(errors="replace")[-3000:],
+                "Inspect the owned provider log/options and recover retained helpers; no replacement VM is started.",
+            )
         executable = Path(f"/proc/{child.pid}/exe")
         runtime = saved_state.signature(
             binary, spec, executable_digest=digest(executable) if executable.exists() else None

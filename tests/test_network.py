@@ -95,7 +95,7 @@ def test_failed_host_inspection_never_dials(monkeypatch):
 
 
 @pytest.fixture
-def proxy(monkeypatch, tmp_path):
+def proxy(monkeypatch):
     requests = []
 
     def refused(host, port):
@@ -103,23 +103,36 @@ def proxy(monkeypatch, tmp_path):
         raise ValueError("Test denies all real network effects")
 
     monkeypatch.setattr(gateway, "open_public", refused)
-    server = gateway.Server(str(tmp_path / "proxy"))
-    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
-    thread.start()
+    channels = []
+    threads = []
+
+    def connect():
+        client, server = socket.socketpair()
+        channels.extend([client, server])
+
+        def handle():
+            with server:
+                gateway.serve_socks(server)
+
+        worker = threading.Thread(target=handle, daemon=True)
+        worker.start()
+        threads.append(worker)
+        return client
+
     try:
-        yield server, requests
+        yield connect, requests
     finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
+        for channel in channels:
+            channel.close()
+        for worker in threads:
+            worker.join(timeout=2)
 
 
 @pytest.mark.parametrize("command", [2, 3])
 def test_bind_and_udp_associate_never_reach_resolver(proxy, command):
-    server, requests = proxy
-    with socket.socket(socket.AF_UNIX) as client:
+    connect, requests = proxy
+    with connect() as client:
         client.settimeout(1)
-        client.connect(server.server_address)
         client.sendall(b"\x05\x01\x00")
         assert gateway.receive(client, 2) == b"\x05\x00"
         client.sendall(bytes([5, command, 0, 1]) + socket.inet_aton("8.8.8.8") + struct.pack("!H", 443))
@@ -128,10 +141,9 @@ def test_bind_and_udp_associate_never_reach_resolver(proxy, command):
 
 
 def test_ipv6_request_is_rejected_before_resolution(proxy):
-    server, requests = proxy
-    with socket.socket(socket.AF_UNIX) as client:
+    connect, requests = proxy
+    with connect() as client:
         client.settimeout(1)
-        client.connect(server.server_address)
         client.sendall(b"\x05\x01\x00")
         assert gateway.receive(client, 2) == b"\x05\x00"
         client.sendall(b"\x05\x01\x00\x04" + socket.inet_pton(socket.AF_INET6, "::1") + struct.pack("!H", 443))

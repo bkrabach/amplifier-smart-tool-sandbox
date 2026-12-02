@@ -1,6 +1,6 @@
 # Changes
 
-## 0.6.0 — restricted web access (preview candidate)
+## 0.6.0 — restricted web access (preview)
 
 - Add explicit Linux QEMU SOCKS5 web access through a disclosed prepared Python3/QGA guest helper and a bounded virtio serial channel. No guest NIC, host listener/mount/credential, NAT fallback or weaker QEMU process filter.
 - Check every destination/DNS answer, pin public IPv4 web connections and deny private/host/metadata/IPv6/other-port traffic. Keep host and guest transport parsing bounded.
@@ -8,7 +8,7 @@
 - Use named libc pidfd interfaces when portable Python lacks bindings; preserve verified atomic helper shutdown.
 - Upgrade private metadata to registry format4 with a consistent private backup. Do not open upgraded state with0.5 or earlier. Existing offline saved-state signatures remain compatible; network saved-state receipts also pin the helper implementation.
 
-Validation in progress: live HTTPS/content/concurrency, destination denials, gateway failure and suspend/restart/cleanup passed; installed connected-request and final release checks continue.
+Validation: 201 automated tests; live HTTPS/content/concurrency, destination denials, helper loss, suspend/restart and cleanup; installed connected request/retry/recovery, default-offline captured clone and injected gateway-launch interruption. Exact platform/CI and security limits remain in the dated evidence.
 
 ## 0.5.0 — installer inputs and real applications (preview)
 

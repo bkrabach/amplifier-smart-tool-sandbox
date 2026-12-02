@@ -63,7 +63,7 @@ def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
                 probe.connect(str(endpoint))
             return [
                 "-chardev",
-                f"socket,path={endpoint},id=restricted,reconnect-ms=100",
+                f"socket,path={endpoint},id=restricted,reconnect=1",
                 "-device",
                 "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
             ]

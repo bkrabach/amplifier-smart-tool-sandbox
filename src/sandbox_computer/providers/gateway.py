@@ -7,14 +7,11 @@ import os
 from pathlib import Path
 import select
 import socket
-import socketserver
 import struct
 import subprocess
 import sys
-import threading
 import time
 
-MAX_CONNECTIONS = 16
 MAX_BYTES = 1024**3
 MAX_SECONDS = 300
 IDLE_SECONDS = 30
@@ -160,36 +157,6 @@ def serve_socks(channel: socket.socket) -> None:
         # Do not return host resolver errors, interface details or credentials.
         with suppress(OSError):
             channel.sendall(b"\x05\x02\x00\x01" + b"\x00" * 6)
-
-
-class Handler(socketserver.BaseRequestHandler):
-    def handle(self) -> None:
-        serve_socks(self.request)
-
-
-class Server(socketserver.ThreadingUnixStreamServer):
-    daemon_threads = True
-    request_queue_size = 8
-
-    def __init__(self, path: str):
-        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
-        super().__init__(path, Handler)
-
-    def process_request(self, request, client_address):
-        if not self.slots.acquire(blocking=False):
-            self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self.slots.release()
-            raise
-
-    def process_request_thread(self, request, client_address):
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self.slots.release()
 
 
 def main() -> None:

@@ -18,7 +18,7 @@ stop independent work. Avoid paid services or redistribution of OS media.
 | A4 | Real distribution/application journeys | Published in 0.5: Ubuntu pkgconf, macOS Firefox and Windows 7-Zip failure/repair/prepared-clone journeys | Ordinary Linux distribution/desktop plus representative macOS/Windows installers, failures, repair, retained evidence and cleanup |
 | A5 | Built-in Windows Sandbox bounded retry | Bounded pass complete: one real desktop; automated client lifecycle unqualified | One fresh bounded pass across Arcade and Alienware-R13; qualify desktop/restrictions/cleanup if successful, otherwise explicitly skip further native work |
 | B1 | Meaningful desktop readiness | 0.4 implemented; installed live command probes and visual desktop evidence checked | Separate display, OS boot, login and application readiness observations |
-| B2 | Restricted Internet policy | 0.6 candidate: prepared Linux proxy live checks pass; installed release checks continue | Internet works while host/LAN/metadata/IPv6/DNS/proxy bypass attempts remain denied |
+| B2 | Restricted Internet policy | 0.6 preview: prepared Linux web proxy checked; other providers stay offline | Internet works while host/LAN/metadata/IPv6/DNS/proxy bypass attempts remain denied |
 | B3 | Autonomous-work threat profiles | Queued | Explicit threat/exception/credential model, provider tests and complementary review before stronger claims |
 | B4 | Atomic scoped guest staging | Queued | Concurrent guest path mutation cannot redirect staging; bounded host outputs and provenance preserved |
 | B5 | Durable agent tasks and control | Queued | Persist task/run history; progress, cancellation and continuation return known/uncertain effects without replay |
