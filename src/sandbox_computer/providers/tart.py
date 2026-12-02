@@ -42,6 +42,7 @@ class TartProvider:
             )
         environment = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "TMPDIR")}
         environment["TART_HOME"] = str(self.home)
+        environment["TART_NO_AUTO_PRUNE"] = "1"
         try:
             result = subprocess.run(
                 [self.binary, *arguments],
@@ -85,6 +86,19 @@ class TartProvider:
 
     def clone_image(self, source: str, destination: str) -> None:
         self.command(["clone", source, destination], timeout=3600)
+
+    def artifacts(self, identity: str) -> dict[str, Path]:
+        from sandbox_computer.runtime.store import checked_id
+
+        root = self.home / "vms" / checked_id(identity)
+        files = {name: root / name for name in ("config.json", "disk.img", "nvram.bin")}
+        if root.is_symlink() or any(file.is_symlink() or not file.is_file() for file in files.values()):
+            raise SandboxComputerError(
+                "unsafe-provider-image",
+                "Tart image artifacts are missing or linked.",
+                "Inspect the owned image before importing or cloning it.",
+            )
+        return files
 
     def create_macos(self, name: str, ipsw: str, disk_gb: int = 50) -> None:
         self.command(["create", f"--from-ipsw={ipsw}", "--disk-size", str(disk_gb), name], timeout=5400)
@@ -132,6 +146,7 @@ class TartProvider:
             ]
         environment = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "TMPDIR")}
         environment["TART_HOME"] = str(self.home)
+        environment["TART_NO_AUTO_PRUNE"] = "1"
         with (directory / "provider.log").open("ab") as log:
             child = subprocess.Popen(
                 [sys.executable, "-u", "-m", "sandbox_computer.providers.tart_worker", *command],

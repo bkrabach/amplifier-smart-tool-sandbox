@@ -62,3 +62,18 @@ discovery first. Then qualify launch, actual desktop, effective isolation,
 release and interruption on a suitable Windows host. Expose unavailable setup,
 restart-required and unsupported continuity as named outcomes. Feature enablement
 and host reboot are explicit setup operations, separate from ordinary acquire.
+
+## Preview API
+
+`windows-sandbox --action config` generates restricted XML on any host. On Windows,
+`discover` checks the modern client, and `start`, `inspect`, `connect` and `destroy`
+coordinate an explicitly owned disposable session. A stable operation identity
+prevents automatic replay after an uncertain result. Existing unrelated sessions
+block start. The native registry checks its Windows ACL before mutation.
+
+The installed wheel's discovery, configuration and packaged help have been
+exercised with Windows Python 3.13.18. Native-client lifecycle qualification is
+still in progress. One available host's Store client returned internal gRPC
+errors after closing its prior session; a restricted file-based attempt showed
+an initialization error. Those results are failures, not a successful desktop
+or a reason to relax policy automatically. Host setup/restart is not automated.

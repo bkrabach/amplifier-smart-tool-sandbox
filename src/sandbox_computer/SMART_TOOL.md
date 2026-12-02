@@ -10,6 +10,7 @@ use_cases:
 platforms:
   - linux
   - macos
+  - windows
 requires:
   - name: QEMU
     purpose: Managed guest operations with the QEMU adapter

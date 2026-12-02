@@ -17,3 +17,6 @@ SCRATCH.md
 *.qcow2
 *.raw
 *.cpio
+*.pkg
+*.msi
+*.exe
