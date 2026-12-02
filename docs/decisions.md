@@ -6,9 +6,11 @@
 
 - Free local options and interactive desktop access; clean OS software verification and safe agent/experimental operations are first-class.
 
-- Capture prepared states for repeated fresh instances; reuse, suspend to disk, resume and stop. Suspend must preserve running state and free host RAM/CPU; stop/start retains disk and cold boots. No need for public pause. Whether the first desktop prototype may precede the separate suspend milestone remains a sequencing proposal.
+- Capture prepared states for repeated fresh instances; reuse, suspend to disk, resume and stop. Suspend must preserve running state and free host RAM/CPU; stop/start retains disk and cold boots. No need for public pause. The accepted sequencing permits the desktop prototype before its separate continuity verification.
 
 - Use current stable OS knowledge, Smart Tools and Creator conventions, and Converge for design and ongoing work.
+
+- Include built-in Windows Sandbox as an opportunistic Windows-host option, with explicit feature/setup and lifecycle limits. Research current Microsoft guidance; do not assume a restart or a separate Windows VM installation is always necessary.
 
 ## Proposed technical bets (not blanket approval)
 

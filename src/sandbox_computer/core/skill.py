@@ -14,6 +14,12 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "windows-sandbox",
+        "Generate restricted configuration or use an installed native Windows Sandbox client.",
+        model_backed=False,
+        skill="capabilities/windows_sandbox/skills/skill_windows_sandbox.md",
+    ),
+    Capability(
         "manifest", "Print the tool's manifest as JSON.", model_backed=False, skill="core/skills/skill_manifest.md"
     ),
     Capability(

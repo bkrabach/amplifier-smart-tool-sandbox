@@ -17,7 +17,7 @@ FORBIDDEN = {
     "guest-credentials.json",
     "ownership.json",
 }
-MEDIA = {".iso", ".ipsw", ".qcow2", ".raw", ".cpio", ".partial", ".bin", ".img"}
+MEDIA = {".iso", ".ipsw", ".qcow2", ".raw", ".cpio", ".partial", ".bin", ".img", ".pkg", ".msi", ".exe"}
 PATTERNS = [
     re.compile(rb"gh[pousr]_[A-Za-z0-9]{30,}"),
     re.compile(rb"-----BEGIN (?:OPENSSH|RSA|EC|DSA) PRIVATE KEY-----"),

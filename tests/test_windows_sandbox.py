@@ -1,0 +1,139 @@
+"""Native-provider contracts; fake clients are not live Windows qualification."""
+
+import uuid
+from xml.etree import ElementTree as ET
+
+import pytest
+
+from sandbox_computer import lib
+from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as native
+from sandbox_computer.schemas import SandboxComputerError
+
+
+def test_generated_config_disables_every_host_integration():
+    result = lib.windows_sandbox()
+    root = ET.fromstring(result["configuration"])
+    expected = {
+        "vGPU": "Disable",
+        "Networking": "Disable",
+        "AudioInput": "Disable",
+        "VideoInput": "Disable",
+        "ProtectedClient": "Enable",
+        "PrinterRedirection": "Disable",
+        "ClipboardRedirection": "Disable",
+        "MemoryInMB": "4096",
+    }
+    assert {child.tag: child.text for child in root} == expected
+    assert root.find("MappedFolders") is None
+    assert root.find("LogonCommand") is None
+    assert result["evidence"] == "requested-policy-only"
+
+
+@pytest.mark.parametrize("memory", [True, 0, 2047, 65537, "4096"])
+def test_configuration_rejects_unbounded_or_coerced_memory(memory):
+    with pytest.raises(SandboxComputerError) as invalid:
+        native.configuration(memory)
+    assert invalid.value.code == "invalid-memory"
+
+
+@pytest.fixture
+def managed_native(tmp_path, monkeypatch):
+    sessions = set()
+    calls = []
+
+    class Client:
+        def sessions(self):
+            return set(sessions)
+
+        def command(self, args, timeout=45):
+            calls.append(args)
+            if args[0] == "start":
+                sessions.add(args[args.index("--id") + 1])
+            elif args[0] == "stop":
+                sessions.remove(args[args.index("--id") + 1])
+            return {}
+
+    monkeypatch.setattr(native, "_root", lambda value: tmp_path)
+    monkeypatch.setattr(native, "WindowsSandboxProvider", Client)
+    return tmp_path, sessions, calls
+
+
+def test_native_start_retry_is_idempotent_and_does_not_restart_closed_session(managed_native):
+    root, sessions, calls = managed_native
+    first = lib.windows_sandbox("start", "alice", "one", state_root=root)
+    assert first["state"] == "running"
+    assert first["readiness"] == "client-session-present; desktop-not-observed"
+    sessions.clear()
+    retried = lib.windows_sandbox("start", "alice", "one", state_root=root)
+    assert retried["id"] == first["id"]
+    assert retried["state"] == "absent"
+    assert len(calls) == 1
+    with pytest.raises(SandboxComputerError) as conflict:
+        lib.windows_sandbox("start", "bob", "one", state_root=root)
+    assert conflict.value.code == "ownership-conflict"
+
+
+def test_existing_unrelated_native_session_is_untouched(managed_native):
+    root, sessions, calls = managed_native
+    unrelated = str(uuid.uuid4())
+    sessions.add(unrelated)
+    with pytest.raises(SandboxComputerError) as busy:
+        lib.windows_sandbox("start", "alice", "mine", state_root=root)
+    assert busy.value.code == "provider-busy"
+    assert sessions == {unrelated}
+    assert calls == []
+    assert not list(root.glob("*.json"))
+
+
+def test_only_owned_native_session_can_be_destroyed(managed_native):
+    root, sessions, _calls = managed_native
+    value = lib.windows_sandbox("start", "alice", "one", state_root=root)
+    with pytest.raises(SandboxComputerError) as conflict:
+        lib.windows_sandbox("destroy", "bob", session_id=value["id"], state_root=root)
+    assert conflict.value.code == "ownership-conflict"
+    assert sessions == {value["id"]}
+    assert lib.windows_sandbox("destroy", "alice", session_id=value["id"], state_root=root)["state"] == "destroyed"
+    assert not sessions
+
+
+def test_lost_native_start_acknowledgement_never_replays(managed_native, monkeypatch):
+    root, sessions, calls = managed_native
+
+    class Lost:
+        def sessions(self):
+            return set(sessions)
+
+        def command(self, args, timeout=45):
+            sessions.add(args[args.index("--id") + 1])
+            calls.append(args)
+            raise SandboxComputerError("uncertain-native-effect", "Lost acknowledgement", "Inspect")
+
+    monkeypatch.setattr(native, "WindowsSandboxProvider", Lost)
+    with pytest.raises(SandboxComputerError):
+        lib.windows_sandbox("start", "alice", "one", state_root=root)
+    recovered = lib.windows_sandbox("start", "alice", "one", state_root=root)
+    assert recovered["state"] == "running"
+    assert recovered["replayed"] is False
+    assert len(calls) == 1
+
+
+def test_native_mutation_lock_blocks_two_callers(managed_native):
+    root, *_ = managed_native
+    with native._lock(root), pytest.raises(SandboxComputerError) as busy:
+        lib.windows_sandbox("start", "alice", "one", state_root=root)
+    assert busy.value.code == "operation-busy"
+
+
+@pytest.mark.parametrize("action", ["suspend", "resume", "capture", "share"])
+def test_native_session_never_claims_unsupported_continuity_or_host_sharing(action):
+    with pytest.raises(SandboxComputerError) as unsupported:
+        lib.windows_sandbox(action, "alice", operation_id="one")
+    assert unsupported.value.code == "unsupported-operation"
+
+
+def test_malformed_native_list_is_rejected(monkeypatch):
+    provider = native.WindowsSandboxProvider()
+    monkeypatch.setattr(provider, "command", lambda args: {"unexpected": []})
+    with pytest.raises(SandboxComputerError) as invalid:
+        provider.sessions()
+    assert invalid.value.code == "native-response-unsupported"

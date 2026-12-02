@@ -232,3 +232,16 @@ def prepare_macos(instance_id: str, owner: str, state_root: Path | None = None) 
     from sandbox_computer.capabilities.lifecycle import lifecycle
 
     return lifecycle.prepare_macos(instance_id, owner, state_root)
+
+
+def windows_sandbox(
+    action: str = "config",
+    owner: str = "",
+    operation_id: str | None = None,
+    session_id: str | None = None,
+    memory_mb: int = 4096,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as operation
+
+    return operation.run(action, owner, operation_id, session_id, memory_mb, state_root)

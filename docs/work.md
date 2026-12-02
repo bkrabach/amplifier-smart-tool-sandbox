@@ -5,7 +5,7 @@ ongoing; the API is provisional. Updates land through pull requests.
 
 ## Verified so far
 
-- The library/CLI and packaged help pass 64 automated tests, lint and type checks.
+- The library/CLI and packaged help pass 80 automated tests, lint and type checks.
 - QEMU/KVM runs explicitly instrumented Linux qualification guests on ARM64 and x86-64.
 - Linux ARM64 suspend/resume preserved boot identity, a process and a RAM-only nonce; cold restart lost volatile state and retained disk changes.
 - Apple Silicon macOS reached a real desktop after explicit local-account onboarding, with no developer tools installed.
@@ -22,7 +22,8 @@ inventories and fake providers test contracts; they do not establish live suppor
 3. Expand negative host/LAN/path tests, interruption recovery, retention and stale-owner checks.
 4. Protect/check Tart baseline contents and qualify captured boot/TPM state.
 5. Finish model cancellation/steering tests, packaging, installed examples, conformance and bounded model-assisted design/spec review.
-6. Refresh the verification matrix after each observed result; keep public CI and Pages current.
+6. Qualify built-in Windows Sandbox separately: restricted configuration and native ownership APIs are implemented; installed Windows help/discovery/configuration passed, while this host's native client initialization needs investigation.
+7. Refresh the verification matrix after each observed result; keep public CI and Pages current.
 
 ## Direction and boundaries
 

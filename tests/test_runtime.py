@@ -1,5 +1,7 @@
 """Registry/lifecycle failure tests. Fakes do not establish live VM support."""
 
+import sys
+
 import pytest
 
 from sandbox_computer import lib
@@ -7,6 +9,10 @@ from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store, identity_for
 from sandbox_computer.schemas import SandboxComputerError
+
+pytestmark = pytest.mark.skipif(
+    sys.platform not in ("linux", "darwin"), reason="QEMU/Tart store requires POSIX; native Windows has separate tests"
+)
 
 
 @pytest.fixture

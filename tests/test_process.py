@@ -61,7 +61,7 @@ def test_discovery_observes_architecture_without_claiming_provider_support(tmp_p
     facts = json.loads(result.stdout)
     assert facts == lib.discover().model_dump(mode="json")
     assert facts["virtualization"] == "unverified"
-    assert facts["provider_discovery"] == "not-implemented"
+    assert facts["provider_discovery"] == "not-requested"
     assert facts["verified_operations"] == []
 
 

@@ -392,6 +392,19 @@ def agent(
     )
 
 
+@app.command("windows-sandbox")
+def windows_sandbox(
+    action: Annotated[str, typer.Option(help="config, discover, start, inspect, connect or destroy.")] = "config",
+    owner: Annotated[str, typer.Option(help="Work owner; required for native session operations.")] = "",
+    operation_id: Annotated[str | None, typer.Option(help="Persisted operation id for native start.")] = None,
+    session_id: Annotated[str | None, typer.Option(help="Owned native UUID for inspect/connect/destroy.")] = None,
+    memory_mb: Annotated[int, typer.Option(help="Guest memory allocation, 2048-65536 MiB.")] = 4096,
+    state_root: Annotated[Path | None, typer.Option(help="Private Windows native-session registry.")] = None,
+) -> None:
+    """Use an already installed Windows Sandbox client for disposable desktops."""
+    _emit(lib.windows_sandbox(action, owner, operation_id, session_id, memory_mb, state_root))
+
+
 def main() -> int:
     # A Windows console or pipe defaults to a legacy code page, which cannot encode much of what a tool prints.
     for stream in (sys.stdout, sys.stderr):

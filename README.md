@@ -41,7 +41,7 @@ uv run sandbox-computer validate --request examples/request.json --inventory exa
 | Linux x86-64 / KVM | Native boot and guest shell | Further lifecycle and desktop journeys |
 | Apple Silicon / Tart | Signed macOS restore, explicit onboarding, actual desktop, no developer tools | Installer, clone and continuity qualification |
 | Windows x86-64 / KVM | Installation experiment running with UEFI and private TPM | Completed installed desktop workflow |
-| Built-in Windows Sandbox | Official-source research and provider work in progress | Windows-host live qualification; see [provider notes](docs/windows-sandbox.md) |
+| Built-in Windows Sandbox | Restricted configuration and native session adapter in development | Windows-host live qualification; see [provider notes](docs/windows-sandbox.md) |
 | Model planning and guest agent | Real validated plan and one guest task with an independent content check | Broader cancellation, adversarial and recovery coverage |
 
 These are narrow observations, not a general compatibility or containment

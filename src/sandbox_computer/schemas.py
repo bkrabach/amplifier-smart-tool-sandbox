@@ -176,7 +176,7 @@ class HostFacts(DataModel):
     architecture: str
     python_version: str
     tool_version: str
-    provider_discovery: Literal["not-implemented"] = "not-implemented"
+    provider_discovery: Literal["not-requested"] = "not-requested"
     virtualization: Literal["unverified"] = "unverified"
     verified_operations: list[Operation] = Field(default_factory=list)
 

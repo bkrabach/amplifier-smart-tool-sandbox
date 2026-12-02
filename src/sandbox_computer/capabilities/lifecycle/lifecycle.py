@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import stat
 import subprocess
@@ -18,8 +19,13 @@ from sandbox_computer.schemas import SandboxComputerError
 
 
 def provider_facts(state_root: Path | None = None) -> list[ProviderFacts]:
+    from sandbox_computer.capabilities.windows_sandbox.windows_sandbox import WindowsSandboxProvider
+
+    native = WindowsSandboxProvider().facts()
+    if platform.system() == "Windows":
+        return [native]
     store = Store(state_root)
-    return [QemuProvider(store.root).facts(), TartProvider(store.root).facts()]
+    return [QemuProvider(store.root).facts(), TartProvider(store.root).facts(), native]
 
 
 def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = None) -> ManagedBaseline:
@@ -107,6 +113,14 @@ def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = Non
                 copied["provider_image"] = image
             updated = spec.model_copy(update=copied)
             hashes = {}
+            if updated.provider == "tart":
+                assert updated.provider_image is not None
+                for name, file in TartProvider(store.root).artifacts(updated.provider_image).items():
+                    hashes["tart/" + name] = digest(file)
+                    # Tart copies file modes before rewriting the destination's
+                    # identity. Read-only source modes therefore break cloning.
+                    # The private store and verified hashes protect this source.
+                    file.chmod(0o600)
             for file in path.rglob("*"):
                 if file.is_file():
                     hashes[str(file.relative_to(path))] = digest(file)
@@ -147,8 +161,17 @@ def _verify_baseline(store: Store, baseline: ManagedBaseline) -> None:
             "Protected baseline directory is a symlink.",
             "Restore the recorded immutable baseline revision.",
         )
+    tart_artifacts = {}
+    if baseline.spec.provider == "tart":
+        if not baseline.sha256 or baseline.spec.provider_image is None:
+            raise SandboxComputerError(
+                "unsealed-baseline",
+                "This older Tart baseline has no protected artifact hashes.",
+                "Import a new revision before booting or cloning it.",
+            )
+        tart_artifacts = TartProvider(store.root).artifacts(baseline.spec.provider_image)
     for name, expected in baseline.sha256.items():
-        file = root / name
+        file = tart_artifacts[name.removeprefix("tart/")] if name.startswith("tart/") else root / name
         if file.is_symlink() or not file.is_file() or digest(file) != expected:
             raise SandboxComputerError(
                 "baseline-changed",
@@ -245,6 +268,8 @@ def _clone_instance(
                         "Import a valid baseline revision.",
                     )
                 TartProvider(store.root).clone_image(source_image, identity)
+                for artifact in TartProvider(store.root).artifacts(identity).values():
+                    artifact.chmod(0o600)
             value = value.model_copy(update={"state": "stopped", "updated_at": now()})
             store.save_instance(value)
             return value, True
