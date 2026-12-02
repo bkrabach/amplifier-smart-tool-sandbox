@@ -450,6 +450,25 @@ def launch(
     _emit(lib.launch(lib.parse_request(_read(request)), operation_id, owner, state_root, retention, candidate_id))
 
 
+@app.command()
+def recover(
+    instance_id: Annotated[str, typer.Option(help="Owned instance to inspect or reconcile.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[
+        int | None, typer.Option(help="Required current generation for any changing resolution.")
+    ] = None,
+    resolution: Annotated[
+        str,
+        typer.Option(
+            help="observe, reconcile, finalize-suspend, discard-incomplete-save, discard-capture or discard-instance."
+        ),
+    ] = "observe",
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Observe and explicitly reconcile uncertain effects without replay."""
+    _emit(lib.recover(instance_id, owner, generation, resolution, state_root))
+
+
 def main() -> int:
     # A Windows console or pipe defaults to a legacy code page, which cannot encode much of what a tool prints.
     for stream in (sys.stdout, sys.stderr):

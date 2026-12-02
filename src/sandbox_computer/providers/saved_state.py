@@ -1,0 +1,81 @@
+"""Integrity and runtime compatibility receipts for QEMU execution state."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import stat
+
+from sandbox_computer.runtime.models import BootSpec
+from sandbox_computer.runtime.process import sync_directory
+from sandbox_computer.runtime.store import digest, now
+from sandbox_computer.schemas import SandboxComputerError
+
+
+def signature(binary: str, spec: BootSpec, executable_digest: str | None = None) -> str:
+    value = {
+        "binary_sha256": executable_digest or digest(Path(binary)),
+        "host_architecture": platform.machine(),
+        "host_kernel": platform.release(),
+        "boot_spec": spec.model_dump(mode="json"),
+    }
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def seal(directory: Path, binary: str, spec: BootSpec, runtime_signature: str | None = None) -> None:
+    path = directory / "session.partial"
+    value = {
+        "complete": True,
+        "sha256": digest(path),
+        "bytes": path.stat().st_size,
+        "signature": runtime_signature or signature(binary, spec),
+        "created_at": now(),
+    }
+    temporary = directory / "session.json.new"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as output:
+        json.dump(value, output)
+        output.flush()
+        os.fsync(output.fileno())
+    temporary.replace(directory / "session.json")
+    sync_directory(directory)
+
+
+def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False) -> dict:
+    path = directory / ("session.partial" if partial else "session.bin")
+    receipt = directory / "session.json"
+    if partial and not receipt.exists() and (directory / "session.json.new").exists():
+        receipt = directory / "session.json.new"
+    try:
+        if receipt.is_symlink() or path.is_symlink() or not stat.S_ISREG(path.stat().st_mode):
+            raise ValueError("unsafe saved state")
+        fd = os.open(receipt, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError("unsafe saved receipt")
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            raise ValueError("oversized receipt")
+        value = json.loads(raw)
+        if (
+            value.get("complete") is not True
+            or value.get("bytes") != path.stat().st_size
+            or path.stat().st_size > (spec.memory_mb * 2 + 1024) * 1024 * 1024
+        ):
+            raise ValueError("incomplete or oversized saved state")
+        if value.get("signature") != signature(binary, spec):
+            raise SandboxComputerError(
+                "saved-state-incompatible",
+                "Saved state belongs to a different provider, kernel, architecture or boot configuration.",
+                "Preserve it and restore the compatible runtime, or explicitly discard this instance; no cold-boot fallback occurs.",
+            )
+        if value.get("sha256") != digest(path):
+            raise ValueError("saved-state checksum mismatch")
+        return {**value, "receipt_file": receipt.name}
+    except (OSError, ValueError, AttributeError) as error:
+        raise SandboxComputerError(
+            "saved-state-unverified",
+            "Saved-state completeness or integrity could not be established.",
+            "Preserve the artifacts for recovery. No replacement provider or cold boot was started.",
+        ) from error

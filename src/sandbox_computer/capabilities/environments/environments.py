@@ -396,7 +396,7 @@ def launch(
                         "The selected operation belongs to different work.",
                         "Inspect its recorded owner and baseline before continuing.",
                     )
-                if existing.state in ("creating", "starting"):
+                if existing.pending_action is not None or existing.state in ("creating", "starting"):
                     raise SandboxComputerError(
                         "operation-recovery-required",
                         "Launch was interrupted before readiness was committed.",

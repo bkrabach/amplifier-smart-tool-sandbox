@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-02",
+  "method": "Targeted tool-free model review, checked against code, regression tests and live receipts; not an independent security audit",
+  "dispositions": [
+    {"finding": "Documented discard-capture resolution was missing from dispatch validation", "action": "Fixed allowed resolution set; regression verifies retained partial image and no recapture"},
+    {"finding": "Saved-state manifest promotion preceded final provider-state gating", "action": "Moved promotion after completed migration/process-exit checks; regression confirms rejected finalization changes no manifest"},
+    {"finding": "Stale committed PID could authorize deletion of a reachable provider", "action": "Require live committed process identity, matching available receipt and owned QMP identity before stop/deletion; regression retains storage for stale PID"},
+    {"finding": "Process receipt identity across host reboot", "action": "Bind receipts to OS boot identity; receipts from another boot are never adopted. Linux helper shutdown already uses pidfds against reuse races"},
+    {"finding": "Missing private storage with a live provider cannot be automatically repaired", "action": "Intentionally retained as an explicit unresolved ownership/storage failure. Recovery does not fabricate missing disks or ownership markers or kill an unverified process"},
+    {"finding": "Captured-baseline cleanup may outpace recovery state/event commit", "action": "Pending lineage remains until atomic state/event commit. Added interruption regression showing rollback retains pending capture and retry returns exactly one existing baseline without recapture"}
+  ]
+}

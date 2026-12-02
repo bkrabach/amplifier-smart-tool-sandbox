@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import time
 import uuid
 
 from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
@@ -83,21 +84,80 @@ class Store:
         self.db = self.root / "registry.sqlite3"
         if self.db.is_symlink():
             raise SandboxComputerError("unsafe-state-root", "Registry is a symlink.", "Restore a real registry file.")
+        if self.db.exists() and not self.db.is_file():
+            raise SandboxComputerError(
+                "unsafe-state-root",
+                "Registry is not a regular file.",
+                "Inspect the owned state; directories and special files are not opened as a database.",
+            )
+        existed = self.db.exists() and self.db.stat().st_size > 0
         with self.connection() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 3:
+                raise SandboxComputerError(
+                    "registry-version-unsupported",
+                    "This registry was written by a newer incompatible tool.",
+                    "Use the corresponding tool version; this version does not alter that registry.",
+                )
+            if version < 3 and existed:
+                self._backup_registry(db, version)
             db.execute(
                 "CREATE TABLE IF NOT EXISTS baselines (id TEXT, revision INTEGER, data TEXT NOT NULL, PRIMARY KEY(id,revision))"
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS instances (id TEXT PRIMARY KEY, operation_id TEXT UNIQUE NOT NULL, fingerprint TEXT NOT NULL, data TEXT NOT NULL)"
             )
+            db.execute("PRAGMA user_version=3")
         self.db.chmod(0o600)
+
+    def _backup_registry(self, source: sqlite3.Connection, version: int) -> None:
+        target = self.root / f"registry-v{version}-before-v3.sqlite3"
+        if target.exists() or target.is_symlink() or target.with_suffix(".partial").exists():
+            target = self.root / f"registry-v{version}-before-v3-{uuid.uuid4().hex}.sqlite3"
+        temporary = target.with_suffix(".partial")
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+            deadline = time.monotonic() + 10
+
+            def progress(status: int, remaining: int, total: int) -> None:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Registry backup deadline exceeded")
+
+            backup = sqlite3.connect(temporary)
+            try:
+                source.backup(backup, pages=128, progress=progress, sleep=0.01)
+            finally:
+                backup.close()
+            with temporary.open("rb") as file:
+                os.fsync(file.fileno())
+            temporary.replace(target)
+        except (OSError, sqlite3.Error) as error:
+            raise SandboxComputerError(
+                "registry-upgrade-recovery-required",
+                "A private registry backup could not be completed.",
+                "Inspect retained state and capacity before retrying; the registry was not upgraded.",
+            ) from error
 
     @contextmanager
     def connection(self) -> Generator[sqlite3.Connection]:
-        db = sqlite3.connect(self.db, timeout=5)
+        try:
+            db = sqlite3.connect(self.db, timeout=5)
+        except sqlite3.Error as error:
+            raise SandboxComputerError(
+                "registry-unavailable",
+                "The private registry could not be opened.",
+                "Inspect its retained files or restore a verified backup; do not recreate guest effects from missing records.",
+            ) from error
         try:
             with db:
                 yield db
+        except sqlite3.Error as error:
+            raise SandboxComputerError(
+                "registry-unavailable",
+                "The private registry could not complete a reliable transaction.",
+                "Retain the registry and backups for recovery; no provider effect should be replayed from this failure.",
+            ) from error
         finally:
             db.close()
 

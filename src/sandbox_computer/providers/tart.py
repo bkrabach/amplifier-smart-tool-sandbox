@@ -15,6 +15,7 @@ import sys
 import time
 from urllib.parse import urlparse
 
+from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ProviderFacts
 from sandbox_computer.schemas import SandboxComputerError
 
@@ -157,6 +158,7 @@ class TartProvider:
                 start_new_session=True,
             )
         deadline = time.monotonic() + 45
+        process.record(directory, "provider-process.json", identity, child.pid)
         while time.monotonic() < deadline:
             if child.poll() is not None:
                 raise SandboxComputerError(

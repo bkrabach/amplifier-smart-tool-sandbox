@@ -1,5 +1,18 @@
 # Changes
 
+## 0.3.0 — explicit operation recovery (preview)
+
+- Record pending lifecycle/preparation/capture effects before provider operations.
+- Reconcile verified existing processes after lost start acknowledgements; never start a replacement automatically.
+- Seal QEMU saved memory with integrity and exact runtime/configuration receipts. Reject corrupt, incompatible or older unsealed saves before starting a provider; finalize complete migrations after lost exit acknowledgements.
+- Recover captured baseline identity through a unique lineage token instead of recapturing. Record bounded durable recovery history with atomic state/event commits.
+- Require owner/generation fencing for changing recovery; retain ambiguous outcomes and partial artifacts. Use verified Linux process handles for helper cleanup.
+- Back up pre-versioned registries privately before upgrading, reject future registry formats and name corruption errors without replacing data.
+
+Registry compatibility: 0.3 adds persisted fields older releases cannot read. Do not share an upgraded registry with 0.1/0.2 or downgrade it in place. Registry backups preserve metadata, not a rollback of guest disks. Old unsealed QEMU saved sessions remain retained and require explicit inspection; no cold-boot fallback occurs.
+
+Validation: live Linux interruption/reconciliation, corrupt-save refusal, original boot/PID/RAM continuity, capture acknowledgement recovery, independently booted captured content and verified cleanup. The full failure matrix and additional provider journeys remain in the backlog.
+
 ## 0.2.0 — local request workflow (preview)
 
 - Connect observed local inventory to deterministic selection and owned creation.

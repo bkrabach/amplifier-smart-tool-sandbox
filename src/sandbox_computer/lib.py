@@ -283,3 +283,15 @@ def windows_sandbox(
     from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as operation
 
     return operation.run(action, owner, operation_id, session_id, memory_mb, state_root)
+
+
+def recover(
+    instance_id: str,
+    owner: str,
+    generation: int | None = None,
+    resolution: str = "observe",
+    state_root: Path | None = None,
+):
+    from sandbox_computer.capabilities.recovery import recovery
+
+    return recovery.recover(instance_id, owner, generation, resolution, state_root)
