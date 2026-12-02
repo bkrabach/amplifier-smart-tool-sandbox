@@ -88,10 +88,9 @@
   "packaging": {
     "independent_base_wheel": "passed without model credentials",
     "conformance": {
-      "pass": 16,
+      "pass": 17,
       "fail": 0,
-      "skip": 1,
-      "skip_reason": "Optional manifest requires-entry check: prerequisites are capability-specific and described in provider/help docs"
+      "skip": 0
     },
     "site_checks": [
       "1440px desktop",

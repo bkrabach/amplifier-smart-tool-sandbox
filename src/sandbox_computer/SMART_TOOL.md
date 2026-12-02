@@ -10,6 +10,19 @@ use_cases:
 platforms:
   - linux
   - macos
+requires:
+  - name: QEMU
+    purpose: Managed guest operations with the QEMU adapter
+    install: https://www.qemu.org/download/
+    optional: true
+  - name: Tart
+    purpose: Apple Silicon macOS guests with separately licensed Tart
+    install: https://tart.run/quick-start/
+    optional: true
+  - name: OpenAI extra and authorized API access
+    purpose: Model-backed plan and guest-agent capabilities only
+    install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/01-library.md
+    optional: true
 ---
 
 Sandbox Computer is an early preview. The library owns every capability; the CLI
