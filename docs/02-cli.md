@@ -53,3 +53,18 @@ an isolated registry. `plan` can observe this local registry when `--inventory`
 is omitted; planning remains proposal-only. `launch` never accepts a supplied
 inventory as authority to create a VM. Repeated operation ids retain their pinned
 choice and never implicitly restart stopped work or replace destroyed work.
+
+
+## Recover an interrupted operation
+
+```bash
+sandbox-computer recover --instance-id YOUR_INSTANCE --owner me
+sandbox-computer recover --instance-id YOUR_INSTANCE --owner me --generation CURRENT_GENERATION --resolution reconcile
+```
+
+Use the reported generation and a matching resolution from packaged help.
+`finalize-suspend` accepts only verified complete saved state.
+`discard-incomplete-save` keeps partial data privately and requires a verified
+still-running guest. `discard-capture` explicitly retains incomplete capture
+artifacts. `discard-instance` deliberately destroys that owned instance, including
+saved execution state; observation/reconciliation never implies that choice.

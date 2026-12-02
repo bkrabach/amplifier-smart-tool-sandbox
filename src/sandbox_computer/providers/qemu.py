@@ -13,8 +13,11 @@ import tempfile
 import time
 import uuid
 
+from sandbox_computer.providers import saved_state
 from sandbox_computer.providers.qmp import QMP
+from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ProviderFacts
+from sandbox_computer.runtime.store import digest
 from sandbox_computer.schemas import SandboxComputerError
 
 
@@ -87,6 +90,16 @@ class QemuProvider:
 
     def start(self, identity: str, directory: Path, spec: BootSpec, resume: bool = False) -> int:
         binary = self.binary(spec)
+        if resume:
+            saved_state.validate(directory, binary, spec)
+        if process.verified(directory, "provider-process.json", identity) or process.verified(
+            directory, "tpm-process.json", identity
+        ):
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "An owned provider or helper process is still alive.",
+                "Reconcile the existing process before starting another one.",
+            )
         host_arch = {"aarch64": "arm64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
         if spec.accelerator == "kvm" and (
             spec.architecture != host_arch or not os.access("/dev/kvm", os.R_OK | os.W_OK)
@@ -210,6 +223,7 @@ class QemuProvider:
                         key: value for key, value in os.environ.items() if key in ("PATH", "LANG", "LC_ALL", "TMPDIR")
                     },
                 )
+            process.record(directory, "tpm-process.json", identity, helper.pid)
             deadline = time.monotonic() + 10
             while not self.socket(identity, "tpm").exists():
                 if helper.poll() is not None or time.monotonic() >= deadline:
@@ -259,6 +273,11 @@ class QemuProvider:
             )
         finally:
             log.close()
+        executable = Path(f"/proc/{child.pid}/exe")
+        runtime = saved_state.signature(
+            binary, spec, executable_digest=digest(executable) if executable.exists() else None
+        )
+        process.record(directory, "provider-process.json", identity, child.pid, {"runtime_signature": runtime})
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             if child.poll() is not None:
@@ -316,6 +335,13 @@ class QemuProvider:
         )
 
     def suspend(self, identity: str, directory: Path, spec: BootSpec) -> None:
+        receipt = process.verified(directory, "provider-process.json", identity)
+        if receipt is None or not isinstance(receipt.get("runtime_signature"), str):
+            raise SandboxComputerError(
+                "runtime-unverified",
+                "The running provider has no verified startup compatibility receipt.",
+                "Keep the guest running; inspect it before using the new saved-state format. No shutdown is substituted.",
+            )
         required = spec.memory_mb * 1024 * 1024 + 1024 * 1024 * 1024
         if shutil.disk_usage(directory).free < required:
             raise SandboxComputerError(
@@ -330,9 +356,12 @@ class QemuProvider:
                 qmp.call("getfd", {"fdname": "saved"}, fd=fd)
                 qmp.call("migrate", {"uri": "fd:saved"})
                 _wait_migration(qmp, 180)
+                os.fsync(fd)
+                saved_state.seal(directory, "", spec, runtime_signature=receipt["runtime_signature"])
                 qmp.call("quit")
             os.fsync(fd)
             temporary.replace(directory / "session.bin")
+            process.sync_directory(directory)
         finally:
             os.close(fd)
 

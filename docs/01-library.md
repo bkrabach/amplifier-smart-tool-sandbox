@@ -78,3 +78,24 @@ reserve resources against other applications.
 The current local launch path uses no-charge, explicitly approved QEMU/Tart
 baselines on Linux/macOS. Windows native sessions stay separate until qualified.
 Graphical startup still reports a display channel, not automatic OS readiness.
+
+
+## Recovery
+
+`recover(instance_id, owner, generation=None, resolution="observe", state_root=None)`
+observes pending effects without replay. Changing resolutions require the current
+generation. Reconciliation can retain an existing verified provider, confirm a
+stopped guest, recover an exact committed capture, or validate a saved session.
+Explicit resolutions can finalize a complete QEMU suspension, retain incomplete
+save/capture artifacts privately, or discard an owned instance. Ambiguous state
+remains retained with a named remedy. Reports include the latest 20 recovery
+events; outcome and event commit atomically.
+
+QEMU saved memory now binds its checksum to the exact executable, host kernel,
+architecture and BootSpec. A mismatch fails before another provider starts.
+This deliberately conservative compatibility check does not promise cross-host
+migration. Original saved sessions without a receipt are not silently trusted.
+
+Version 0.3 upgrades private registry metadata after making a consistent private
+backup. Older releases cannot read the new persisted fields. Do not downgrade a
+registry in place; a metadata backup does not roll back mutated VM disks.

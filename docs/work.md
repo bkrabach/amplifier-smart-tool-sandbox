@@ -11,6 +11,17 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.3
+
+Explicit recovery is implemented for pending lifecycle/preparation/capture
+operations, verified process receipts and sealed QEMU saved state. Live Linux
+checks recovered interrupted starts and completed suspension with lost
+acknowledgements, rejected corrupt saved memory before start, preserved boot/PID/
+RAM continuity, and recovered exactly one captured baseline whose fresh clone
+booted with independently checked disk contents. All created test instances were
+discarded. Capture lineage and recovery events remain durable. The wider recovery
+matrix, additional providers and later prioritized outcomes remain open.
+
 ## Increment 0.2
 
 The connected local request path passes 133 contract tests. A live Linux ARM64

@@ -10,9 +10,11 @@ import shutil
 import stat
 import subprocess
 import time
+import uuid
 
 from sandbox_computer.providers.qemu import QemuProvider, _run
 from sandbox_computer.providers.tart import TartProvider
+from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ManagedBaseline, ManagedInstance, ProviderFacts
 from sandbox_computer.runtime.store import Store, checked_id, digest, identity_for, now
 from sandbox_computer.schemas import SandboxComputerError
@@ -28,7 +30,14 @@ def provider_facts(state_root: Path | None = None) -> list[ProviderFacts]:
     return [QemuProvider(store.root).facts(), TartProvider(store.root).facts(), native]
 
 
-def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = None) -> ManagedBaseline:
+def import_baseline(
+    identity: str,
+    spec: BootSpec,
+    state_root: Path | None = None,
+    *,
+    source_instance_id: str | None = None,
+    capture_id: str | None = None,
+) -> ManagedBaseline:
     store = Store(state_root)
     checked_id(identity)
     with store.lock("baseline-" + identity):
@@ -135,7 +144,15 @@ def import_baseline(identity: str, spec: BootSpec, state_root: Path | None = Non
                 if file.is_file():
                     hashes[str(file.relative_to(path))] = digest(file)
                     file.chmod(0o400)
-            baseline = ManagedBaseline(id=identity, revision=revision, spec=updated, sha256=hashes, created_at=now())
+            baseline = ManagedBaseline(
+                id=identity,
+                revision=revision,
+                spec=updated,
+                sha256=hashes,
+                created_at=now(),
+                source_instance_id=source_instance_id,
+                capture_id=capture_id,
+            )
             store.save_baseline(baseline)
             return baseline
         except Exception:
@@ -236,10 +253,10 @@ def _clone_instance(
     with store.lock(identity):
         existing = store.operation(operation_id, fingerprint)
         if existing is not None:
-            if existing.state == "creating":
+            if existing.pending_action is not None or existing.state in ("creating", "starting", "failed", "unknown"):
                 raise SandboxComputerError(
                     "operation-recovery-required",
-                    "Acquire was interrupted before clone completion.",
+                    "A recorded acquire or lifecycle operation has an unresolved outcome.",
                     "Inspect this operation's recorded instance; its identity is reserved and no second VM will be created.",
                     details={"instance_id": existing.id},
                 )
@@ -357,6 +374,13 @@ def mutate(
             raise SandboxComputerError(
                 "invalid-state", "Instance was destroyed.", "Acquire a fresh instance with a new operation id."
             )
+        if value.pending_action is not None:
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                f"Interrupted {value.pending_action} needs reconciliation.",
+                "Use recover with current ownership and generation; the operation is not replayed.",
+                details={"instance_id": identity, "generation": value.generation},
+            )
         directory = store.directory(identity)
 
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
@@ -372,6 +396,7 @@ def mutate(
                         "Inspect the instance and choose the matching operation; suspend and stop are distinct.",
                     )
                 _verify_baseline(store, baseline)
+                value = _begin(store, value, action, actual.state)
                 store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
                 pid = provider.start(identity, directory, baseline.spec, resume=action == "resume")
                 value = value.model_copy(
@@ -390,6 +415,7 @@ def mutate(
                     value = value.model_copy(update={"connection": connection})
                 if action == "resume" and baseline.spec.provider == "qemu":
                     (directory / "session.bin").unlink(missing_ok=True)
+                    (directory / "session.json").unlink(missing_ok=True)
             elif action == "suspend":
                 if actual.state != "running":
                     raise SandboxComputerError(
@@ -397,6 +423,7 @@ def mutate(
                         f"Suspend requires running, observed {actual.state}.",
                         "Inspect the instance; stop is not a substitute for suspend.",
                     )
+                value = _begin(store, value, action, actual.state)
                 provider.suspend(identity, directory, baseline.spec)
                 _wait_released(value)
                 value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
@@ -407,6 +434,13 @@ def mutate(
                         f"Stop requires running, observed {actual.state}.",
                         "Inspect the instance; saved running state is never discarded implicitly.",
                     )
+                if baseline.spec.provider == "tart" and not force:
+                    raise SandboxComputerError(
+                        "unsupported-operation",
+                        "Uninstrumented Tart guests require shutdown inside the guest.",
+                        "Use the desktop or an explicit force stop.",
+                    )
+                value = _begin(store, value, action, actual.state)
                 provider.stop(identity, force=force)
                 _wait_released(value)
                 value = value.model_copy(update={"state": "stopped", "pid": None, "process_identity": None})
@@ -414,6 +448,7 @@ def mutate(
                 if value.retention == "destroy" or (value.retention == "retain-on-failure" and not failed):
                     value = _destroy(store, value, baseline)
                 elif value.retention == "park" and actual.state == "running":
+                    value = _begin(store, value, "suspend", actual.state)
                     provider.suspend(identity, directory, baseline.spec)
                     _wait_released(value)
                     value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
@@ -427,7 +462,14 @@ def mutate(
                     f"Unknown lifecycle action {action}.",
                     "Use start, stop, suspend, resume, release or destroy.",
                 )
-            value = value.model_copy(update={"generation": value.generation + 1, "updated_at": now()})
+            value = value.model_copy(
+                update={
+                    "generation": value.generation + 1,
+                    "updated_at": now(),
+                    "pending_action": None,
+                    "pending_context": {},
+                }
+            )
             store.save_instance(value)
             return value
         except SandboxComputerError as error:
@@ -436,12 +478,21 @@ def mutate(
             raise
 
 
+def _begin(store: Store, value: ManagedInstance, action: str, prior: str) -> ManagedInstance:
+    value = value.model_copy(
+        update={"pending_action": action, "pending_context": {"prior_state": prior, "started_at": now()}}
+    )
+    store.save_instance(value)
+    return value
+
+
 def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) -> ManagedInstance:
     if value.state == "destroyed":
         return value
     directory = store.directory(value.id)
     provider = _provider(store, baseline.spec)
     state = provider.status(value.id)
+    value = _begin(store, value, "destroy", value.state)
     if state in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
         if value.pid is None or value.process_identity is None:
             raise SandboxComputerError(
@@ -459,6 +510,8 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
         )
     if baseline.spec.provider == "tart":
         TartProvider(store.root).destroy(value.id)
+    else:
+        process.stop_verified(directory, "tpm-process.json", value.id)
     shutil.rmtree(directory)
     if directory.exists():
         raise SandboxComputerError(
@@ -486,6 +539,12 @@ def execute(
     store = Store(state_root)
     with store.lock(identity):
         value = _owned(store, identity, owner, generation)
+        if value.pending_action is not None:
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "Guest state has a pending lifecycle effect.",
+                "Reconcile the owned operation before issuing another guest command.",
+            )
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
         if not baseline.spec.guest_agent:
             raise SandboxComputerError(
@@ -524,55 +583,93 @@ def capture(
     identity: str, baseline_id: str, owner: str, state_root: Path | None = None, fidelity: str = "prepared"
 ) -> ManagedBaseline:
     store = Store(state_root)
+    checked_id(baseline_id)
     with store.lock(identity):
         value = _owned(store, identity, owner, None)
+        if value.pending_action is not None:
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "An interrupted operation must be reconciled before capture.",
+                "Observe/recover the existing instance; capture is not replayed.",
+            )
         if _inspect(store, value).state != "stopped":
             raise SandboxComputerError(
                 "capture-requires-stop",
                 "Baseline capture requires a stopped consistent guest.",
-                "Gracefully shut down first; live or suspended captures are not silently treated as consistent disk images.",
+                "Gracefully shut down first; live/suspended state is not treated as a consistent disk.",
             )
-        previous = store.baseline(value.baseline_id, value.baseline_revision)
         if fidelity not in ("first-boot", "minimally-onboarded", "prepared"):
             raise SandboxComputerError(
                 "invalid-fidelity",
                 "Unknown baseline preparation level.",
                 "Declare the actual preparation level explicitly.",
             )
-        captured_spec = previous.spec.model_copy(
+        token = uuid.uuid4().hex
+        value = _begin(store, value, "capture", "stopped")
+        value = value.model_copy(
+            update={"pending_context": {**value.pending_context, "target": baseline_id, "capture_id": token}}
+        )
+        store.save_instance(value)
+        baseline = _capture_baseline(store, value, baseline_id, fidelity, token)
+        value = value.model_copy(
             update={
-                "fidelity": fidelity,
-                "deviations": [
-                    *previous.spec.deviations,
-                    "Captured from a mutable instance; preparation is caller-declared and requires verification",
-                ],
+                "pending_action": None,
+                "pending_context": {},
+                "generation": value.generation + 1,
+                "updated_at": now(),
             }
         )
-        if previous.spec.provider == "tart":
-            return import_baseline(
-                baseline_id, captured_spec.model_copy(update={"provider_image": identity}), store.root
-            )
-        directory = store.directory(identity)
-        captured_spec = captured_spec.model_copy(
-            update={
-                "cdrom": None,
-                "answer_iso": None,
-                "firmware_vars": directory / "firmware-vars" if previous.spec.firmware_vars else None,
-                "tpm_state": directory / "tpm" if previous.spec.tpm else None,
-            }
+        store.save_instance(value)
+        return baseline
+
+
+def _capture_baseline(
+    store: Store, value: ManagedInstance, baseline_id: str, fidelity: str, token: str
+) -> ManagedBaseline:
+    previous = store.baseline(value.baseline_id, value.baseline_revision)
+    captured_spec = previous.spec.model_copy(
+        update={
+            "fidelity": fidelity,
+            "deviations": [
+                *previous.spec.deviations,
+                "Captured from a mutable instance; preparation is caller-declared and requires verification",
+            ],
+        }
+    )
+    if previous.spec.provider == "tart":
+        return import_baseline(
+            baseline_id,
+            captured_spec.model_copy(update={"provider_image": value.id}),
+            store.root,
+            source_instance_id=value.id,
+            capture_id=token,
         )
-        flattened = directory / "capture.qcow2"
-        if flattened.exists() or flattened.is_symlink():
-            raise SandboxComputerError(
-                "capture-recovery-required",
-                "An earlier capture left a temporary image.",
-                "Inspect that retained image before explicitly removing it and retrying.",
-            )
-        _run(["qemu-img", "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)], timeout=1800)
-        try:
-            return import_baseline(baseline_id, captured_spec.model_copy(update={"disk": flattened}), store.root)
-        finally:
-            flattened.unlink(missing_ok=True)
+    directory = store.directory(value.id)
+    captured_spec = captured_spec.model_copy(
+        update={
+            "cdrom": None,
+            "answer_iso": None,
+            "firmware_vars": directory / "firmware-vars" if previous.spec.firmware_vars else None,
+            "tpm_state": directory / "tpm" if previous.spec.tpm else None,
+        }
+    )
+    flattened = directory / "capture.qcow2"
+    if flattened.exists() or flattened.is_symlink():
+        raise SandboxComputerError(
+            "capture-recovery-required",
+            "An earlier capture left a temporary image.",
+            "Recover the recorded capture before retrying; no temporary image is overwritten.",
+        )
+    _run(["qemu-img", "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)], timeout=1800)
+    result = import_baseline(
+        baseline_id,
+        captured_spec.model_copy(update={"disk": flattened}),
+        store.root,
+        source_instance_id=value.id,
+        capture_id=token,
+    )
+    flattened.unlink(missing_ok=True)
+    return result
 
 
 def claim(
@@ -666,6 +763,12 @@ def prepare_macos(identity: str, owner: str, state_root: Path | None = None) -> 
     store = Store(state_root)
     with store.lock(identity):
         value = _owned(store, identity, owner, None)
+        if value.pending_action is not None:
+            raise SandboxComputerError(
+                "operation-recovery-required",
+                "A lifecycle effect remains pending.",
+                "Reconcile it before preparing or starting another guest process.",
+            )
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
         if (
             baseline.spec.provider != "tart"
@@ -678,11 +781,14 @@ def prepare_macos(identity: str, owner: str, state_root: Path | None = None) -> 
                 "Use the original first-boot image; no prepared baseline is relabelled implicitly.",
             )
         directory = store.directory(identity)
+        value = _begin(store, value, "prepare", "stopped")
         store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
         pid = TartProvider(store.root).start(identity, directory, baseline.spec, provision=True)
         value = value.model_copy(
             update={
                 "state": "running",
+                "pending_action": None,
+                "pending_context": {},
                 "pid": pid,
                 "process_identity": _process_identity(pid),
                 "generation": value.generation + 1,

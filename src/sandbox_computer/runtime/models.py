@@ -46,6 +46,8 @@ class ManagedBaseline(DataModel):
     sha256: dict[str, str]
     created_at: str
     verification: Literal["unverified", "observed"] = "unverified"
+    source_instance_id: str | None = None
+    capture_id: str | None = None
 
 
 class ManagedInstance(DataModel):
@@ -64,6 +66,8 @@ class ManagedInstance(DataModel):
     updated_at: str
     connection: dict[str, str] = Field(default_factory=dict)
     error: str | None = None
+    pending_action: str | None = None
+    pending_context: dict[str, str] = Field(default_factory=dict)
 
 
 class ExecutionResult(DataModel):

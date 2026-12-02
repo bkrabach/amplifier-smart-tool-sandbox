@@ -12,9 +12,9 @@ stop independent work. Avoid paid services or redistribution of OS media.
 
 | Order | Outcome | State | Completion evidence |
 |---|---|---|---|
-| A1 | Connect local discovery, selection and creation | Implemented and live Linux check passed; publishing | Real request creates the eligible pinned local baseline; stale or invented selection cannot launch; retries keep one identity |
-| A2 | Resource, cost, license and host requirements | Implemented with A1; publishing | Hard requirements exclude unsuitable candidates before effects; capacity and declarations remain distinguishable |
-| A3 | Supported interruption recovery | Queued | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
+| A1 | Connect local discovery, selection and creation | Published in 0.2 preview | Real request creates the eligible pinned local baseline; stale or invented selection cannot launch; retries keep one identity |
+| A2 | Resource, cost, license and host requirements | Published in 0.2 preview | Hard requirements exclude unsuitable candidates before effects; capacity and declarations remain distinguishable |
+| A3 | Supported interruption recovery | 0.3 implemented/live Linux checks; publishing; wider matrix continues | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
 | A4 | Real distribution/application journeys | Queued | Ordinary Linux distribution/desktop plus representative macOS/Windows installers, failures, repair, retained evidence and cleanup |
 | A5 | Built-in Windows Sandbox bounded retry | Queued | One fresh bounded pass across Arcade and Alienware-R13; qualify desktop/restrictions/cleanup if successful, otherwise explicitly skip further native work |
 | B1 | Meaningful desktop readiness | Queued | Separate display, OS boot, login and application readiness observations |
