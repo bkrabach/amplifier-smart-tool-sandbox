@@ -194,7 +194,9 @@ def acquire(
         int | None, typer.Option(help="Pinned baseline revision; latest recorded when omitted.")
     ] = None,
     retention: Annotated[str, typer.Option(help="destroy, retain-on-failure, persistent or park.")] = "destroy",
-    network: Annotated[str, typer.Option(help="Required network policy; currently only none is enforceable.")] = "none",
+    network: Annotated[
+        str, typer.Option(help="none (default) or internet-only for an explicitly prepared Linux QEMU proxy baseline.")
+    ] = "none",
     stopped: Annotated[
         bool, typer.Option(help="Clone without starting, for first-boot onboarding or inspection.")
     ] = False,

@@ -7,7 +7,7 @@ import uuid
 from pydantic import Field
 
 from sandbox_computer.capabilities.lifecycle import lifecycle
-from sandbox_computer.providers import saved_state
+from sandbox_computer.providers import network, saved_state
 from sandbox_computer.providers.qmp import QMP
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
@@ -73,8 +73,10 @@ def _artifacts(directory: Path) -> dict[str, int]:
         "capture.qcow2",
         "provider-process.json",
         "tpm-process.json",
+        "network-process.json",
         "provider-process.json.new",
         "tpm-process.json.new",
+        "network-process.json.new",
         "session.json.new",
     ):
         path = directory / name
@@ -339,6 +341,14 @@ def recover(
                 )
             else:
                 connection = {}
+            if value.network == "internet-only":
+                if process.verified(directory, "network-process.json", identity) is None:
+                    raise SandboxComputerError(
+                        "network-gateway-unavailable",
+                        "The existing guest has no verified running restricted gateway.",
+                        "Retain or explicitly discard the instance; no ordinary NAT or replacement helper is started.",
+                    )
+                connection.update(network.prepare_guest(provider, identity, resume=True))
             value = value.model_copy(
                 update={
                     "state": "running",
@@ -381,6 +391,8 @@ def recover(
                 }
             )
             notes.append("Provider absence establishes stopped state only; guest disk consistency is not certified.")
+        if value.state in ("stopped", "suspended", "destroyed") and directory.exists():
+            network.stop(directory, identity)
         value = value.model_copy(
             update={
                 "generation": value.generation + 1,

@@ -16,10 +16,26 @@ def main() -> None:
     parser.add_argument("--guest-agent", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--busybox", type=Path)
+    parser.add_argument(
+        "--network-probe", action="store_true", help="Explicitly add curl, CA roots and a virtual NIC setup"
+    )
     args = parser.parse_args()
     root = args.output / "root"
     root.mkdir(parents=True, exist_ok=False)
-    for name in ["bin", "sbin", "usr/sbin", "proc", "sys", "dev", "tmp", "run", "etc", "workspace", "modules"]:
+    for name in [
+        "bin",
+        "sbin",
+        "usr/sbin",
+        "usr/bin",
+        "proc",
+        "sys",
+        "dev",
+        "tmp",
+        "run",
+        "etc",
+        "workspace",
+        "modules",
+    ]:
         (root / name).mkdir(parents=True, exist_ok=True)
     busybox = args.busybox or Path(shutil.which("busybox") or "/usr/bin/busybox")
     shutil.copyfile(busybox, root / "bin/busybox")
@@ -57,7 +73,39 @@ def main() -> None:
         (root / "bin" / name).symlink_to("busybox")
     shutil.copyfile(args.guest_agent, root / "usr/sbin/qemu-ga")
     (root / "usr/sbin/qemu-ga").chmod(0o755)
-    dependencies = subprocess.check_output(["ldd", str(args.guest_agent)], text=True)
+    binaries = [args.guest_agent]
+    if args.network_probe:
+        curl = Path(shutil.which("curl") or "/usr/bin/curl")
+        shutil.copyfile(curl, root / "bin/curl")
+        (root / "bin/curl").chmod(0o755)
+        binaries.append(curl)
+        python = Path("/usr/bin/python3")
+        shutil.copyfile(python, root / "usr/bin/python3")
+        (root / "usr/bin/python3").chmod(0o755)
+        binaries.append(python)
+        stdlib = Path(
+            subprocess.check_output(
+                [str(python), "-c", "import sysconfig;print(sysconfig.get_path('stdlib'))"], text=True
+            ).strip()
+        )
+        shutil.copytree(
+            stdlib,
+            root / stdlib.relative_to("/"),
+            ignore=shutil.ignore_patterns("__pycache__", "test", "tests", "ensurepip", "site-packages"),
+        )
+        extensions = subprocess.check_output(
+            [
+                str(python),
+                "-c",
+                "import _socket,select,_struct,math,array;print(*[m.__file__ for m in [_socket,select,_struct,math,array] if hasattr(m,'__file__')],sep=chr(10))",
+            ],
+            text=True,
+        ).splitlines()
+        binaries.extend(Path(file) for file in extensions if file)
+        certificates = root / "etc/ssl/certs"
+        certificates.mkdir(parents=True)
+        shutil.copyfile("/etc/ssl/certs/ca-certificates.crt", certificates / "ca-certificates.crt")
+    dependencies = "\n".join(subprocess.check_output(["ldd", str(binary)], text=True) for binary in binaries)
     for path in set(re.findall(r"(/[^\s()]+)", dependencies)):
         source = Path(path)
         if source.is_file():
@@ -96,6 +144,11 @@ mkdir -p /dev/pts
 mount -t devpts pts /dev/pts
 """
     init += "\n".join("insmod " + path for path in modules)
+    if args.network_probe:
+        init += """
+ip link set lo up
+echo nameserver 127.0.0.1 >/etc/resolv.conf
+"""
     init += """
 mdev -s
 mount -t ext4 /dev/vda /workspace

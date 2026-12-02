@@ -12,6 +12,7 @@ import subprocess
 import time
 import uuid
 
+from sandbox_computer.providers import network as network_policy
 from sandbox_computer.providers.qemu import QemuProvider, _run
 from sandbox_computer.providers.tart import TartProvider
 from sandbox_computer.runtime import process
@@ -246,11 +247,11 @@ def _clone_instance(
     state_root: Path | None,
     start: bool,
 ) -> tuple[ManagedInstance, bool]:
-    if network != "none":
+    if network not in ("none", "internet-only"):
         raise SandboxComputerError(
             "unsupported-policy",
-            "Only offline networking is currently enforceable by these providers.",
-            "Request network=none or use a separately verified Internet policy; no NAT fallback is allowed.",
+            "Unknown network policy.",
+            "Request none or the explicitly supported restricted Internet policy; no NAT fallback is allowed.",
         )
     if not operation_id or not owner or retention not in ("destroy", "retain-on-failure", "persistent", "park"):
         raise SandboxComputerError(
@@ -275,6 +276,18 @@ def _clone_instance(
                 )
             return _inspect(store, existing), False
         baseline = store.baseline(baseline_id, revision)
+        if network == "internet-only" and (
+            baseline.spec.provider != "qemu"
+            or baseline.spec.guest_os != "linux"
+            or not baseline.spec.guest_agent
+            or not baseline.spec.network_proxy
+            or not network_policy.supported()
+        ):
+            raise SandboxComputerError(
+                "unsupported-policy",
+                "Restricted Internet requires a disclosed prepared Linux Python3/QGA proxy baseline on Linux QEMU.",
+                "Use that supported path or explicitly request offline networking; no provider or policy fallback occurs.",
+            )
         _verify_baseline(store, baseline)
         value = ManagedInstance(
             id=identity,
@@ -284,6 +297,7 @@ def _clone_instance(
             owner=owner,
             state="creating",
             retention=retention,
+            network=network,
             created_at=now(),
             updated_at=now(),
         )
@@ -411,7 +425,8 @@ def mutate(
                 _verify_baseline(store, baseline)
                 value = _begin(store, value, action, actual.state)
                 store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
-                pid = provider.start(identity, directory, baseline.spec, resume=action == "resume")
+                options = {"policy": value.network} if value.network != "none" else {}
+                pid = provider.start(identity, directory, baseline.spec, resume=action == "resume", **options)
                 value = value.model_copy(
                     update={"pid": pid, "process_identity": _process_identity(pid), "state": "running", "error": None}
                 )
@@ -426,6 +441,15 @@ def mutate(
                         else provider.desktop(identity)
                     )
                     value = value.model_copy(update={"connection": connection})
+                if value.network == "internet-only":
+                    value = value.model_copy(
+                        update={
+                            "connection": {
+                                **value.connection,
+                                **network_policy.prepare_guest(provider, identity, action == "resume"),
+                            }
+                        }
+                    )
                 if action == "resume" and baseline.spec.provider == "qemu":
                     (directory / "session.bin").unlink(missing_ok=True)
                     (directory / "session.json").unlink(missing_ok=True)
@@ -439,6 +463,7 @@ def mutate(
                 value = _begin(store, value, action, actual.state)
                 provider.suspend(identity, directory, baseline.spec)
                 _wait_released(value)
+                network_policy.stop(directory, identity)
                 value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
             elif action == "stop":
                 if actual.state != "running":
@@ -456,6 +481,7 @@ def mutate(
                 value = _begin(store, value, action, actual.state)
                 provider.stop(identity, force=force)
                 _wait_released(value)
+                network_policy.stop(directory, identity)
                 value = value.model_copy(update={"state": "stopped", "pid": None, "process_identity": None})
             elif action == "release":
                 if value.retention == "destroy" or (value.retention == "retain-on-failure" and not failed):
@@ -464,6 +490,7 @@ def mutate(
                     value = _begin(store, value, "suspend", actual.state)
                     provider.suspend(identity, directory, baseline.spec)
                     _wait_released(value)
+                    network_policy.stop(directory, identity)
                     value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
                 else:
                     value = actual
@@ -532,6 +559,7 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
         TartProvider(store.root).destroy(value.id)
     else:
         process.stop_verified(directory, "tpm-process.json", value.id)
+        network_policy.stop(directory, value.id)
     info = directory.stat()
     value = value.model_copy(
         update={

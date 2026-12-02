@@ -1,5 +1,7 @@
 """Private process receipts for reconciling acknowledged and uncertain starts."""
 
+from collections.abc import Callable
+import ctypes
 import hashlib
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import time
 
 from sandbox_computer.schemas import SandboxComputerError
@@ -65,15 +68,28 @@ def boot_identity() -> str | None:
 
 
 def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dict[str, str] | None = None) -> None:
-    started = identity(pid)
-    command = command_hash(pid)
-    boot = boot_identity()
-    if started is None or command is None or boot is None or identity(pid) != started:
-        raise SandboxComputerError(
-            "uncertain-provider-effect",
-            "Provider started but its process identity could not be committed.",
-            "Inspect the retained instance; no replacement process is started automatically.",
-        )
+    deadline = time.monotonic() + 1
+    while True:
+        started = identity(pid)
+        command = command_hash(pid)
+        boot = boot_identity()
+        if (
+            started is not None
+            and command is not None
+            and boot is not None
+            and identity(pid) == started
+            and command_hash(pid) == command
+        ):
+            break
+        if time.monotonic() >= deadline:
+            raise SandboxComputerError(
+                "uncertain-provider-effect",
+                "Provider started but its process identity could not be committed.",
+                "Inspect the retained instance; no replacement process is started automatically.",
+            )
+        # procfs can transiently hide cmdline during exec. Observe the same child;
+        # never repeat spawn while waiting for a stable receipt.
+        time.sleep(0.01)
     value = {
         **(metadata or {}),
         "instance_id": instance_id,
@@ -142,6 +158,38 @@ def verified(directory: Path, name: str, instance_id: str) -> dict | None:
         ) from error
 
 
+def _pidfd_api() -> tuple[Callable[[int], int], Callable[[int, int], None]] | None:
+    """Use libc's named pidfd APIs when portable Python omits their bindings."""
+    import signal
+
+    if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+        return os.pidfd_open, signal.pidfd_send_signal
+    if sys.platform != "linux":
+        return None
+    try:
+        library = ctypes.CDLL(None, use_errno=True)
+        open_fd = library.pidfd_open
+        send = library.pidfd_send_signal
+    except AttributeError:
+        return None
+    open_fd.argtypes = [ctypes.c_int, ctypes.c_uint]
+    open_fd.restype = ctypes.c_int
+    send.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint]
+    send.restype = ctypes.c_int
+
+    def open_process(pid: int) -> int:
+        result = open_fd(pid, 0)
+        if result < 0:
+            raise OSError(ctypes.get_errno(), "pidfd_open failed")
+        return result
+
+    def send_signal(fd: int, number: int) -> None:
+        if send(fd, number, None, 0) < 0:
+            raise OSError(ctypes.get_errno(), "pidfd_send_signal failed")
+
+    return open_process, send_signal
+
+
 def stop_verified(directory: Path, name: str, instance_id: str) -> None:
     """Linux pidfds prevent PID reuse between verification and helper shutdown."""
     import signal
@@ -149,20 +197,36 @@ def stop_verified(directory: Path, name: str, instance_id: str) -> None:
     value = verified(directory, name, instance_id)
     if value is None:
         return
-    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+    api = _pidfd_api()
+    if api is None:
         raise SandboxComputerError(
             "resource-release-unverified",
             "A verified helper remains alive without an atomic process handle.",
             "Keep its owned state and stop it through the provider; no numeric PID is killed.",
         )
     try:
-        fd = os.pidfd_open(value["pid"])
+        fd = api[0](value["pid"])
     except ProcessLookupError:
         return
+    except OSError as error:
+        raise SandboxComputerError(
+            "resource-release-unverified",
+            "The kernel refused an atomic helper process handle.",
+            "Preserve its owned state and inspect pidfd support/permissions; no numeric PID fallback is used.",
+        ) from error
     try:
         if verified(directory, name, instance_id) is None:
             return
-        signal.pidfd_send_signal(fd, signal.SIGTERM)
+        try:
+            api[1](fd, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        except OSError as error:
+            raise SandboxComputerError(
+                "resource-release-unverified",
+                "Atomic helper shutdown was refused.",
+                "Preserve its owned state and inspect process permissions before explicit recovery.",
+            ) from error
         deadline = time.monotonic() + 10
         while alive(value["pid"], value["identity"]):
             if time.monotonic() > deadline:

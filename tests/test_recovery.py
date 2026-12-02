@@ -317,7 +317,8 @@ def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(
     assert calls == ["clone"]
 
 
-def test_registry_upgrade_preserves_consistent_private_backup(tmp_path):
+@pytest.mark.parametrize("version", [0, 3])
+def test_registry_upgrade_preserves_consistent_private_backup(tmp_path, version):
     import sqlite3
     import stat
 
@@ -326,13 +327,34 @@ def test_registry_upgrade_preserves_consistent_private_backup(tmp_path):
     with sqlite3.connect(root / "registry.sqlite3") as db:
         db.execute("CREATE TABLE legacy_notes (note TEXT)")
         db.execute("INSERT INTO legacy_notes VALUES ('preserved record')")
+        db.execute(f"PRAGMA user_version={version}")
     store = Store(root)
-    backup = root / "registry-v0-before-v3.sqlite3"
+    backup = root / f"registry-v{version}-before-v4.sqlite3"
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
     with sqlite3.connect(backup) as db:
         assert db.execute("SELECT note FROM legacy_notes").fetchone()[0] == "preserved record"
     with store.connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+
+
+def test_new_offline_spec_default_preserves_pre_network_saved_signature(managed_recovery):
+    import hashlib
+    import json
+    import platform
+
+    state, _, _, _, binary = managed_recovery
+    spec = Store(state).baseline("test").spec
+    old_spec = spec.model_dump(mode="json")
+    del old_spec["network_proxy"]
+    previous = {
+        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "host_architecture": platform.machine(),
+        "host_kernel": platform.release(),
+        "boot_spec": old_spec,
+    }
+    expected = hashlib.sha256(json.dumps(previous, sort_keys=True).encode()).hexdigest()
+    assert saved_state.signature(str(binary), spec) == expected
+    assert saved_state.signature(str(binary), spec.model_copy(update={"network_proxy": True})) != expected
 
 
 def test_newer_registry_is_not_modified_by_older_code(tmp_path):

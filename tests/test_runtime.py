@@ -192,6 +192,28 @@ def test_network_request_is_rejected_before_managed_effects(managed):
     assert not calls
 
 
+def test_internet_requires_disclosed_runtime_and_does_not_change_default_policy(managed, monkeypatch):
+    root, spec, _, _, calls = managed
+    monkeypatch.setattr(lifecycle.network_policy, "supported", lambda: True)
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.acquire("probe", "unprepared-network", "alice", network="internet-only", state_root=root)
+    assert failed.value.code == "unsupported-policy"
+    assert not calls
+    lib.baseline_import("prepared-proxy", spec.model_copy(update={"network_proxy": True}), root)
+    online = lib.acquire(
+        "prepared-proxy", "declared-online", "alice", network="internet-only", start=False, state_root=root
+    )
+    assert online.network == "internet-only"
+    assert (
+        lib.acquire(
+            "prepared-proxy", "declared-online", "alice", network="internet-only", start=False, state_root=root
+        ).id
+        == online.id
+    )
+    offline = lib.acquire("prepared-proxy", "explicit-offline-default", "alice", start=False, state_root=root)
+    assert offline.network == "none"
+
+
 @pytest.mark.parametrize("name", ["../escape", "UPPER", "a/b", "a" * 81])
 def test_invalid_managed_ids_are_named_failures(tmp_path, name):
     with pytest.raises(SandboxComputerError) as bad:

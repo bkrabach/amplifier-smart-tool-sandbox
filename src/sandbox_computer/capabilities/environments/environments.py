@@ -13,6 +13,7 @@ import uuid
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.sources.sources import SourceRecord, resolve_source
 from sandbox_computer.capabilities.validate.validate import RELEASE_SELECTORS, validate_request
+from sandbox_computer.providers import network
 from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
 from sandbox_computer.runtime.store import Store, now
 from sandbox_computer.schemas import (
@@ -22,6 +23,7 @@ from sandbox_computer.schemas import (
     EnvironmentRequest,
     Inventory,
     Operation,
+    Restriction,
     SandboxComputerError,
     ValidationReport,
 )
@@ -242,6 +244,21 @@ def inventory(state_root: Path | None = None) -> Inventory:
         if binary and versions.get(binary) is None:
             missing.append("provider version could not be observed")
         approval = _approval(store, baseline)
+        restrictions: list[Restriction] = [
+            "no-host-mounts",
+            "no-host-credentials",
+            "no-host-privileged-interfaces",
+            "deny-host-lan",
+            "deny-network",
+        ]
+        if (
+            spec.provider == "qemu"
+            and spec.guest_os == "linux"
+            and spec.guest_agent
+            and spec.network_proxy
+            and network.supported()
+        ):
+            restrictions.append("internet-only")
         candidates.append(
             Candidate(
                 id=f"{baseline.id}-r{baseline.revision}",
@@ -259,13 +276,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 no_charge=approval.get("no_charge") is True,
                 license_eligible=approval.get("license_eligible") is True,
                 operations=operations,
-                restrictions=[
-                    "no-host-mounts",
-                    "no-host-credentials",
-                    "no-host-privileged-interfaces",
-                    "deny-host-lan",
-                    "deny-network",
-                ],
+                restrictions=restrictions,
                 missing_prerequisites=missing,
                 distribution=spec.distribution,
                 memory_mb=spec.memory_mb,

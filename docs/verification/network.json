@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-02",
+  "release": "0.6.0-preview-candidate",
+  "automated_tests": 200,
+  "scope": "Linux ARM64 instrumented qualification appliance on Linux ARM64/QEMU8.2.2/KVM; not a distribution or desktop compatibility claim",
+  "configuration": {
+    "memory_mb": 512,
+    "cpus": 1,
+    "nic": false,
+    "host_tcp_listener": false,
+    "host_mounts": false,
+    "forwarded_credentials": false,
+    "prepared_guest": "disclosed QGA/Python3/curl/CA roots; network_proxy=true",
+    "proxy": "guest-loopback SOCKS5, public IPv4 TCP80/443 only",
+    "qemu_process_filters": "obsolete/elevateprivileges/spawn/resourcecontrol=deny"
+  },
+  "observed": [
+    "HTTPS certificate validation and known Example Domain content passed",
+    "three simultaneous HTTPS/content checks passed",
+    "15 proxy/address/direct/alternate-proxy attempts failed",
+    "self-tested host canary received no guest connections",
+    "only guest loopback interface present",
+    "suspend released gateway",
+    "resume kept original boot identity and restored HTTPS",
+    "gateway loss denied traffic without NIC or routing fallback",
+    "cold restart changed boot identity and kept disk fixture",
+    "HTTPS after cold restart passed",
+    "test guest/gateway destroyed",
+    "protected baseline full hashes unchanged"
+  ],
+  "regression_checks": [
+    "all DNS answers validated and numeric destination pinned",
+    "mixed public/private DNS refused",
+    "host/private/metadata/mapped IPv6/alternate numeric destinations denied",
+    "BIND/UDPASSOC/IPv6 requests refused",
+    "concurrent framed streams and half-close contents checked independently",
+    "oversized frame rejected before payload read",
+    "portable-Python libc pidfd cleanup of real owned process",
+    "v3 metadata upgrade backup and incompatible-reader fence",
+    "offline saved-state signatures preserved"
+  ],
+  "limits": [
+    "candidate installed connected-request and final CI/release checks still in progress",
+    "explicit guest-only clock correction was required after TLS initially reported not-yet-valid; certificate validation never disabled",
+    "only declared prepared Linux/QEMU path qualified; clean desktops/Tart/native Windows remain offline",
+    "external TCP sessions do not survive suspend; no request replay",
+    "no independent security or host-denial-of-service audit",
+    "host-side harness authority remains outside guest protection",
+    "atomic concurrent-mutation staging and stronger autonomous threat profiles remain in backlog"
+  ],
+  "evidence": "Private exact receipts/identities retained separately; public reproduction in docs/network.md. No guest images, control addresses or credentials published."
+}

@@ -54,7 +54,9 @@ managed QEMU/Tart paths. See [the researched provider notes](windows-sandbox.md)
 
 ## Limits
 
-Offline is the only implemented network policy. Internet-only requests fail.
+Offline is the default. Linux QEMU can use an explicitly prepared Python3/QGA
+proxy runtime for restricted public IPv4 web access; no virtual NIC is added.
+Other guests/hosts remain offline. See [network setup and limits](network.md).
 Saved sessions depend on compatible provider versions, hardware and configuration;
 never relabel stop as suspend. Imported preparation labels are declarations until
 verified. The [preview record](verification/preview.json) describes actual coverage.

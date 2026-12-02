@@ -115,3 +115,18 @@ Each observation is durable and names the exact baseline, instance and provider
 run. History returns the latest 20 with provider-generation applicability, not a
 new readiness assertion. Even matching provider identity cannot detect a guest-
 initiated reboot or later app failure. Recheck before relying on readiness.
+
+## Restricted guest web access
+
+Import a deliberately prepared Linux QEMU baseline with `guest_agent=True`,
+`network_proxy=True` and guest `/usr/bin/python3`. After exact-revision eligibility
+approval, use `launch(EnvironmentRequest(..., network="internet-only"), ...)` or
+`acquire(..., network="internet-only")`. The returned connection names the guest
+SOCKS5 proxy. Configure guest applications for proxy-side DNS; the host gateway
+independently checks destinations. No network allowance is captured into a new
+instance. Offline remains the default. See [setup, protocol and limits](network.md).
+
+Version0.6 upgrades metadata to registry format4 after private backup; older
+versions must not open it. Offline saved-state signatures remain compatible;
+restricted-network saves also bind the exact helper code. External TCP sessions
+are not preserved across suspend. A failed gateway leaves no direct route.

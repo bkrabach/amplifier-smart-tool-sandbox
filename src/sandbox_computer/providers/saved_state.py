@@ -14,12 +14,19 @@ from sandbox_computer.schemas import SandboxComputerError
 
 
 def signature(binary: str, spec: BootSpec, executable_digest: str | None = None) -> str:
+    boot_spec = spec.model_dump(mode="json")
+    if not spec.network_proxy:
+        boot_spec.pop("network_proxy", None)  # Preserve offline signatures from registry v3.
     value = {
         "binary_sha256": executable_digest or digest(Path(binary)),
         "host_architecture": platform.machine(),
         "host_kernel": platform.release(),
-        "boot_spec": spec.model_dump(mode="json"),
+        "boot_spec": boot_spec,
     }
+    if spec.network_proxy:
+        value["network_runtime"] = {
+            name: digest(Path(__file__).with_name(name)) for name in ("network_stream.py", "network.py", "gateway.py")
+        }
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
