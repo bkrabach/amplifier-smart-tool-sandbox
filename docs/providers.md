@@ -9,7 +9,8 @@ implicitly. Observe host licensing and capacity requirements before use.
 Install QEMU system binaries and qemu-img using your OS package manager. Native
 Linux execution needs read/write access to /dev/kvm. The adapter accepts explicit
 KVM, HVF or TCG choices; emulation is never a fallback. Linux KVM is exercised;
-HVF and TCG are not yet qualified.
+Cross-architecture Linux TCG boot, disk, process/RAM continuity and cleanup are
+now checked; HVF remains unqualified. See [the platform assessment](platform-assessment.md).
 
 Import a standalone disk and/or explicit boot media with a BootSpec JSON file.
 Use `sandbox-computer baseline-import --help` for fields. Protect source disks;
@@ -23,7 +24,8 @@ separate read-only UEFI code and per-instance writable VARS, plus an owned swtpm
 software TPM. Supply `firmware`, `firmware_vars`, `disk_bus="sata"`, `tpm=true`,
 `disk_size_gb` and official installation media. Optional `answer_iso` inputs are
 explicit preparation, never hidden helpers. A stopped capture strips installation
-media and copies current VARS/TPM state. This path is still being qualified.
+media and copies current VARS/TPM state. A Windows desktop, private TPM,7-Zip installation/repair and prepared clone were
+checked; broader recovery, licensing and guest coverage remain separate.
 
 ## Tart on Apple Silicon macOS
 

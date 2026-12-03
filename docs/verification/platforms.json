@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-02",
+  "release": "0.13.0-preview",
+  "scope": "C4 platform assessment and actual x86-64 TCG guest on ARM64 Linux; installed0.12 library core8, same runtime in0.13",
+  "tcg_live": {
+    "outcome": "passed",
+    "explicit_emulated_selection_and_native_refusal": true,
+    "real_guest_x86_architecture_loopback_and_disk_roundtrip": true,
+    "suspend_provider_process_released": true,
+    "saved_boot_process_and_live_ram_counter_preserved": true,
+    "explicit_cold_restart_disk_retained_ram_absent": true,
+    "all_protected_baselines_unchanged": true,
+    "new_vm_destroyed": true,
+    "guest": "Instrumented x86-64 Linux initramfs,512MiB,1vCPU,explicitTCG; no Python/desktop",
+    "network": "No physical NIC/assigned external address/route; down software tunl0 and loopback present",
+    "retained_fixture_findings": [
+      "Kernel exposes unconfigured down software tunl0, with no physical net device or address/route; original only-lo fixture expectation was too narrow.",
+      "BusyBox nohup applet is absent; first counter helper failed before starting. Explicit existing setsid applet now starts an isolated guest-only counter with its own PID receipt. No guest package installed."
+    ]
+  },
+  "single_run_seconds": {
+    "launch_agent_ready_seconds": 17.960335596930236,
+    "suspend_seconds": 0.7389012966305017,
+    "resume_seconds": 0.7347708330489695
+  },
+  "timing_scope": "Single qualification values; repeated performance/usability measurements are a separate next outcome",
+  "prerequisite_assessment": {
+    "available_mac": "Apple Silicon,Hypervisor.framework available,QEMU absent; little disk headroom above12GiB preservation floor",
+    "windows_hosts": "Both inspected hosts x86-64; QEMUx86/ARM binaries absent; no guest/session/feature/reboot changes",
+    "windows_arm": "Official ARM ISO options researched; no qualified local adapter/provider/media/capacity combination available",
+    "intel_macos": "No Intel Apple host available",
+    "persistent_windows_host": "Managed registry/process/filesystem primitives currently POSIX; no native persistent adapter qualification",
+    "native_windows_sandbox": "Bounded prior retry finished; no new retries/repairs"
+  },
+  "claims_not_made": [
+    "Emulated desktop/Windows/macOS support",
+    "HVF or WHPX runtime qualification",
+    "Application translation as native guest coverage",
+    "Hostile-guest certification or universal saved-state compatibility"
+  ],
+  "reproduction": "docs/platform-assessment.md; docs/qualification.md; private exact artifacts/receipts remain excluded",
+  "final_installed_013_x86_tcg_boot_execution_cleanup": "passed",
+  "distribution_checks": {
+    "linux_tests": 281,
+    "same_runtime_macos_previous_release_passed": 279,
+    "macos_linux_only_skips": 2,
+    "hooks_lint_types": "passed",
+    "all_installed_help_library_cli": "passed",
+    "conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    },
+    "public_source_history_privacy": "passed",
+    "site_responsive_copy_nojs": "passed",
+    "private_original_hashes": 16
+  }
+}

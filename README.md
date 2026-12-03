@@ -47,6 +47,7 @@ desktop readiness remain separate observations.
 |---|---|---|
 | Linux ARM64 / KVM | Process/RAM continuity, cold restart, independent clone, bounded staging, negative network/path/ownership checks | Full interruption matrix and malicious-guest escape resistance |
 | Linux x86-64 / KVM | Probe continuity/cleanup plus official Ubuntu desktop install, real package failure/repair and captured clone | Application journeys and wider recovery |
+| Linux ARM64 host / x86-64 TCG | Actual x86 CPU, disk checks, saved process/RAM, cold restart and cleanup | Instrumented Linux fixture only; no emulated desktop/Windows claim |
 | Apple Silicon / Tart | Actual desktop, Firefox signing/GUI fixture, retained CLI failure, prepared clone, saved process/RAM and resource release | Broader applications and recovery cases |
 | Windows x86-64 / KVM | Actual installed desktop, ready TPM, 7-Zip privilege failure/repair/round trip and prepared clone; RAM continuity | Broader applications and recovery; expired evaluation watermark observed |
 | Built-in Windows Sandbox | Restricted native desktop, guest commands and narrow offline checks on one host | Modern client became unhealthy after close; [experimental provider and manual path](docs/windows-sandbox.md) |
@@ -61,7 +62,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 ## How to use it
 
 - [Library reference](docs/01-library.md) and [CLI reference](docs/02-cli.md)
-- [Providers and prerequisites](docs/providers.md)
+- [Providers and prerequisites](docs/providers.md) and [platform assessment](docs/platform-assessment.md)
 - [Built-in Windows Sandbox](docs/windows-sandbox.md)
 - [Ownership leases and accepted handoff](docs/ownership.md)
 - [Baseline evidence, private identity and maintenance](docs/baselines.md)
