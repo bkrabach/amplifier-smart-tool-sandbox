@@ -15,7 +15,8 @@ local known_hosts and identity_file, absolute remote executable and state_root,
 and expected_host_id(the independently verified persistent remote registry ID).
 Use an already authenticated/pinned host. No trust-on-first-use bootstrap exists.
 Local key/trust files must be owned regular files, not symlinks or writable by
-others. Simple known-hosts paths without SSH expansion tokens are required.
+others. Simple trust/key paths without SSH expansion tokens are required (including
+percent, dollar, tilde, braces, quotes and backslash).
 Never commit real profiles, keys, operational responses or host addresses.
 
 Only adapter_call's closed deterministic union is dispatched. The command has

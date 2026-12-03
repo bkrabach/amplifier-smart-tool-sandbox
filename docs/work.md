@@ -11,6 +11,22 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Prioritized preview delivery complete
+
+All22 outcomes in the authorized backlog have delivered preview paths or completed
+bounded assessments, published in increments through0.18. This includes the
+explicitly closed native Windows retry and individual unavailable-provider
+assessments. It does not claim universal OS/application compatibility, a complete
+provider interruption matrix or hostile-guest escape resistance. Those material
+limits stay in the platform/policy evidence.
+
+Final checks include325 Linux tests, installed artifacts and help, Smart Tools
+conformance17/0/0, original private export/snapshot hashes, sanitized source/artifact/
+history and responsive website checks. Exact PR/main three-OS CI and anonymous
+release/Pages verification gate each public release. Test guests were explicitly
+removed; useful private baseline/checkpoint images and historical records remain.
+Original chats, Pages and verbatim private source exports were preserved.
+
 ## Increment 0.18
 
 Explicit trusted SSH profiles route the closed deterministic library boundary,
@@ -51,8 +67,8 @@ journals, live read-only reports and no replay of interrupted work. Capture keep
 protected private prepared images; failed readiness/cleanup retains the exact guest.
 Public caller probes and process-death/display-observer harnesses are available.
 
-Installed3-trial KVM and TCG headless series,3Ubuntu capture/continuity trials,
-3fresh visually admitted/reviewed Ubuntu desktops and a separate public visual
+Installed three-trial KVM and TCG headless series, three Ubuntu capture/continuity trials,
+three fresh visually admitted/reviewed Ubuntu desktops and a separate public visual
 harness smoke passed. Verified desktop frames took31.5-37.5s in that prepared
 configuration, including integrity/clone/boot and observation overhead. Public
 interruption qualification killed a real caller after one guest write, refused

@@ -1,7 +1,7 @@
 {
   "release": "0.18.0",
   "observed_at": "2026-12-02",
-  "status": "candidate-installed-functional-checks-passed-protected-hash-gate-pending",
+  "status": "installed-live-checked",
   "configuration": "Linux ARM64 caller to Linux x86-64 QEMU10.2.3/KVM, prepared512MiB instrumented Linux guest; separate macOS ARM64 discovery-only destination",
   "verified": [
     "Pinned OpenSSH key, registry identity and exact version refusals before domain effects; direct database hash independently unchanged",
@@ -11,7 +11,9 @@
     "Guest interface observations show no physical/external device/address/route; one inactive software IPIP tunnel is disclosed",
     "Remote suspend/resume retains boot/RAM proof and releases provider process; explicit cold restart retains disk proof and loses RAM-only proof",
     "Explicit remote test guest cleanup",
-    "macOS installed SSH inventory and deterministic policy through an isolated empty registry; no VM or existing runtime registry access; free-space floor retained"
+    "macOS installed SSH inventory and deterministic policy through an isolated empty registry; no VM or existing runtime registry access; free-space floor retained",
+    "Durable full verification of all17 protected destination baseline revisions completed in229.65seconds; no new test VMs remained",
+    "SSH trust/key paths containing environment, tilde, percent or other expansion tokens refuse before connection"
   ],
   "retained_findings": [
     "The first independent hash helper itself initialized Store bookkeeping before reading. It was corrected to hash directly before Store construction; the negative handshake check then passed. No launch had been attempted.",
@@ -25,5 +27,5 @@
     "Guest lifecycle qualification is the stated Linux fixture only; macOS destination is discovery-only",
     "Incus/libvirt/WHPX/Hyper-V and other provider paths remain separately assessed, unimplemented or unavailable as documented"
   ],
-  "automated_tests": 321
+  "automated_tests": 325
 }

@@ -17,7 +17,8 @@ automatic fingerprint acceptance. A new/unknown mapping must be verified before
 adding it. Do not commit real profiles, addresses, keys or responses.
 
 Local trust/key files must be owned regular files, not symlinks or writable by
-others. Use simple paths without whitespace, percent, quote or backslash expansion.
+others. Use simple literal paths without whitespace or SSH expansion tokens (including
+percent, dollar, tilde, braces, quotes and backslash).
 The remote executable/state paths may contain spaces and are shell-quoted as
 literal arguments; no arbitrary remote command template is accepted. Profile
 labels select a route while returned inventory preserves original host IDs.

@@ -18,6 +18,7 @@ CAPABILITIES = (
         "Call a closed library operation on an explicitly pinned trusted SSH host.",
         False,
         "capabilities/remote/skills/skill_remote_call.md",
+        resources=("capabilities/remote/remote.py",),
     ),
     Capability(
         "remote-serve",
@@ -48,6 +49,7 @@ CAPABILITIES = (
         "Dispatch a closed deterministic operation with startup-bound owner and state.",
         False,
         "capabilities/adapter/skills/skill_adapter_call.md",
+        resources=("capabilities/adapter/adapter.py",),
     ),
     Capability(
         "serve-mcp",

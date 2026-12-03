@@ -42,11 +42,11 @@ class RemoteProfile(DataModel):
 
 
 def _local_file(path):
-    if not path.is_absolute() or path.is_symlink() or any(c.isspace() or c in '%"\\' for c in str(path)):
+    if not path.is_absolute() or path.is_symlink() or any(c.isspace() or c in '%"\\$~{}' for c in str(path)):
         raise SandboxComputerError(
             "remote-trust-invalid",
-            "SSH trust/key paths must be absolute regular files.",
-            "Use explicit owned files; no TOFU, symlink or config inheritance.",
+            "SSH trust/key paths must be literal absolute regular files.",
+            "Use owned paths without symlinks, whitespace or SSH expansion tokens.",
         )
     try:
         info = path.stat()

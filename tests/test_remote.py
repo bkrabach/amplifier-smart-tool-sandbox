@@ -80,6 +80,17 @@ def test_ssh_config_is_closed_and_remote_command_quotes_literal_owner(profile):
     assert failure.value.code == "remote-trust-invalid"
 
 
+@pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX SSH trust")
+@pytest.mark.parametrize("name", ["trust-${HOME}", "trust-%h", "key~name", "key{var}"])
+def test_existing_literal_files_cannot_trigger_ssh_path_expansion(profile, name):
+    path = profile.known_hosts.parent / name
+    path.write_text("synthetic-only")
+    path.chmod(0o600)
+    with pytest.raises(SandboxComputerError) as failure:
+        remote.command(profile.model_copy(update={"known_hosts": path}), "me")
+    assert failure.value.code == "remote-trust-invalid"
+
+
 @pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX SSH transport")
 def test_client_preserves_hard_host_scope_and_named_errors(profile, monkeypatch):
     seen = []

@@ -4,7 +4,8 @@ A library and CLI for disposable guest computers, desktop installer checks and
 bounded agent experiments. Start from a protected baseline, use an independent
 instance, then discard it or keep a session where the provider supports it.
 
-**Early preview:** supported paths have configuration-specific evidence; broader
+**Early preview:** the [prioritized delivery](docs/backlog.md) is complete.
+Supported paths have configuration-specific evidence; broader
 platform and security qualification remain open.
 [Explore the project](https://bkrabach.github.io/amplifier-smart-tool-sandbox/)
 or read [dated evidence](docs/verification/README.md), [current work](docs/work.md) and
