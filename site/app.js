@@ -20,3 +20,21 @@ if (button && command && status) {
     }
   });
 }
+
+const video = document.getElementById("intro-video");
+const captionButton = document.getElementById("video-captions");
+if (video && captionButton && video.textTracks.length) {
+  const captions = video.textTracks[0];
+  captions.mode = "disabled";
+  captionButton.hidden = false;
+  const syncCaptions = () => {
+    const enabled = captions.mode === "showing";
+    captionButton.setAttribute("aria-pressed", String(enabled));
+    captionButton.textContent = enabled ? "Captions: on" : "Captions: off";
+  };
+  captionButton.addEventListener("click", () => {
+    captions.mode = captions.mode === "showing" ? "disabled" : "showing";
+    syncCaptions();
+  });
+  video.textTracks.addEventListener("change", syncCaptions);
+}

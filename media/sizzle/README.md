@@ -1,5 +1,8 @@
 # Sandbox Computer in 75 seconds
 
+This is the earlier introduction, retained with its original downloads and source.
+The website now features the [60-second story](../sizzle-60s/README.md).
+
 A short introduction for people who want to test software, try AI-assisted work
 or keep useful test setups without rebuilding them each time.
 
@@ -7,7 +10,7 @@ or keep useful test setups without rebuilding them each time.
 
 [![Sandbox Computer: a fresh computer for your next experiment](poster.webp)](https://github.com/bkrabach/amplifier-smart-tool-sandbox/releases/download/v0.21.0/sandbox-computer-sizzle-75s-1080p.mp4)
 
-[Watch on the project website](https://bkrabach.github.io/amplifier-smart-tool-sandbox/#intro-video) ·
+[Watch the current film on the project website](https://bkrabach.github.io/amplifier-smart-tool-sandbox/#intro-video) ·
 [Full text version with visual notes](transcript.md)
 
 ## Share it
