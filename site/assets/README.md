@@ -10,3 +10,9 @@ Apple/macOS names, UI and wallpaper belong to Apple; inclusion documents observe
 behavior and implies no affiliation. No host desktop or private credential is shown.
 
 mark.svg is original project geometry authored for this preview.
+
+The captioned sandbox-computer-sizzle.mp4 and its sizzle-poster.webp introduce the
+0.21 preview. They use project test-desktop stills and labeled workflow
+illustrations. Narration is synthetic; the instrumental music is an original
+composition. Full production source, transcript and credits are in
+[media/sizzle](../../media/sizzle/README.md). No automatic playback or tracking is added.

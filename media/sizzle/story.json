@@ -1,0 +1,94 @@
+{
+  "title": "A fresh computer for your next experiment",
+  "product": "Sandbox Computer",
+  "version": "0.21.0",
+  "format": "1920x1080, 30 fps, open captions",
+  "audience": "People evaluating software and AI tools, with setup help from a technical teammate where needed",
+  "scenes": [
+    {
+      "id": "hook",
+      "title": "Works on your machine.",
+      "second": "Try it on a clean one.",
+      "sentences": [
+        "An app can work on your computer, and still fail on a clean one."
+      ],
+      "note": "Workflow illustration"
+    },
+    {
+      "id": "meet",
+      "title": "Meet your next",
+      "second": "test computer.",
+      "sentences": [
+        "Meet Sandbox Computer: separate test computers for the things you want to try."
+      ],
+      "note": "Actual macOS test desktop · still image"
+    },
+    {
+      "id": "clean",
+      "title": "Start clean.",
+      "second": "See what’s missing.",
+      "sentences": [
+        "Choose a clean starting image, or one with your test tools already installed.",
+        "Find missing dependencies and permission problems before your users do."
+      ],
+      "note": "Clean and prepared starting points stay distinct · workflow illustration"
+    },
+    {
+      "id": "desktops",
+      "title": "Real desktops.",
+      "second": "Supported setups.",
+      "sentences": [
+        "Open Mac, Windows, and Linux desktops on supported hardware.",
+        "Windows Sandbox offers eligible Windows users a quick, disposable desktop."
+      ],
+      "note": "Actual test desktop stills · hardware, media and engine requirements apply"
+    },
+    {
+      "id": "agent",
+      "title": "Give AI a place",
+      "second": "to try things.",
+      "sentences": [
+        "Give an AI a separate place to experiment, with scoped access and results you can review."
+      ],
+      "note": "AI tasks need prepared Linux and an AI provider account. · Workflow illustration"
+    },
+    {
+      "id": "keep",
+      "title": "Keep a failure.",
+      "second": "Reuse a good setup.",
+      "sentences": [
+        "Keep a failed test to investigate.",
+        "Turn a useful setup into a reusable starting point, or discard the test copy."
+      ],
+      "note": "Starting images stay protected · workflow illustration"
+    },
+    {
+      "id": "save",
+      "title": "Save the session.",
+      "second": "Pick up later.",
+      "sentences": [
+        "On supporting paths, save the running session, free up memory and CPU, then return to the same work."
+      ],
+      "note": "Requires a compatible setup. Windows Sandbox has no saved sessions. · Illustration"
+    },
+    {
+      "id": "portable",
+      "title": "For people.",
+      "second": "For your agent.",
+      "sentences": [
+        "Open source. Local-first.",
+        "Use it yourself, or connect the agent tools you already use."
+      ],
+      "note": "Python library · command line · optional MCP integration"
+    },
+    {
+      "id": "close",
+      "title": "A fresh computer",
+      "second": "for your next experiment.",
+      "sentences": [
+        "Explore the early command-line preview of Sandbox Computer."
+      ],
+      "note": "Early preview. Options depend on hardware and OS/engine terms. AI usage may incur charges."
+    }
+  ]
+}

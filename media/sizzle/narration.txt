@@ -1,0 +1,17 @@
+An app can work on your computer, and still fail on a clean one.
+
+Meet Sandbox Computer: separate test computers for the things you want to try.
+
+Choose a clean starting image, or one with your test tools already installed. Find missing dependencies and permission problems before your users do.
+
+Open Mac, Windows, and Linux desktops on supported hardware. Windows Sandbox offers eligible Windows users a quick, disposable desktop.
+
+Give an AI a separate place to experiment, with scoped access and results you can review.
+
+Keep a failed test to investigate. Turn a useful setup into a reusable starting point, or discard the test copy.
+
+On supporting paths, save the running session, free up memory and CPU, then return to the same work.
+
+Open source. Local-first. Use it yourself, or connect the agent tools you already use.
+
+Explore the early command-line preview of Sandbox Computer.

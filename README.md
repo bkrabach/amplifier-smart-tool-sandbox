@@ -10,6 +10,9 @@ there is no graphical setup app yet. Work with a technical teammate if needed.
 [See the preview](https://bkrabach.github.io/amplifier-smart-tool-sandbox/) ·
 [Plan your first test](docs/getting-started.md) · [Compare all options](docs/options.md)
 
+[Watch the 75-second introduction](https://bkrabach.github.io/amplifier-smart-tool-sandbox/#intro-video)
+(with narration and visible captions).
+
 ## What can I use?
 
 | Your computer | Test computer | What has passed |

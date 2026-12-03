@@ -1,0 +1,51 @@
+1
+00:00:00,250 --> 00:00:03,463
+An app can work on your computer, and still fail on a clean one.
+
+2
+00:00:06,750 --> 00:00:11,141
+Meet Sandbox Computer: separate test computers for the things you want to try.
+
+3
+00:00:12,750 --> 00:00:16,943
+Choose a clean starting image, or one with your test tools already installed.
+
+4
+00:00:17,093 --> 00:00:21,266
+Find missing dependencies and permission problems before your users do.
+
+5
+00:00:22,250 --> 00:00:26,081
+Open Mac, Windows, and Linux desktops on supported hardware.
+
+6
+00:00:26,231 --> 00:00:31,139
+Windows Sandbox offers eligible Windows users a quick, disposable desktop.
+
+7
+00:00:33,250 --> 00:00:38,608
+Give an AI a separate place to experiment, with scoped access and results you can review.
+
+8
+00:00:41,250 --> 00:00:43,225
+Keep a failed test to investigate.
+
+9
+00:00:43,375 --> 00:00:48,186
+Turn a useful setup into a reusable starting point, or discard the test copy.
+
+10
+00:00:49,250 --> 00:00:55,214
+On supporting paths, save the running session, free up memory and CPU, then return to the same work.
+
+11
+00:00:58,250 --> 00:01:00,334
+Open source. Local-first.
+
+12
+00:01:00,484 --> 00:01:04,058
+Use it yourself, or connect the agent tools you already use.
+
+13
+00:01:05,008 --> 00:01:08,424
+Explore the early command-line preview of Sandbox Computer.
