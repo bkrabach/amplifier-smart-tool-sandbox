@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -184,7 +185,7 @@ def test_uncommitted_import_does_not_replay_or_delete_partial_effects(source, mo
     assert calls == ["fetch"]
 
 
-def test_retained_catalog_and_changed_seed_are_not_trusted_silently(source):
+def test_retained_catalog_and_changed_declarations_are_not_trusted_silently(source):
     root, _store, record, _spec, calls = source
     run(source)
     with pytest.raises(SandboxComputerError) as conflict:
@@ -289,3 +290,51 @@ def test_observed_source_requirement_rejects_plain_operator_declaration():
         request, Inventory(kind="test", candidates=[candidate.model_copy(update={"source_identity_observed": True})])
     )
     assert report.eligible[0].id == "plain"
+
+
+@pytest.mark.parametrize("kind", ["link", "fifo", "oversized"])
+def test_catalog_special_files_and_oversize_fail_without_blocking(source, kind):
+    root, _store, record, _spec, calls = source
+    path = root / "sources" / (record.catalog_sha256 + ".catalog")
+    original = path.read_bytes()
+    path.unlink()
+    if kind == "link":
+        saved = path.with_suffix(".saved")
+        saved.write_bytes(original)
+        path.symlink_to(saved)
+    elif kind == "fifo":
+        os.mkfifo(path)
+    else:
+        with path.open("wb") as stream:
+            stream.truncate(32 * 1024**2 + 1)
+    with pytest.raises(SandboxComputerError) as unsafe:
+        run(source, "plan")
+    assert unsafe.value.code == "source-provenance-invalid"
+    assert not calls
+
+
+@pytest.mark.parametrize("declaration", ["false", 1])
+def test_license_declarations_require_actual_booleans(source, declaration):
+    with pytest.raises(SandboxComputerError) as license_error:
+        run(source, license_eligible=declaration)
+    assert license_error.value.code == "onboarding-license-required"
+    assert not source[-1]
+
+
+def test_changed_explicit_seed_cannot_reuse_an_operation(source):
+    root, _store, record, spec, calls = source
+    seed = root / "private-seed.iso"
+    seed.write_bytes(b"explicit fixture seed version one")
+    prepared = spec.model_copy(update={"answer_iso": seed, "deviations": ["Explicit synthetic seed fixture"]})
+
+    def invoke():
+        return lib.source_onboard(
+            record, "cloud", "seed-op", prepared, True, True, "Synthetic private use", "apply", root
+        )
+
+    invoke()
+    seed.write_bytes(b"changed explicit seed")
+    with pytest.raises(SandboxComputerError) as changed:
+        invoke()
+    assert changed.value.code == "operation-conflict"
+    assert calls == ["fetch", "import"]

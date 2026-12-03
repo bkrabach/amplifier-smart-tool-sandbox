@@ -45,6 +45,14 @@ separate from package installation; QGA's static unit can start when its virtio
 port is present. No OS media, seed credentials or private control addresses are
 redistributed.
 
+An offline cloud image can spend longer than the adapter's 60-second command
+channel deadline waiting for networking. The checked image proceeded after its
+network wait expired and completed its explicit offline preparation. A named
+`readiness-timeout` retains the running VM and pending start. Inspect that exact
+instance and explicitly reconcile its current generation after the command
+channel becomes ready; do not launch a replacement or add ordinary networking.
+See [interruption recovery](02-cli.md#recover-an-interrupted-operation).
+
 ## Observe before requesting observed lineage
 
 ```sh
@@ -81,4 +89,4 @@ still apply. See [baseline maintenance](baselines.md). Registry format 8 is back
 up before upgrade and rejects 0.11 or earlier writers; task schema 2 is unchanged.
 Metadata backups do not undo guest or physical storage effects.
 
-Candidate qualification evidence is recorded separately as verification proceeds.
+See [the dated qualification evidence](verification/onboarding.json), including retained startup timeouts and explicit same-guest recovery.

@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
 from urllib.parse import urljoin
 import uuid
 
@@ -29,9 +31,21 @@ def _tables(store):
         )
 
 
+def _bounded_file(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("Retained source must be a bounded regular file")
+        content = stream.read(limit + 1)
+        if len(content) > limit:
+            raise ValueError("Retained source grew beyond its bound")
+        return content
+
+
 def _record(store, record):
     """Recheck the retained exact catalog entry, rather than trust supplied URL/hash claims."""
-    if record.os != "ubuntu" or record.catalog_url != sources.UBUNTU:
+    if record.os != "ubuntu" or record.catalog_url != sources.UBUNTU or record.architecture not in ("arm64", "x86_64"):
         _error(
             "source-onboarding-unavailable",
             "Automatic onboarding currently accepts official Ubuntu cloud disks only.",
@@ -42,19 +56,14 @@ def _record(store, record):
     receipt = cache / (label + ".json")
     catalog = cache / (record.catalog_sha256 + ".catalog")
     try:
+        retained = _bounded_file(receipt, 131072)
+        raw = _bounded_file(catalog, 32 * 1024**2)
         if (
-            receipt.is_symlink()
-            or catalog.is_symlink()
-            or receipt.stat().st_size > 131072
-            or catalog.stat().st_size > 32 * 1024**2
-        ):
-            raise ValueError("Unsafe retained catalog")
-        if (
-            sources.SourceRecord.model_validate_json(receipt.read_text()) != record
-            or digest(catalog) != record.catalog_sha256
+            sources.SourceRecord.model_validate_json(retained) != record
+            or hashlib.sha256(raw).hexdigest() != record.catalog_sha256
         ):
             raise ValueError("Retained source changed")
-        data = json.loads(catalog.read_bytes())
+        data = json.loads(raw)
         arch = "amd64" if record.architecture == "x86_64" else "arm64"
         entries = []
         for product in data["products"].values():
@@ -70,7 +79,7 @@ def _record(store, record):
             for item in entries
         ):
             raise ValueError("Record does not match retained official catalog entry")
-    except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
         raise SandboxComputerError(
             "source-provenance-invalid",
             "The exact retained official catalog/record could not be independently checked.",
@@ -171,7 +180,13 @@ def onboard(
     state_root: Path | None = None,
 ) -> dict:
     checked_id(name)
-    if not operation_id or len(operation_id) > 1024 or action not in ("plan", "apply", "status", "reconcile", "unpin"):
+    if (
+        not isinstance(operation_id, str)
+        or not operation_id
+        or len(operation_id) > 1024
+        or action not in ("plan", "apply", "status", "reconcile", "unpin")
+        or not isinstance(rationale, str)
+    ):
         _error(
             "invalid-onboarding-request",
             "Use a bounded operation identity and supported action.",
@@ -246,7 +261,7 @@ def onboard(
                 ],
                 "effects": "Apply downloads verified official media and imports a protected private prepared server disk. It does not boot a VM, install host providers or imply desktop readiness.",
             }
-        if not license_eligible or not no_charge or not rationale.strip() or len(rationale) > 4096:
+        if license_eligible is not True or no_charge is not True or not rationale.strip() or len(rationale) > 4096:
             _error(
                 "onboarding-license-required",
                 "Explicit eligible intended use, no-charge and a bounded rationale are required before download/import.",

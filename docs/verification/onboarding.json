@@ -1,19 +1,78 @@
 {
   "date": "2026-12-02",
-  "release": "0.12.0-candidate",
-  "automated_tests": 275,
-  "macos_source_checks": {
-    "passed": 273,
-    "linux_only_skips": 2
+  "release": "0.12.0-preview",
+  "scope": "Installed wheel outside source; x86-64 Linux/QEMU/KVM, official Canonical Ubuntu prepared server cloud image, two sequential offline 2 GiB guest instances with explicit read-only NoCloud/package preparation",
+  "source": {
+    "declared_release": "26.04",
+    "build": "20261108",
+    "catalog_sha256": "4145e5078552bf916ef88eab8354531859eea26af2c00d2a8c9a0adc0b08e083",
+    "media_sha256": "7b90593f5532b49b7e3fe3d2743f0d1f0d822e5b07cebcd8e00c0df8069ecab9",
+    "preparation": "Five separately GPG/index/deb-checked Canonical packages; private explicit seed; no injected password/host credentials/NIC"
   },
   "live": {
-    "outcome": "in-progress",
-    "retained_result": "Real importer process exited after commit; explicit reconciliation reused exactly one source revision. Stronger observed-source request refused before guest qualification."
+    "outcome": "passed",
+    "plan_no_vm_or_baseline": true,
+    "real_process_death_after_import_reconciles_one_revision": true,
+    "observed_source_requirement_refused_before_qualification": true,
+    "first_boot_timeout_explicit_same_guest_recovery": true,
+    "actual_offline_cloud_preparation_and_identity": true,
+    "request_requires_matched_source_lineage": true,
+    "qualified_local_launch_and_retry_identity": true,
+    "original_and_source_image_hashes_unchanged": true,
+    "new_owned_instances_destroyed": true,
+    "final_artifact_provenance_idempotence_and_boolean_license_refusal": true,
+    "identity_checks": {
+      "guest_os": "matched",
+      "architecture": "matched",
+      "distribution": "matched",
+      "release": "matched"
+    },
+    "preparation_inventory": "Python3.14.4; qemu-guest-agent1:10.2.1+ds-1ubuntu3; package audit empty; only loopback interface",
+    "retained_failures": [
+      {
+        "phase": "first cloud boot",
+        "code": "readiness-timeout",
+        "details": "Default 60-second agent deadline exceeded while offline cloud guest waited for network-online. Existing guest subsequently became ready; explicit reconciliation reused it, no new NIC or weaker policy."
+      },
+      {
+        "phase": "qualified cloud launch",
+        "code": "readiness-timeout",
+        "details": "Offline first boot; existing VM retained for explicit reconciliation after command channel becomes ready."
+      }
+    ],
+    "cleanup": "Both new guests destroyed; source and original desktop baseline hashes unchanged"
   },
-  "limits": [
-    "Prepared Ubuntu server cloud disk, not desktop installation",
-    "Offline explicit seed preparation, no implicit host providers",
-    "Historical direct-child identity, not immutable-parent or hostile-kernel attestation"
-  ],
-  "reproduction": "docs/onboarding.md"
+  "single_run_observations_seconds": {
+    "source_fetch_and_import_seconds": 22.33958689821884,
+    "qualified_launch_seconds": 139.69403942627832
+  },
+  "timing_scope": "Single qualification observations, not repeated performance measurements. Qualified launch includes named60s timeout, wait for inherited offline network-online deadline and explicit same-VM recovery.",
+  "automated_tests": 281,
+  "platform_and_distribution": {
+    "linux_passed": 281,
+    "macos_passed": 279,
+    "macos_linux_only_skips": 2,
+    "ruff_types_hooks": "passed",
+    "installed_library_cli_all_help": "passed",
+    "smart_tools_conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    },
+    "responsive_site": "passed",
+    "public_source_history_privacy": "passed",
+    "private_original_hashes": 16
+  },
+  "review": {
+    "method": "Maintainer source/ownership/recovery review; synthetic reference/pin/provenance/seed-mutation/strict-license/link/FIFO/size boundary tests, actual importer process death and offline cloud boot/recovery; no independent security audit",
+    "limits": [
+      "Prepared Ubuntu server cloud disk, not desktop installer",
+      "Apple signed provider restore and licensed Windows manual media remain separate paths",
+      "Source identity requirement is a historical direct-child observation, not immutable-parent or hostile-kernel attestation",
+      "Private identity/accounts retained; no unique-OS or secret-free guarantee",
+      "Seed/helper/firmware are explicit private inputs; no implicit provider install or paid cloud service",
+      "Source pin release is explicit; metadata backups cannot undo physical effects"
+    ]
+  },
+  "reproduction": "docs/onboarding.md; private exact receipts/source inputs retained separately"
 }
