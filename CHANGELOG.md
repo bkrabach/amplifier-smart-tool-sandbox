@@ -1,5 +1,13 @@
 # Changes
 
+## 0.13.0 — platform assessment and CPU emulation (preview)
+
+- Qualify x86-64 Linux CPU emulation on ARM64 with explicit TCG/native request distinctions, disk work, saved process/RAM continuity, cold restart and cleanup.
+- Publish individual Windows ARM, HVF, Intel macOS and persistent Windows-host assessments with unavailable prerequisites retained. No new native Windows Sandbox work.
+- Preserve runtime API/core8/task2; source-backed coverage distinguishes upstream possibilities from this tool’s evidence.
+
+Validation: installed live instrumented Linux TCG checks and all protected baseline hashes passed; exact limits and fixture findings in docs/verification/platforms.json.
+
 ## 0.12.0 — pinned source onboarding (preview)
 
 - Connect retained official Ubuntu catalog/media to protected private prepared cloud baselines with explicit licensing, seed/firmware provenance and cleanup pins.

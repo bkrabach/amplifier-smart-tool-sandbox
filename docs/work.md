@@ -11,6 +11,17 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.13
+
+Actual x86-64 CPU emulation on Linux ARM64 passed disk work, saved boot/process/RAM
+continuity, provider release, cold restart and cleanup with protected hashes unchanged.
+Native-execution requirements refused the emulated candidate. Fixture findings
+(inactive software tunnel and missing nohup) were retained and checked explicitly.
+Windows ARM, macOS HVF, Intel macOS and persistent Windows-host paths were assessed
+individually and remain unqualified with concrete hardware/provider/adapter/capacity
+gaps. No Windows Sandbox retry or shared-host feature change was made. See
+[assessment](platform-assessment.md) and [evidence](verification/platforms.json).
+
 ## Increment 0.12
 
 Official Ubuntu prepared cloud-source onboarding now rechecks the exact retained
@@ -260,8 +271,8 @@ in GitHub Actions. The limits below remain explicit preview constraints.
 
 A healthy Windows Sandbox client is required to finish its automated lifecycle
 and broader runtime-policy qualification. Repeating the same host errors or weakening policy
-is not a substitute. Additional Internet/provider coverage, Windows ARM, cross-architecture
-emulation, QEMU HVF/TCG, broader distribution/application coverage, malicious-guest escape
+is not a substitute. Additional Internet/provider coverage, Windows ARM, broader cross-architecture
+emulation/desktop guests, QEMU HVF, broader distribution/application coverage, malicious-guest escape
 resistance and the complete interruption matrix remain unqualified. Unsupported
 operations fail explicitly; there is no automatic NAT or shutdown fallback.
 
