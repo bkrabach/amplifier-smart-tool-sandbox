@@ -3,6 +3,7 @@
 ## 0.20.0 — reproducible saved-session recovery checks (preview)
 
 - Add an opt-in Linux QEMU qualification script that terminates its callers at three save/restore boundaries, retains a private progress journal and requires explicit reconciliation before retry.
+- Include public qualification/support scripts in the source archive and fail the publication check when a current script is missing.
 - Independently compare guest boot, process birth, advancing RAM state and disk proof; verify provider release, the same single restored provider, ownership/generation fences and scoped cleanup.
 - Keep ordinary runtime behavior and registry formats unchanged. Live evidence remains specific to the tested prepared fixture.
 

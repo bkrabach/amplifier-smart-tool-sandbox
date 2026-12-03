@@ -30,7 +30,7 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "sandbox_computer"
-source-include = ["CHANGELOG.md", "smart-tool.json", "uv.lock", "CONTRIBUTING.md", "AGENTS.md", "docs/**", "examples/**", "tests/**", "skills/**"]
+source-include = ["CHANGELOG.md", "smart-tool.json", "uv.lock", "CONTRIBUTING.md", "AGENTS.md", "docs/**", "examples/**", "tests/**", "skills/**", "scripts/**"]
 
 [tool.uv]
 add-bounds = "major"
