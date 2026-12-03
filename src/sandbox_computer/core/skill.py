@@ -240,6 +240,18 @@ CAPABILITIES = (
         skill="capabilities/sources/skills/skill_source_fetch.md",
     ),
     Capability(
+        "source-onboard",
+        "Connect pinned official cloud media to a protected private baseline.",
+        model_backed=False,
+        skill="capabilities/sources/skills/skill_source_onboard.md",
+    ),
+    Capability(
+        "source-qualify",
+        "Connect one prepared guest identity observation to its imported official source.",
+        model_backed=False,
+        skill="capabilities/sources/skills/skill_source_qualify.md",
+    ),
+    Capability(
         "plan",
         "Interpret intent with a tool-free model, then validate the typed proposal.",
         model_backed=True,

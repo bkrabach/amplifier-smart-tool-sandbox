@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-02",
+  "release": "0.12.0-candidate",
+  "automated_tests": 275,
+  "macos_source_checks": {
+    "passed": 273,
+    "linux_only_skips": 2
+  },
+  "live": {
+    "outcome": "in-progress",
+    "retained_result": "Real importer process exited after commit; explicit reconciliation reused exactly one source revision. Stronger observed-source request refused before guest qualification."
+  },
+  "limits": [
+    "Prepared Ubuntu server cloud disk, not desktop installation",
+    "Offline explicit seed preparation, no implicit host providers",
+    "Historical direct-child identity, not immutable-parent or hostile-kernel attestation"
+  ],
+  "reproduction": "docs/onboarding.md"
+}

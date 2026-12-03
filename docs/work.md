@@ -11,6 +11,13 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.12 candidate
+
+Official Ubuntu prepared cloud-source onboarding, durable import recovery and
+request-visible direct-child identity evidence are implemented. Live installed
+qualification is in progress; see [usage](onboarding.md) and [candidate
+evidence](verification/onboarding.json). This is not a desktop installer path.
+
 ## Increment 0.11
 
 Protected revision maintenance now separates immutable image/spec from retirement,

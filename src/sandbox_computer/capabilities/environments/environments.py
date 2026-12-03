@@ -60,6 +60,8 @@ def _request_data(request: EnvironmentRequest) -> dict:
         value.pop("profile")
     if request.clone_identity == "retained-private":
         value.pop("clone_identity")
+    if request.source_identity == "declared":
+        value.pop("source_identity")
     return value
 
 
@@ -307,6 +309,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 operations=operations,
                 restrictions=restrictions,
                 profiles=profiles,
+                source_identity_observed=baseline.provenance.get("source_identity") == "matched-instance",
                 missing_prerequisites=missing,
                 distribution=spec.distribution,
                 memory_mb=spec.memory_mb,

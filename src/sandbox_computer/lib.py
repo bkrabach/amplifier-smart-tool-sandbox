@@ -257,6 +257,36 @@ def source_fetch(record: SourceRecord, state_root: Path | None = None) -> dict[s
     return sources.fetch_source(record, state_root)
 
 
+def source_onboard(
+    record: SourceRecord,
+    name: str,
+    operation_id: str,
+    spec: BootSpec,
+    license_eligible: bool = False,
+    no_charge: bool = False,
+    rationale: str = "",
+    action: str = "plan",
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.sources import onboarding
+
+    return onboarding.onboard(
+        record, name, operation_id, spec, license_eligible, no_charge, rationale, action, state_root
+    )
+
+
+def source_qualify(
+    operation_id: str,
+    instance_id: str,
+    owner: str,
+    generation: int | None = None,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.sources import onboarding
+
+    return onboarding.qualify(operation_id, instance_id, owner, generation, state_root)
+
+
 async def plan(
     intent: str,
     inventory: Inventory,

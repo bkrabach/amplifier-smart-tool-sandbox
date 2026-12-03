@@ -179,4 +179,14 @@ provenance and observations, and explicitly retires/quarantines/purges revisions
 bounded OS/program/package facts with private identifier comparisons. Neither file
 hashes nor child observations certify a secret-free parent. Stronger `unique-os`
 clone requirements fail explicitly. Read [the baseline guide](baselines.md) for
-prerequisites, cleanup tokens/recovery and registry format 7 compatibility.
+prerequisites, cleanup tokens/recovery and registry format 8 compatibility.
+
+## Official source onboarding
+
+`source_onboard(record, name, operation_id, spec, ..., action="plan")` checks the
+retained official Ubuntu catalog and returns requirements without provisioning.
+Explicit apply imports verified private prepared cloud media and pins provenance.
+`source_qualify(operation_id, instance_id, owner, ...)` connects a direct prepared
+child’s scoped identity; request `source_identity="observed-instance"` to require
+that historical evidence. See [onboarding](onboarding.md) for licensing, explicit
+seed/firmware, lost-ack recovery, pin release and limits.

@@ -94,6 +94,13 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
     def reject(code: str, message: str, remedy: str) -> None:
         reasons.append(Exclusion(code=code, message=message, remedy=remedy))
 
+    if request.source_identity == "observed-instance" and not candidate.source_identity_observed:
+        reject(
+            "source-identity-unobserved",
+            "the pinned official source lineage has no matched direct-child identity observation",
+            "Use source-onboard then explicitly source-qualify an owned prepared clone. Observations are historical instance evidence, not parent attestation.",
+        )
+
     profile = policy(request.profile)
     if (
         not profile.available

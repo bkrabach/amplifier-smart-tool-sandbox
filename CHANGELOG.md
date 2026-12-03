@@ -1,5 +1,14 @@
 # Changes
 
+## 0.12.0 — pinned source onboarding (candidate)
+
+- Connect retained official Ubuntu catalog/media to protected private prepared cloud baselines with explicit licensing, seed/firmware provenance and cleanup pins.
+- Journal imports before effects, reconcile a unique committed provenance token after lost acknowledgement and retain ambiguous partial work without reimport.
+- Explicitly qualify a direct prepared child and let requests require historical observed source identity. Refuse unobserved or unrelated lineage.
+- Core registry format 8 backs up and rejects older writers; task schema 2 and default request identities remain compatible.
+
+Validation: 275 Linux checks, macOS 273 plus two Linux-only skips; installed live qualification in progress in docs/verification/onboarding.json.
+
 ## 0.11.0 — baseline evidence and maintenance (preview)
 
 - Add protected revision maintenance, explicit retirement/quarantine, reference-aware token-fenced cleanup and retained provenance tombstones. Clone/import/selection share the baseline lock.

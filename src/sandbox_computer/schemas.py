@@ -94,6 +94,7 @@ class EnvironmentRequest(DataModel):
     network: Literal["none", "internet-only"] = "none"
     profile: ThreatProfile = "installer"
     clone_identity: Literal["retained-private", "unique-os"] = "retained-private"
+    source_identity: Literal["declared", "observed-instance"] = "declared"
     required_operations: list[Operation] = Field(default_factory=list)
     distribution: str | None = Field(default=None, min_length=1)
     memory_mb: int | None = Field(default=None, ge=256, le=65536)
@@ -141,6 +142,7 @@ class Candidate(DataModel):
     evidence: list[str] = Field(default_factory=list)
     provider_version: str | None = None
     profiles: list[ThreatProfile] = Field(default_factory=_default_profiles)
+    source_identity_observed: bool = False
 
     @model_validator(mode="after")
     def coherent_execution(self) -> Self:

@@ -430,6 +430,46 @@ def source_fetch(
     _emit(lib.source_fetch(lib.parse_source_record(_read(record)), state_root))
 
 
+@app.command("source-onboard")
+def source_onboard(
+    record: Annotated[Path, typer.Option(help="Exact source-resolve JSON retained in this registry.")],
+    spec: Annotated[Path, typer.Option(help="Matching prepared cloud BootSpec JSON; disk=null.")],
+    name: Annotated[str, typer.Option(help="New protected baseline name.")],
+    operation_id: Annotated[str, typer.Option(help="Stable source onboarding operation identity.")],
+    action: Annotated[str, typer.Option(help="plan, apply, status, reconcile or unpin.")] = "plan",
+    license_eligible: Annotated[bool, typer.Option(help="Explicit intended-use licensing declaration.")] = False,
+    no_charge: Annotated[bool, typer.Option(help="Explicit no-charge declaration.")] = False,
+    rationale: Annotated[str, typer.Option(help="Reviewed licensing/provider/media rationale.")] = "",
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Connect pinned official cloud media to a protected private baseline."""
+    _emit(
+        lib.source_onboard(
+            lib.parse_source_record(_read(record)),
+            name,
+            operation_id,
+            lib.parse_boot_spec(_read(spec)),
+            license_eligible,
+            no_charge,
+            rationale,
+            action,
+            state_root,
+        )
+    )
+
+
+@app.command("source-qualify")
+def source_qualify(
+    operation_id: Annotated[str, typer.Option(help="Completed source onboarding operation.")],
+    instance_id: Annotated[str, typer.Option(help="Owned direct clone of that source revision.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[int | None, typer.Option(help="Current generation; required for leased effects.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Connect one prepared guest identity observation to its imported official source."""
+    _emit(lib.source_qualify(operation_id, instance_id, owner, generation, state_root))
+
+
 @app.command()
 def plan(
     intent: Annotated[str, typer.Argument(help="Natural-language environment objective.")],

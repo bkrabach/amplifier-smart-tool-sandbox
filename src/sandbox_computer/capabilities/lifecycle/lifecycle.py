@@ -39,6 +39,7 @@ def import_baseline(
     *,
     source_instance_id: str | None = None,
     capture_id: str | None = None,
+    source_provenance: dict[str, str] | None = None,
 ) -> ManagedBaseline:
     store = Store(state_root)
     checked_id(identity)
@@ -170,6 +171,7 @@ def import_baseline(
                 provenance={
                     "kind": "captured-instance" if source_instance_id else "operator-import",
                     "declared_source_url": spec.source_url,
+                    **(source_provenance or {}),
                 },
             )
             store.save_baseline(baseline)
