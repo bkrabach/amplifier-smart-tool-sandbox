@@ -71,7 +71,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
-- [Development and verification](CONTRIBUTING.md)
+- [Development and verification](CONTRIBUTING.md), [maintenance policy](docs/maintenance.md) and [release procedure](docs/releasing.md)
 
 The library owns every capability. `sandbox-computer COMMAND --help` prints its
 packaged instructions; `-h` prints terse arguments. Results are JSON. Failures

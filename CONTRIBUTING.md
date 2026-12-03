@@ -35,3 +35,9 @@ Keep `.continuation/`, `.development/`, `reference/`, environments, caches and b
 artifacts out of Git and publication. Preserve the private source exports and
 Page snapshots verbatim. Do not run a generated full-access intelligence adapter
 as a constrained planner.
+
+Current contribution/governance boundaries are in [maintenance](docs/maintenance.md).
+Maintainer releases follow [the release procedure](docs/releasing.md), including
+installed/live checks, exact-head CI, publication/history privacy and anonymous
+release/Pages verification. Published artifacts and tags are preserved; fixes go
+forward under a new version.

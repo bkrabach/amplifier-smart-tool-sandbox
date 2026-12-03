@@ -35,7 +35,7 @@ establish universal compatibility or acceptance of every earlier technical bet.
 
 - License and distribution decisions, especially guest OS media and commercial provider terms; no automatic redistribution or spending.
 
-- Stable package/API commitments, component ownership beyond this delivery and broader execution/cost budgets. The public repository, Pages and ongoing PR releases are authorized; Codex owns this delivery. Per-operation limits remain explicit. No paid cloud service or guest-media redistribution is inferred.
+- Stable 1.0/API support and component ownership beyond this preview remain future decisions. The current latest-preview-only compatibility/governance model is explicit in [maintenance](maintenance.md). The public repository, Pages and ongoing PR releases are authorized; Codex owns this delivery. Broader execution/cost commitments, paid cloud services and guest-media redistribution are not inferred.
 
 ## Release identity evidence
 

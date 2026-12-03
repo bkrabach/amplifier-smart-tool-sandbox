@@ -8,3 +8,7 @@ while the first delivery is in progress; implementation updates are visible in
 Read the [current work](docs/work.md), [provider guide](docs/providers.md) and
 [CLI help](docs/02-cli.md) before experimenting. Report vulnerabilities privately
 as described in [SECURITY.md](SECURITY.md).
+
+Only the latest preview receives fixes; no stable API, backport or response-time
+commitment is made. Read [maintenance and compatibility](docs/maintenance.md)
+for supported configuration evidence, private state upgrades and release policy.

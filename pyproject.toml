@@ -1,6 +1,6 @@
 [project]
 name = "sandbox-computer"
-version = "0.14.0"
+version = "0.15.0"
 description = "Manage isolated guest computers and bounded model-driven experiments"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
@@ -24,7 +24,7 @@ openai = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.5,<0.14.0"]
+requires = ["uv_build>=0.12.5,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]

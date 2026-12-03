@@ -11,6 +11,17 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.15
+
+Preview maintenance now states the supported configuration/evidence boundary,
+latest-preview fixes, provisional APIs, pinned harness/artifact compatibility,
+private registry/task/measurement upgrades and backup limits. Governance/support
+remain personal and maintainer-driven. The release procedure requires installed
+and relevant live qualification, exact-head CI, public history/artifact privacy,
+original preservation and anonymous asset/Pages verification. No stable 1.0 or
+Microsoft support commitment is implied. See [maintenance](maintenance.md) and
+[releasing](releasing.md).
+
 ## Increment 0.14
 
 Durable repeated measurements now use authoritative local launch, per-phase
