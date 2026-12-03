@@ -65,6 +65,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Built-in Windows Sandbox](docs/windows-sandbox.md)
 - [Ownership leases and accepted handoff](docs/ownership.md)
 - [Baseline evidence, private identity and maintenance](docs/baselines.md)
+- [Official source onboarding](docs/onboarding.md)
 - [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
@@ -87,7 +88,7 @@ Explicit installer and automation profiles are available; stronger hostile-guest
 containment remains unavailable. Atomic staging now requires a declared prepared
 Linux Python3/QGA runtime, accepts files up to 4 MiB and never overwrites a guest
 target. Other guests fail explicitly. Existing private registries upgrade to
-format 7 after backup; do not open upgraded state with 0.10 or earlier.
+format 8 after backup; do not open upgraded state with 0.11 or earlier.
 
 ## Contributing
 

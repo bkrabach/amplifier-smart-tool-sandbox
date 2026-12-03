@@ -1,0 +1,373 @@
+"""Pinned official cloud media to protected private baselines, without automatic boot."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+from urllib.parse import urljoin
+import uuid
+
+from sandbox_computer.capabilities.baselines import baselines
+from sandbox_computer.capabilities.environments import environments
+from sandbox_computer.capabilities.lifecycle import lifecycle
+from sandbox_computer.capabilities.sources import sources
+from sandbox_computer.runtime.models import BootSpec
+from sandbox_computer.runtime.store import Store, checked_id, digest, now
+from sandbox_computer.schemas import SandboxComputerError
+
+
+def _error(code, message, remedy):
+    raise SandboxComputerError(code, message, remedy)
+
+
+def _tables(store):
+    with store.connection() as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS source_onboarding (operation_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, data TEXT NOT NULL)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS baseline_pins (id TEXT PRIMARY KEY, baseline_id TEXT NOT NULL, revision INTEGER NOT NULL)"
+        )
+
+
+def _bounded_file(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("Retained source must be a bounded regular file")
+        content = stream.read(limit + 1)
+        if len(content) > limit:
+            raise ValueError("Retained source grew beyond its bound")
+        return content
+
+
+def _record(store, record):
+    """Recheck the retained exact catalog entry, rather than trust supplied URL/hash claims."""
+    if record.os != "ubuntu" or record.catalog_url != sources.UBUNTU or record.architecture not in ("arm64", "x86_64"):
+        _error(
+            "source-onboarding-unavailable",
+            "Automatic onboarding currently accepts official Ubuntu cloud disks only.",
+            "Use the signed Apple restore or licensed Windows manual baseline workflow; cloud disks are prepared servers, not desktop installers.",
+        )
+    cache = store.root / "sources"
+    label = hashlib.sha256(record.model_dump_json().encode()).hexdigest()
+    receipt = cache / (label + ".json")
+    catalog = cache / (record.catalog_sha256 + ".catalog")
+    try:
+        retained = _bounded_file(receipt, 131072)
+        raw = _bounded_file(catalog, 32 * 1024**2)
+        if (
+            sources.SourceRecord.model_validate_json(retained) != record
+            or hashlib.sha256(raw).hexdigest() != record.catalog_sha256
+        ):
+            raise ValueError("Retained source changed")
+        data = json.loads(raw)
+        arch = "amd64" if record.architecture == "x86_64" else "arm64"
+        entries = []
+        for product in data["products"].values():
+            if product.get("arch") != arch or product.get("version") != record.release or not product.get("supported"):
+                continue
+            entry = product.get("versions", {}).get(record.build, {}).get("items", {}).get("disk1.img")
+            if entry:
+                entries.append(entry)
+        if not any(
+            urljoin("https://cloud-images.ubuntu.com/", item["path"]) == record.media_url
+            and item["sha256"] == record.expected_sha256
+            and item.get("size") == record.media_bytes
+            for item in entries
+        ):
+            raise ValueError("Record does not match retained official catalog entry")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
+        raise SandboxComputerError(
+            "source-provenance-invalid",
+            "The exact retained official catalog/record could not be independently checked.",
+            "Resolve a source in this private registry; do not invent or edit a source record. No media was imported.",
+        ) from error
+    if not record.expected_sha256 or not record.media_url:
+        _error(
+            "source-verification-required",
+            "The catalog lacks pinned SHA256 media.",
+            "Use a supported pinned source with a published SHA256.",
+        )
+    return label
+
+
+def _spec(record, spec):
+    if (
+        spec.provider != "qemu"
+        or spec.guest_os != "linux"
+        or spec.architecture != record.architecture
+        or spec.release != record.release
+        or spec.build != record.build
+        or spec.distribution != "ubuntu"
+        or spec.source_url != record.media_url
+        or spec.fidelity != "prepared"
+        or spec.disk is not None
+        or spec.disk_format != "qcow2"
+        or spec.kernel
+        or spec.initrd
+        or spec.cdrom
+        or spec.tpm
+        or spec.tpm_state
+        or spec.provider_image
+        or spec.desktop
+        or spec.network_proxy
+    ):
+        _error(
+            "source-boot-mismatch",
+            "Boot settings do not match this prepared Ubuntu cloud disk.",
+            "Declare exact source release/build/architecture/URL, prepared Linux/QEMU/Ubuntu, disk=null and qcow2. Desktop/install media, alternate kernels, TPM and network helpers require a separate explicit workflow.",
+        )
+    if (spec.guest_agent or spec.guest_python) and (spec.answer_iso is None or not spec.deviations):
+        _error(
+            "source-preparation-required",
+            "Guest helper declarations need explicit private preparation media and disclosure.",
+            "Supply your reviewed read-only seed and deviations, or leave guest helpers false. Onboarding never installs providers or prepares a guest implicitly.",
+        )
+    hashes = {}
+    for name in ("firmware", "firmware_vars", "answer_iso"):
+        value = getattr(spec, name)
+        if value is not None:
+            lifecycle._regular(value)
+            hashes[name] = digest(value)
+    return hashes
+
+
+def _save(store, operation, fingerprint, data):
+    with store.connection() as db:
+        db.execute(
+            "INSERT INTO source_onboarding VALUES (?,?,?) ON CONFLICT(operation_id) DO UPDATE SET data=excluded.data",
+            (operation, fingerprint, json.dumps(data)),
+        )
+
+
+def _read(store, operation):
+    with store.connection() as db:
+        row = db.execute("SELECT fingerprint,data FROM source_onboarding WHERE operation_id=?", (operation,)).fetchone()
+    return (row[0], json.loads(row[1])) if row else None
+
+
+def _finish(store, operation, fingerprint, data, baseline):
+    with store.lock("baseline-" + baseline.id):
+        lifecycle._verify_baseline(store, baseline)
+        environments.approve_baseline(baseline.id, baseline.revision, True, True, data["rationale"], store.root)
+        completed = {
+            **data,
+            "stage": "imported-unobserved",
+            "baseline_id": baseline.id,
+            "revision": baseline.revision,
+            "completed_at": now(),
+        }
+        with store.connection() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO baseline_pins VALUES (?,?,?)", (data["token"], baseline.id, baseline.revision)
+            )
+            db.execute("UPDATE source_onboarding SET data=? WHERE operation_id=?", (json.dumps(completed), operation))
+    return completed
+
+
+def onboard(
+    record: sources.SourceRecord,
+    name: str,
+    operation_id: str,
+    spec: BootSpec,
+    license_eligible: bool = False,
+    no_charge: bool = False,
+    rationale: str = "",
+    action: str = "plan",
+    state_root: Path | None = None,
+) -> dict:
+    checked_id(name)
+    if (
+        not isinstance(operation_id, str)
+        or not operation_id
+        or len(operation_id) > 1024
+        or action not in ("plan", "apply", "status", "reconcile", "unpin")
+        or not isinstance(rationale, str)
+    ):
+        _error(
+            "invalid-onboarding-request",
+            "Use a bounded operation identity and supported action.",
+            "Choose plan/apply/status/reconcile/unpin; existing operations never change inputs.",
+        )
+    store = Store(state_root)
+    _tables(store)
+    lock = "source-" + hashlib.sha256(operation_id.encode()).hexdigest()[:40]
+    with store.lock(lock):
+        previous = _read(store, operation_id)
+        if action == "status":
+            if previous is None:
+                _error(
+                    "onboarding-not-found",
+                    "No source onboarding operation has this identity.",
+                    "Plan and explicitly apply first.",
+                )
+            return {
+                **previous[1],
+                "next_step": "Import does not prove guest identity. Boot an owned clone and explicitly source-qualify; keep this record/media private.",
+            }
+        label = _record(store, record)
+        inputs = _spec(record, spec)
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "record": record.model_dump(mode="json"),
+                    "name": name,
+                    "spec": spec.model_dump(mode="json"),
+                    "input_hashes": inputs,
+                    "license_eligible": license_eligible,
+                    "no_charge": no_charge,
+                    "rationale": rationale,
+                },
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        if previous and previous[0] != fingerprint:
+            _error(
+                "operation-conflict",
+                "This source operation has different recorded inputs.",
+                "Inspect the original identity; never replay with changed source, seed, settings or licensing.",
+            )
+        if action == "unpin":
+            if previous is None or previous[1]["stage"] == "importing" or not rationale.strip():
+                _error(
+                    "onboarding-recovery-required",
+                    "Only a completed reviewed onboarding pin can be released.",
+                    "Inspect/reconcile this operation and supply its original licensing rationale.",
+                )
+            data = {**previous[1], "stage": "unlinked", "unlinked_at": now()}
+            with store.lock("baseline-" + data["baseline_id"]), store.connection() as db:
+                db.execute("DELETE FROM baseline_pins WHERE id=?", (data["token"],))
+                db.execute("UPDATE source_onboarding SET data=? WHERE operation_id=?", (json.dumps(data), operation_id))
+            return data
+        if previous and previous[1]["stage"] != "importing":
+            return previous[1]
+        if action == "plan":
+            return {
+                "action": "plan",
+                "baseline_name": name,
+                "source_record": label,
+                "source_sha256": record.expected_sha256,
+                "input_hashes": inputs,
+                "eligible_declarations": license_eligible is True and no_charge is True and bool(rationale.strip()),
+                "requirements": [
+                    "Explicit intended-use licensing and no-charge declaration",
+                    "Installed QEMU/qemu-img and compatible host firmware/architecture",
+                    "Private disk capacity for source cache and independent imported image",
+                    "Reviewed optional seed/configuration; no host credentials",
+                    "Explicit clone boot and guest identity qualification before observed-instance requests",
+                ],
+                "effects": "Apply downloads verified official media and imports a protected private prepared server disk. It does not boot a VM, install host providers or imply desktop readiness.",
+            }
+        if license_eligible is not True or no_charge is not True or not rationale.strip() or len(rationale) > 4096:
+            _error(
+                "onboarding-license-required",
+                "Explicit eligible intended use, no-charge and a bounded rationale are required before download/import.",
+                "Review provider/guest/media terms; no license or provider cost is inferred.",
+            )
+        if previous:
+            data = previous[1]
+            found = [b for b in store.baselines() if b.provenance.get("onboarding_token") == data["token"]]
+            if len(found) != 1:
+                _error(
+                    "onboarding-recovery-required",
+                    "The pending import has no unique committed baseline receipt.",
+                    "Retain partial artifacts for inspection; no import or guest boot is replayed. A new operation is not an automatic cleanup remedy.",
+                )
+            return _finish(store, operation_id, fingerprint, data, found[0])
+        if action == "reconcile":
+            _error("onboarding-not-found", "No pending source import exists.", "Use plan/apply for a new operation.")
+        media = sources.fetch_source(record, store.root)
+        path = Path(str(media["path"]))
+        if record.media_bytes is not None and path.stat().st_size != record.media_bytes:
+            _error(
+                "source-size-mismatch",
+                "Verified cache length differs from its catalog record.",
+                "Inspect the retained cache; no image was imported.",
+            )
+        token = "onboard-" + uuid.uuid4().hex
+        data = {
+            "operation_id": operation_id,
+            "stage": "importing",
+            "token": token,
+            "baseline_name": name,
+            "record_id": label,
+            "catalog_sha256": record.catalog_sha256,
+            "source_sha256": record.expected_sha256,
+            "rationale": rationale,
+            "input_hashes": inputs,
+            "started_at": now(),
+        }
+        _save(store, operation_id, fingerprint, data)
+        baseline = lifecycle.import_baseline(
+            name,
+            spec.model_copy(update={"disk": path}),
+            store.root,
+            source_provenance={
+                "kind": "official-catalog-cloud-import",
+                "onboarding_token": token,
+                "catalog_sha256": record.catalog_sha256,
+                "source_sha256": str(record.expected_sha256),
+                "source_record_id": label,
+                "source_identity": "not-observed",
+            },
+        )
+        return _finish(store, operation_id, fingerprint, data, baseline)
+
+
+def qualify(
+    operation_id: str, instance_id: str, owner: str, generation: int | None = None, state_root: Path | None = None
+) -> dict:
+    from sandbox_computer.capabilities.baselines import observe
+
+    store = Store(state_root)
+    _tables(store)
+    lock = "source-" + hashlib.sha256(operation_id.encode()).hexdigest()[:40]
+    with store.lock(lock):
+        previous = _read(store, operation_id)
+        if previous is None or previous[1]["stage"] not in (
+            "imported-unobserved",
+            "observed-instance",
+            "contradicted-instance",
+        ):
+            _error(
+                "onboarding-recovery-required",
+                "Qualification needs a completed still-linked source import.",
+                "Inspect its status; no guest is created or automatically reconciled.",
+            )
+        fingerprint, data = previous
+        instance = store.instance(instance_id)
+        if (instance.baseline_id, instance.baseline_revision) != (data["baseline_id"], data["revision"]):
+            _error(
+                "source-lineage-mismatch",
+                "This guest is not a direct clone of the imported source revision.",
+                "Use the exact imported baseline; prepared captures need their own separately reviewed provenance.",
+            )
+        observed = observe.observe(instance_id, owner, generation=generation, state_root=store.root)
+        matched = observed["status"] == "matched-instance"
+        with store.lock("baseline-" + data["baseline_id"]):
+            baseline = store.baseline(data["baseline_id"], data["revision"])
+            baselines.update(
+                store,
+                baseline,
+                "source-identity-observation",
+                {
+                    "provenance": {
+                        **baseline.provenance,
+                        "source_identity": "matched-instance" if matched else "contradicted-instance",
+                        "source_observation_id": observed["id"],
+                    }
+                },
+                {"observation_id": observed["id"], "matched": matched},
+            )
+        data = {
+            **data,
+            "stage": "observed-instance" if matched else "contradicted-instance",
+            "observation_id": observed["id"],
+            "observed_at": observed["observed_at"],
+            "observation_scope": "Historical direct child instance/generation/time; no immutable-parent or hostile-kernel attestation, desktop or secret-free guarantee.",
+        }
+        _save(store, operation_id, fingerprint, data)
+        return {**data, "declared_identity_checks": observed["declared_identity_checks"]}

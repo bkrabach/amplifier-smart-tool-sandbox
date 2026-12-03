@@ -65,6 +65,13 @@ def references(store, value):
                 "SELECT id FROM baseline_pins WHERE baseline_id=? AND revision=?", (value.id, value.revision)
             ):
                 found.append({"kind": "explicit-pin", "id": key[0]})
+        if "source_onboarding" in tables:
+            for operation, encoded in db.execute("SELECT operation_id,data FROM source_onboarding"):
+                record = json.loads(encoded)
+                if record.get("stage") == "importing" and record.get("token") == value.provenance.get(
+                    "onboarding_token"
+                ):
+                    found.append({"kind": "pending-source-import", "id": operation})
     return found
 
 

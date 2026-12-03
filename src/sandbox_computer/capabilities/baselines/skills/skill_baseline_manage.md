@@ -11,4 +11,4 @@ sandbox-computer baseline-manage --baseline-id IMAGE --revision 1
 sandbox-computer baseline-manage --baseline-id IMAGE --revision 1 --action retire --reason "Superseded; reviewed dependents"
 ```
 
-retained-private records explicit retained identity/secrets; it never certifies absence of guest credentials. Independent virtual hardware identity does not prove a unique OS identity. Stronger unique-os requirements remain unavailable and fail before creation. No model credentials or guest installation. Errors on stderr exit1; invalid invocation exits2. Registry format7 is backed up and older writers rejected; backups do not undo physical cleanup.
+retained-private records explicit retained identity/secrets; it never certifies absence of guest credentials. Independent virtual hardware identity does not prove a unique OS identity. Stronger unique-os requirements remain unavailable and fail before creation. No model credentials or guest installation. Errors on stderr exit1; invalid invocation exits2. Registry format8 is backed up and older writers rejected; backups do not undo physical cleanup.

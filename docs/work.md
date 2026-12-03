@@ -11,6 +11,24 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.12
+
+Official Ubuntu prepared cloud-source onboarding now rechecks the exact retained
+catalog/record/media and imports a protected private server baseline with explicit
+licensing, firmware/seed provenance and a cleanup pin. Import journals commit before
+provider work; the unique provenance token commits with the image revision. Explicit
+qualification connects one direct prepared child’s scoped OS identity to requests.
+
+Installed actual importer-process death recovered the one committed revision without
+reimport. Observed-source requests failed before qualification, then selected/launched
+the matched source lineage and reused one instance on retry. Explicit offline seed
+preparation, clean package audit, only-loopback networking, image hashes and both
+VMs’ destruction passed. Offline network-online waiting exceeded the command-channel
+deadline on fresh cloud boots; named timeouts were retained and explicit recovery
+reused each existing guest. No weaker networking or replacement VM was introduced.
+These server images do not substitute for a desktop installer; identity evidence is
+historical child observation. See [usage](onboarding.md) and [evidence](verification/onboarding.json).
+
 ## Increment 0.11
 
 Protected revision maintenance now separates immutable image/spec from retirement,

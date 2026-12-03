@@ -130,4 +130,12 @@ provenance and observations, and explicitly retires/quarantines/purges revisions
 bounded OS/program/package facts with private identifier comparisons. Neither file
 hashes nor child observations certify a secret-free parent. Stronger `unique-os`
 clone requirements fail explicitly. Read [the baseline guide](baselines.md) for
-prerequisites, cleanup tokens/recovery and registry format 7 compatibility.
+prerequisites, cleanup tokens/recovery and registry format 8 compatibility.
+
+## Official source onboarding
+
+`source-onboard` defaults to a plan. Explicit apply needs retained source/spec
+files, stable operation identity and reviewed licensing/no-charge declarations.
+`source-qualify` observes a direct prepared child; requests can require that
+historical source identity. See [the complete walkthrough](onboarding.md),
+including interruption recovery and explicit cleanup-pin release.

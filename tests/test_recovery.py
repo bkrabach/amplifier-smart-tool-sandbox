@@ -317,7 +317,7 @@ def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(
     assert calls == ["clone"]
 
 
-@pytest.mark.parametrize("version", [0, 3, 4, 5, 6])
+@pytest.mark.parametrize("version", [0, 3, 4, 5, 6, 7])
 def test_registry_upgrade_preserves_consistent_private_backup(tmp_path, version):
     import sqlite3
     import stat
@@ -329,12 +329,12 @@ def test_registry_upgrade_preserves_consistent_private_backup(tmp_path, version)
         db.execute("INSERT INTO legacy_notes VALUES ('preserved record')")
         db.execute(f"PRAGMA user_version={version}")
     store = Store(root)
-    backup = root / f"registry-v{version}-before-v7.sqlite3"
+    backup = root / f"registry-v{version}-before-v8.sqlite3"
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
     with sqlite3.connect(backup) as db:
         assert db.execute("SELECT note FROM legacy_notes").fetchone()[0] == "preserved record"
     with store.connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
 
 
 def test_new_offline_spec_default_preserves_pre_network_saved_signature(managed_recovery):

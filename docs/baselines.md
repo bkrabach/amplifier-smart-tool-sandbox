@@ -65,6 +65,6 @@ inspect current state/references and explicitly retry with its fresh token.
 Metadata, provenance and the purged tombstone remain; source files outside the
 registered revision are never deleted.
 
-Registry format 7 is backed up before upgrade. Use 0.11 or later afterward;
+Current registry format 8 is backed up before upgrade. Use 0.12 or later afterward;
 older readers refuse it. A metadata backup cannot restore deleted image files
 or undo guest effects. See [qualification evidence](verification/baselines.json).
