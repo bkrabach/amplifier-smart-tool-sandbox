@@ -95,7 +95,10 @@ def test_failed_download_removes_only_its_own_partial(monkeypatch, tmp_path, med
     assert not list((tmp_path / "state/sources").glob("*.partial"))
 
 
-def test_hash_mismatch_is_not_accepted(monkeypatch, tmp_path, media):
+@pytest.mark.parametrize("expected_bytes", [None, 5])
+def test_hash_mismatch_is_not_accepted(monkeypatch, tmp_path, media, expected_bytes):
+    media = media.model_copy(update={"media_bytes": expected_bytes})
+
     class Response(io.BytesIO):
         url = media.media_url
 
@@ -103,7 +106,14 @@ def test_hash_mismatch_is_not_accepted(monkeypatch, tmp_path, media):
     with pytest.raises(SandboxComputerError) as failed:
         sources.fetch_source(media, tmp_path / "state")
     assert failed.value.code == "source-hash-mismatch"
+    assert failed.value.details == {
+        "expected_sha256": media.expected_sha256,
+        "actual_sha256": hashlib.sha256(b"altered").hexdigest(),
+        "bytes_received": len(b"altered"),
+        "expected_bytes": media.media_bytes,
+    }
     assert not list((tmp_path / "state/sources").glob("*.img"))
+    assert not list((tmp_path / "state/sources").glob("*.partial"))
 
 
 def test_microsoft_static_evaluation_media_uses_verified_fetch(monkeypatch, tmp_path, media):
