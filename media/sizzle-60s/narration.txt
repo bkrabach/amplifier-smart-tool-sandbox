@@ -1,0 +1,25 @@
+You're building a native app with your agent.
+Mac.
+Windows.
+Linux.
+Suddenly, getting computers ready is its own project.
+Sandbox Computer.
+Your agent's tool for managing whole computers.
+Start clean.
+Or reuse a setup you've prepared.
+Keep the original.
+Make a separate copy for each new try.
+Something goes sideways?
+Keep it to investigate.
+Take a fresh copy.
+Need a break?
+Save the session.
+Free up memory.
+Come back where you left off.
+For new software.
+Agent tasks.
+Your next experiment.
+Keep your progress.
+Keep your freedom to start over.
+Next time your agent needs a fresh computer, ask it to use Sandbox Computer.
+Give it this link.

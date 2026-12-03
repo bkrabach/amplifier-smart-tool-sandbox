@@ -8,8 +8,8 @@
       content="Try software in a separate test computer. See which Windows, Mac and Linux workflows have been checked and how to try the early preview."
     />
     <meta property="og:title" content="Sandbox Computer · A fresh computer for your next experiment" />
-    <meta property="og:description" content="Watch the 75-second introduction: test software, give AI a separate place to experiment, and keep useful work. Early command-line preview." />
-    <meta property="og:image" content="https://bkrabach.github.io/amplifier-smart-tool-sandbox/assets/sizzle-poster.webp" />
+    <meta property="og:description" content="Watch the 60-second story: give your agent a fresh computer, keep useful work, and start another experiment. Early command-line preview." />
+    <meta property="og:image" content="https://bkrabach.github.io/amplifier-smart-tool-sandbox/assets/sandbox-computer-60s-poster.webp" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#17374a" />
@@ -75,19 +75,44 @@
             controls
             playsinline
             preload="none"
-            poster="assets/sizzle-poster.webp"
+            poster="assets/sandbox-computer-60s-poster.webp"
             width="1920"
             height="1080"
-            aria-label="Sandbox Computer introduction, 75 seconds, with visible English captions"
+            aria-label="Sandbox Computer introduction, 60 seconds, with optional English captions"
           >
-            <source src="assets/sandbox-computer-sizzle.mp4" type="video/mp4" />
-            <a href="assets/sandbox-computer-sizzle.mp4">Download the introduction</a>.
+            <source src="assets/sandbox-computer-60s.mp4" type="video/mp4" />
+            <track kind="captions" src="assets/sandbox-computer-60s.en.vtt" srclang="en" label="English" />
+            <a href="assets/sandbox-computer-60s.mp4">Download the introduction</a>.
           </video>
-          <figcaption id="intro-caption">
-            <strong>Watch the 75-second introduction.</strong> Narration, music and
-            visible captions.
-            <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/media/sizzle/transcript.md">Read the text version</a>
-            or <a href="assets/sandbox-computer-sizzle.mp4" download>download the video</a>.
+          <figcaption>
+            <p id="intro-caption"><strong>Keep your progress. Keep your freedom.</strong>
+              A 60-second story with optional English captions.</p>
+            <div class="video-actions">
+              <button id="video-captions" type="button" aria-controls="intro-video" aria-pressed="false" hidden>Captions: off</button>
+              <a href="assets/sandbox-computer-60s.mp4" download>Download video</a>
+            </div>
+            <details class="video-transcript">
+              <summary>Read the text version</summary>
+              <div>
+                <p>You're building a native app with your agent. Mac. Windows. Linux.
+                  Suddenly, getting computers ready is its own project.</p>
+                <p>Sandbox Computer. Your agent's tool for managing whole computers.
+                  Start clean. Or reuse a setup you've prepared. Keep the original.
+                  Make a separate copy for each new try.</p>
+                <p>Something goes sideways? Keep it to investigate. Take a fresh copy.</p>
+                <p>Need a break? Save the session. Free up memory.
+                  Come back where you left off.</p>
+                <p>For new software. Agent tasks. Your next experiment.
+                  Keep your progress. Keep your freedom to start over.</p>
+                <p>Next time your agent needs a fresh computer, ask it to use
+                  <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox">Sandbox Computer</a>.
+                  Give it this link.</p>
+                <p class="film-notes">Original generated scenes and synthetic narration;
+                  the app shown is illustrative. Supported hardware and setup are
+                  required. Saved sessions exclude Windows Sandbox. Built-in AI
+                  tasks require prepared offline Linux.</p>
+              </div>
+            </details>
           </figcaption>
         </figure>
       </section>

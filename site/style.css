@@ -48,6 +48,7 @@ a {
 }
 a:focus-visible,
 button:focus-visible,
+summary:focus-visible,
 video:focus-visible,
 [tabindex]:focus-visible {
   outline: 3px solid var(--signal);
@@ -200,6 +201,46 @@ footer {
 }
 .desktop-evidence figcaption strong {
   color: var(--ink);
+}
+.desktop-evidence video::cue {
+  color: white;
+  background: #102e3be8;
+}
+.video-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 10px;
+}
+.video-actions button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--signal);
+  border-radius: 6px;
+  color: var(--signal);
+  background: var(--paper);
+}
+.video-actions a,
+.video-transcript summary {
+  display: inline-block;
+  padding-block: 12px;
+}
+.video-transcript summary {
+  display: list-item;
+  width: fit-content;
+  color: var(--signal);
+  cursor: pointer;
+}
+.video-transcript > div {
+  padding-block: 4px 12px;
+  font-size: 1rem;
+}
+.video-transcript p + p {
+  margin-top: 12px;
+}
+.video-transcript .film-notes {
+  font-size: 0.85rem;
 }
 section {
   scroll-margin-top: 28px;
