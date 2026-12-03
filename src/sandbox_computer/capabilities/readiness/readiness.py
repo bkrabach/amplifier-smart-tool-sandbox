@@ -42,10 +42,11 @@ def readiness(
     checks: ReadinessChecks | None = None,
     state_root: Path | None = None,
     history: bool = False,
+    generation: int | None = None,
 ) -> dict:
     store = Store(state_root)
     with store.lock(identity):
-        value = lifecycle._owned(store, identity, owner, None)
+        value = lifecycle._owned(store, identity, owner, generation, allow_expired=history)
         observed = lifecycle._inspect(store, value)
         with store.connection() as db:
             db.execute(
@@ -99,6 +100,7 @@ def readiness(
                 continue
             began = time.monotonic()
             try:
+                lifecycle._owned(store, identity, owner, value.generation)
                 result = provider.execute(identity, check.argv, check.timeout)
                 output = (result.stdout + result.stderr).encode()
                 if len(output) > 32768:

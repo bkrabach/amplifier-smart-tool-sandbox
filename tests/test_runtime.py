@@ -93,7 +93,9 @@ def test_stopped_clone_and_fenced_handoff(managed):
     root, *_ = managed
     value = lib.acquire("probe", "handoff", "alice", state_root=root, start=False)
     assert value.state == "stopped"
-    claimed = lib.claim(value.id, "alice", "bob", value.generation, root)
+    offer = lib.lease(value.id, "alice", "offer", value.generation, new_owner="bob", state_root=root)
+    lib.lease(value.id, "bob", "accept", value.generation, token=offer["instance"]["handoff"]["nonce"], state_root=root)
+    claimed = lib.inspect(value.id, root)
     with pytest.raises(SandboxComputerError) as old:
         lib.lifecycle(value.id, "start", "alice", state_root=root)
     assert old.value.code == "ownership-conflict"

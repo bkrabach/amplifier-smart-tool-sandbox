@@ -32,3 +32,5 @@ Version0.7 also requires an instance acquired with profile=automation; the tool
 never promotes an existing installer instance to model execution implicitly.
 
 For durable progress/control across caller interruptions, use task-create, task-run and task-control. This earlier agent loop remains in-memory; neither path automatically replays saved commands.
+
+`--generation`: Explicit current instance generation; required for effects/task creation when a coordination lease is active. Historical reads remain available after expiry.

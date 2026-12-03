@@ -172,11 +172,16 @@ def claim(
 
 
 def capture(
-    instance_id: str, name: str, owner: str, state_root: Path | None = None, fidelity: str = "prepared"
+    instance_id: str,
+    name: str,
+    owner: str,
+    state_root: Path | None = None,
+    fidelity: str = "prepared",
+    generation: int | None = None,
 ) -> ManagedBaseline:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 
-    return lifecycle.capture(instance_id, name, owner, state_root, fidelity)
+    return lifecycle.capture(instance_id, name, owner, state_root, fidelity, generation)
 
 
 def desktop(instance_id: str, state_root: Path | None = None) -> dict[str, str]:
@@ -250,11 +255,12 @@ async def agent(
     intelligence: Intelligence | None = None,
     model: str | None = None,
     verification: Verification | None = None,
+    generation: int | None = None,
 ) -> dict[str, object]:
     from sandbox_computer.capabilities.agent import agent as operation
 
     return await operation.run_agent(
-        instance_id, owner, objective, context, max_turns, state_root, intelligence, model, verification
+        instance_id, owner, objective, context, max_turns, state_root, intelligence, model, verification, generation
     )
 
 
@@ -276,10 +282,12 @@ def parse_source_record(content: str) -> SourceRecord:
     return parse_model(SourceRecord, content, "SourceRecord")
 
 
-def prepare_macos(instance_id: str, owner: str, state_root: Path | None = None) -> ManagedInstance:
+def prepare_macos(
+    instance_id: str, owner: str, state_root: Path | None = None, generation: int | None = None
+) -> ManagedInstance:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 
-    return lifecycle.prepare_macos(instance_id, owner, state_root)
+    return lifecycle.prepare_macos(instance_id, owner, state_root, generation)
 
 
 def windows_sandbox(
@@ -313,10 +321,11 @@ def readiness(
     checks: ReadinessChecks | None = None,
     state_root: Path | None = None,
     history: bool = False,
+    generation: int | None = None,
 ) -> dict:
     from sandbox_computer.capabilities.readiness import readiness as operation
 
-    return operation.readiness(instance_id, owner, checks, state_root, history)
+    return operation.readiness(instance_id, owner, checks, state_root, history, generation)
 
 
 def parse_readiness_checks(content: str) -> ReadinessChecks:
@@ -335,10 +344,32 @@ def task_create(
     verification: Verification | None = None,
     state_root: Path | None = None,
     executor: str = "host",
+    generation: int | None = None,
 ):
     from sandbox_computer.capabilities.tasks import tasks
 
-    return tasks.create(task_id, instance_id, owner, objective, context, max_turns, verification, state_root, executor)
+    return tasks.create(
+        task_id, instance_id, owner, objective, context, max_turns, verification, state_root, executor, generation
+    )
+
+
+def lease(
+    instance_id: str,
+    owner: str,
+    action: str = "show",
+    generation: int | None = None,
+    ttl: int = 3600,
+    new_owner: str | None = None,
+    token: str | None = None,
+    reason: str | None = None,
+    accept_uncertain: bool = False,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.lease import lease as operation
+
+    return operation.apply(
+        instance_id, owner, action, generation, ttl, new_owner, token, reason, accept_uncertain, state_root
+    )
 
 
 def task_control(

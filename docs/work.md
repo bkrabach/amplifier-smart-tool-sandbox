@@ -11,6 +11,22 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.10
+
+Optional coordination leases now gate new library effects with expiry and explicit
+generation. Ownership changes require an offered nonce and separate receiver
+acceptance; pending effects transfer only with explicit acknowledgement and remain
+blocked until review. Active associated task runners prevent handoff. Inactive
+applicable task ownership/history moves atomically; earlier provider runs stay stale.
+
+Installed live checks passed uncertain-write transfer with exactly one effect,
+independent review and continued verification, old owner/generation refusals,
+saved-RAM handoff with the same boot/process and advancing memory counter, actual
+60-second expiry while the guest kept running, real owner-process exit and explicit
+recovery of that guest/task history. The VM was discarded and baseline hashes
+remained unchanged. Caller labels are trusted-host coordination, not authentication.
+See [ownership usage](ownership.md) and [evidence](verification/leases.json).
+
 ## Increment 0.9
 
 Explicit prepared guest workers now execute bounded task batches inside an owned

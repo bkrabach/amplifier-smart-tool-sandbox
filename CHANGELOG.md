@@ -1,5 +1,14 @@
 # Changes
 
+## 0.10.0 — coordination leases and accepted ownership (preview)
+
+- Add explicit optional lease renewal/expiry, offers, separate receiving-owner acceptance, withdrawal and expired abandoned-owner recovery. Preserve one instance and retained known/unknown work; no automatic reaping or replacement.
+- Require current generations for leased effects, hold associated task locks through transfer and atomically transfer applicable inactive task ownership/history. Task creation holds the instance lock; stale provider tasks remain stale.
+- Require receiver acknowledgement of pending effects without clearing them. Keep historical reads/cooperative task cancellation available after expiry.
+- Retire provisional one-step claim with handoff-acceptance-required; use offer/accept. Core registry upgrades to format6 after private backup and rejects0.9/earlier readers. Task schema stays2 and default operation identities remain compatible.
+
+Validation: 254 automated checks; installed uncertain-write handoff/review with one effect, old owner/generation denials, suspended guest handoff with same boot/process/RAM counter, real60-second expiry while guest kept running, actual owner-process exit, explicit recovery and task continuation on the same VM, cleanup and protected baseline hashes. See docs/verification/leases.json for platform, packaging and trust limits.
+
 ## 0.9.0 — prepared guest worker and scoped model broker (preview)
 
 - Add explicit task executor=guest for disclosed prepared offline Linux Python3/QGA. A resumable worker and journal run inside the guest; bounded tool-free model access remains on the host without forwarding credentials or adding networking.

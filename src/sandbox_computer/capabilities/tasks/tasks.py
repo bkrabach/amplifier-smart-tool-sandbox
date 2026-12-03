@@ -80,14 +80,22 @@ def _load(store: Store, identity: str) -> TaskRecord:
     return TaskRecord.model_validate_json(row[0])
 
 
-def _authorized(store: Store, task: TaskRecord, owner: str, historical: bool = False) -> None:
+def _authorized(
+    store: Store, task: TaskRecord, owner: str, historical: bool = False, allow_expired: bool = False
+) -> None:
     if task.owner != owner:
         raise SandboxComputerError(
             "ownership-conflict",
             "This caller does not own the task.",
             "Use the recorded owner; task identities are never adopted implicitly.",
         )
-    _owned(store, task.instance_id, owner, None if historical else task.generation)
+    _owned(
+        store,
+        task.instance_id,
+        owner,
+        None if historical else task.generation,
+        allow_expired=historical or allow_expired,
+    )
 
 
 def _edit(store: Store, identity: str, kind: str, update: Callable[[TaskRecord], dict | None]) -> TaskRecord:
@@ -163,6 +171,7 @@ def create(
     verification: Verification | None = None,
     state_root: Path | None = None,
     executor: str = "host",
+    generation: int | None = None,
 ) -> TaskRecord:
     checked_id(identity)
     if executor not in ("host", "guest") or (
@@ -178,8 +187,8 @@ def create(
         )
     store = Store(state_root)
     _tables(store)
-    with store.lock(_lock_name(identity)):
-        value = _ready(store, instance_id, owner, executor=executor)
+    with store.lock(instance_id), store.lock(_lock_name(identity)):
+        value = _ready(store, instance_id, owner, generation, executor=executor)
         proposed = TaskRecord(
             id=identity,
             instance_id=instance_id,
@@ -233,7 +242,7 @@ def control(
 ) -> dict:
     store = Store(state_root)
     task = _load(store, identity)
-    _authorized(store, task, owner, historical=action == "show")
+    _authorized(store, task, owner, historical=action == "show", allow_expired=action == "cancel")
     if action not in ("show", "cancel", "steer", "review") or after < 0:
         raise SandboxComputerError(
             "invalid-task-control",

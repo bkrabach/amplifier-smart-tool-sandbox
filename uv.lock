@@ -510,7 +510,7 @@ wheels = [
 
 [[package]]
 name = "sandbox-computer"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "." }
 default-groups = "all"
 dependencies = [
@@ -544,7 +544,7 @@ provides-extras = ["openai"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "prek", specifier = ">=0.5.11,<0.9.0" },
+    { name = "prek", specifier = ">=0.5.11,<0.10.0" },
     { name = "pytest", specifier = ">=9.1" },
     { name = "pytest-asyncio", specifier = ">=1.4" },
     { name = "ruff", specifier = ">=0.16" },

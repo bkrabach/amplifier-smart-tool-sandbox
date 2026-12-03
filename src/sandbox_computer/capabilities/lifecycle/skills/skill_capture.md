@@ -24,3 +24,5 @@ Both QEMU and Tart captures omit `cdrom`/`answer_iso` installer input media. The
 captured disk can contain installed applications and other preparation; choose
 its fidelity label from actual contents. Original protected baselines and media
 remain immutable, and capture alone does not verify guest identity or secrets.
+
+`--generation`: Explicit current instance generation; required for effects/task creation when a coordination lease is active. Historical reads remain available after expiry.

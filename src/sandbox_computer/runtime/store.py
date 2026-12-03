@@ -23,7 +23,7 @@ from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
 from sandbox_computer.schemas import SandboxComputerError
 
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
-REGISTRY_VERSION = 5
+REGISTRY_VERSION = 6
 
 
 def now() -> str:
