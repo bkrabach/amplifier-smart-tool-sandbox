@@ -5,10 +5,12 @@
   "scope": "Two consecutive managed restricted lifecycle cycles on one Windows x64 configuration; experimental provider",
   "artifact": {
     "source": "sanitized public source",
-    "wheel_sha256": "aa7340f5d4934c3f06ee69dbc104b73385123b9da8bc8202e11addbd54b98ad9",
     "native_python": "3.13.12",
     "isolated_offline_install": true,
-    "all_installed_help_available": true
+    "all_installed_help_available": true,
+    "live_tested_candidate_wheel_sha256": "aa7340f5d4934c3f06ee69dbc104b73385123b9da8bc8202e11addbd54b98ad9",
+    "release_wheel_sha256": "d94711da5e75e50df34812b9468a80342f0f0acab98f90568f25aafd9fb60f9f",
+    "release_runtime_and_help_bytes_match_live_candidate": true
   },
   "configuration": {
     "host_edition": "Enterprise",
