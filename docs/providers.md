@@ -27,6 +27,23 @@ explicit preparation, never hidden helpers. A stopped capture strips installatio
 media and copies current VARS/TPM state. A Windows desktop, private TPM,7-Zip installation/repair and prepared clone were
 checked; broader recovery, licensing and guest coverage remain separate.
 
+### Offline Windows ARM candidate
+
+Windows ARM uses a separate device configuration: explicit `disk_bus="nvme"`,
+the firmware framebuffer (`ramfb`), USB read-only installation/input media and
+an ARM TIS TPM with Physical Presence Interface support. Supply matching UEFI
+code and a writable per-instance VARS template. Windows-compatible ARM TPM
+support requires QEMU 11.1 or later; the adapter checks the actual device's `ppi`
+capability before starting a helper or VM, rather than trusting a version label.
+See [QEMU's TPM documentation](https://www.qemu.org/docs/master/specs/tpm.html).
+
+This path is offline. It adds no host mounts, network adapter, guest agent or
+credential forwarding. Additional read-only input media can carry an explicitly
+declared offline application fixture. ARM boot, Windows setup, a signed-in
+desktop and application behavior require their own live observations; source
+and argument tests alone do not qualify them. The current qualification is
+tracked in [the platform assessment](platform-assessment.md).
+
 ## Tart on Apple Silicon macOS
 
 Install [Tart](https://tart.run/) independently. This project does not redistribute

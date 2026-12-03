@@ -25,7 +25,7 @@ class BootSpec(DataModel):
     cdrom: Path | None = None
     answer_iso: Path | None = None
     disk_size_gb: int = Field(default=16, ge=1, le=2048)
-    disk_bus: Literal["virtio", "sata"] = "virtio"
+    disk_bus: Literal["virtio", "sata", "nvme"] = "virtio"
     tpm: bool = False
     tpm_state: Path | None = None
     kernel_args: str = "console=ttyAMA0"

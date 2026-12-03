@@ -1,5 +1,15 @@
 # Current work
 
+## Windows ARM desktop follow-through
+
+Brian authorized using Sandbox Computer on an existing LAN host for the pending
+Windows ARM native-client test. Work is in progress on an offline QEMU/KVM
+desktop path with explicit NVMe, firmware framebuffer, USB read-only inputs and
+ARM TPM Physical Presence support. The existing provider and lifecycle own it;
+no new manager, online policy or native application build is required for the
+first retained-binary foreground test. Live Windows setup, foreground behavior
+and cleanup remain unqualified until their actual results are recorded.
+
 The [prioritized preview delivery](backlog.md) is complete. Brian authorized all
 listed outcomes and their verified public PR releases.
 The Windows Sandbox retry is bounded across Arcade and Alienware-R13; skip
