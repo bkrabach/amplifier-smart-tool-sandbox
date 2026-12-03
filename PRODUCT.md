@@ -24,7 +24,7 @@ A Python library owns capabilities; a thin CLI exposes JSON results and packaged
 
 ## Capabilities and Constraints
 
-Current preview includes connected local selection/creation, managed QEMU/Tart lifecycle, protected baselines, official-source onboarding, explicit recovery, ownership leases and bounded host/guest task execution. Offline is the default; restricted public-web access is available only for explicitly prepared Linux guests. Installed application journeys and CPU emulation have narrow dated evidence. Repeated measurements and visual desktop conditions are being qualified. Exact coverage and limits are indexed in docs/verification/README.md; implementation is not a universal compatibility or security claim.
+Current preview includes connected local selection/creation, managed QEMU/Tart lifecycle, protected baselines, official-source onboarding, explicit recovery, ownership leases and bounded host/guest task execution. Offline is the default; restricted public-web access is available only for explicitly prepared Linux guests. Installed application journeys and CPU emulation have narrow dated evidence. Repeated measurements and independently reviewed Ubuntu desktop-frame observations have configuration-specific evidence. Exact coverage and limits are indexed in docs/verification/README.md; implementation is not a universal compatibility or security claim.
 
 ## Evidence on Hand
 

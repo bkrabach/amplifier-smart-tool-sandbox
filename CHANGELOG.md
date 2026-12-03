@@ -1,12 +1,12 @@
 # Changes
 
-## 0.14.0 — repeated measurements and live qualification (candidate)
+## 0.14.0 — repeated measurements and live qualification (preview)
 
 - Add plan/run/report for sequential owned offline lifecycle/readiness/storage measurements, durable no-replay journals and read-only progress during an active runner.
 - Distinguish caller desktop-check timing from independently verified rendered desktops; capture keeps protected private prepared revisions. Failed phases retain work.
 - Publish read-only readiness fixtures and an opt-in actual caller-death/guest-effect qualification harness. Core8/task2 stay unchanged.
 
-Validation: 291 Linux tests, Mac289+2Linux-onlyskip, installed headless repeats/progress and public interruption harness; visual desktop qualification is still in progress. See docs/verification/measurements.json.
+Validation: 291 Linux tests, Mac289+2Linux-onlyskip; installed3-trial KVM/TCG, Ubuntu capture/lifecycle and independently reviewed rendered-desktop series; public actual process-death and visual-observer harnesses; live progress, cleanup and protected hashes. Earlier false readiness findings remain retained. See docs/verification/measurements.json.
 
 ## 0.13.0 — platform assessment and CPU emulation (preview)
 

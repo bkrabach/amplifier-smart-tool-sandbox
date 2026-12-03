@@ -18,7 +18,7 @@ host. A successful command channel is not a rendered desktop or application test
 | [Baselines](baselines.json) | Instance-scoped identity/inventory, private comparisons and protected cleanup |
 | [Onboarding](onboarding.json) | Official prepared cloud source, importer death, identity and request connection |
 | [Platforms](platforms.json) | Actual x86-on-ARM CPU emulation and individual unavailable-path assessments |
-| [Measurements](measurements.json), [reproducibility](reproducibility.json) | Current measurement candidate and public actual-interruption harness; visual desktop work remains explicitly pending |
+| [Measurements](measurements.json), [reproducibility](reproducibility.json) | Repeated measurement configurations, independently reviewed desktop frames and public actual-interruption/display harnesses |
 
 The [current work](../work.md) and [backlog](../backlog.md) identify what is delivered
 now and what remains. Earlier S0 agreements and dated records are historical;

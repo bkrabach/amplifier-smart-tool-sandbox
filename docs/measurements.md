@@ -31,7 +31,9 @@ work and stop the series.
 - RSS and cumulative CPU time are snapshots of the owned verified provider
   process. They are not peak usage or measurements of the entire host.
 - Logical bytes and allocated storage are separate. Sparse/copy-on-write disks
-  and saved memory can differ substantially. Source images remain protected.
+  and saved memory can differ substantially. Allocated blocks are per-file
+  accounting and may include shared extents, not the uniquely reclaimable host
+  space. Source images remain protected.
 - Optional capture requires graceful stopped consistency. Captured prepared images
   remain protected and private for review; their storage cost is returned. They
   may retain accounts/secrets and are never automatically published or purged.
@@ -81,5 +83,35 @@ manual cleanup does not rewrite the original trial as a successful measurement.
 Start a new reviewed experiment with a new operation identity. Keep private raw
 readiness/state separate from a deliberately sanitized shareable summary.
 
-See [live qualification procedures](live-qualification.md). Candidate measurements
-are still under live verification; final dated values are recorded separately.
+See [live qualification procedures](live-qualification.md). Dated values and retained findings are in [the measurement evidence](verification/measurements.json).
+
+## Observed Ubuntu configuration
+
+Three sequential prepared Ubuntu 26.04.1 x86-64/KVM instances used QEMU 10.2.3,
+6 GiB declared RAM and2 vCPUs. A private previously reviewed desktop reference,
+bounded half-second frame observation and independent review confirmed all three
+accepted frames. Startup includes source integrity checks and clone/boot; host
+file caches were not forcibly cleared.
+
+| Observation | Median | Range |
+|---|---:|---:|
+| Creation to command channel |23.5s|23.5-28.8s|
+| Creation to observed desktop frame |31.7s|31.5-37.5s|
+| Suspend in separate capture/lifecycle batch |33.2s|32.9-33.6s|
+| Resume to command channel in that batch |20.3s|20.0-21.8s|
+| Stopped prepared capture in that batch |47.6s|46.7-47.7s|
+
+The capture/lifecycle batch also had three trials, at its recorded programmatic
+conditions. Its early visual startup fields were rejected, not merged into the
+verified frame series. Each retained capture accounted for about 6.49 GiB of file
+blocks; provider RSS at the accepted desktop frames was about 2.14-2.21 GiB, not
+peak host memory. Captures remain protected/private. All created test guests were
+destroyed and protected source hashes stayed unchanged.
+
+Initial probes exposed two usability errors: a one-shot application check could
+fail before GNOME started, while process/session checks could pass before first
+paint. The public bounded probes and [display observer](../scripts/qualify-desktop-frames.py)
+make those conditions explicit. Earlier failed/invalidated trials remain in the
+evidence. The successful automated trials made no interactive prompts; baseline
+preparation and independent image review are separate effort. These are few
+configuration-specific observations, not performance targets for other hosts.

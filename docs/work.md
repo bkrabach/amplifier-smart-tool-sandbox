@@ -11,15 +11,28 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
-## Increment 0.14 candidate
+## Increment 0.14
 
-Durable repeated measurements and public qualification procedures are implemented.
-Installed headless KVM/TCG repeats, progress reads and the public actual guest-effect
-process-death harness passed. Desktop capture/storage/lifecycle trials passed, but
-independent screenshots rejected weak initial/cold desktop timings: session/process
-presence preceded the rendered desktop. Stronger caller conditions and visual
-qualification remain in progress. See [measurement usage](measurements.md),
-[procedures](live-qualification.md) and [candidate evidence](verification/measurements.json).
+Durable repeated measurements now use authoritative local launch, per-phase
+journals, live read-only reports and no replay of interrupted work. Capture keeps
+protected private prepared images; failed readiness/cleanup retains the exact guest.
+Public caller probes and process-death/display-observer harnesses are available.
+
+Installed3-trial KVM and TCG headless series,3Ubuntu capture/continuity trials,
+3fresh visually admitted/reviewed Ubuntu desktops and a separate public visual
+harness smoke passed. Verified desktop frames took31.5-37.5s in that prepared
+configuration, including integrity/clone/boot and observation overhead. Public
+interruption qualification killed a real caller after one guest write, refused
+retry and independently found exactly one effect. All new test guests were
+explicitly destroyed and protected source hashes stayed unchanged.
+
+Visual review rejected earlier splash/black frames after weak programmatic checks.
+Those timings remain retained as invalidated evidence. The generic field now names
+caller desktop-check timing; rendered desktops need separate observation. Bounded
+GNOME/session/Plymouth conditions plus a caller-known visual reference resolved the
+measured first-paint gap. Product/security docs and the evidence index were reconciled;
+historical agreements remain untouched. See [measurements](measurements.md),
+[procedures](live-qualification.md) and [dated results](verification/measurements.json).
 
 ## Increment 0.13
 

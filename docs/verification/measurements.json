@@ -1,20 +1,330 @@
 {
   "date": "2026-12-02",
-  "release": "0.14.0-candidate",
+  "release": "0.14.0-preview",
   "automated_tests": 291,
-  "macos_source": {
-    "passed": 289,
-    "linux_only_skips": 2
+  "rendered_desktop": {
+    "state": "passed",
+    "context": {
+      "tool_version": "0.14.0",
+      "host_os": "Linux",
+      "host_architecture": "x86_64",
+      "provider": "qemu",
+      "provider_version": "QEMU emulator version 10.2.3",
+      "accelerator": "kvm",
+      "guest_os": "linux",
+      "guest_release_declared": "26.04.1",
+      "guest_architecture": "x86_64",
+      "memory_mb_declared": 6144,
+      "vcpus_declared": 2,
+      "fidelity_declared": "prepared"
+    },
+    "trials": 3,
+    "summary_seconds": {
+      "creation_to_channel_seconds": {
+        "samples": 3,
+        "minimum": 23.486,
+        "median": 23.521,
+        "maximum": 28.784
+      },
+      "creation_to_desktop_checks_seconds": {
+        "samples": 3,
+        "minimum": 31.516,
+        "median": 31.67,
+        "maximum": 37.454
+      },
+      "cleanup_seconds": {
+        "samples": 3,
+        "minimum": 0.194,
+        "median": 0.195,
+        "maximum": 0.198
+      }
+    },
+    "individual_rendered_frame_seconds": [
+      37.454,
+      31.67,
+      31.516
+    ],
+    "camera_extra_wait_after_programmatic_checks_seconds": [
+      1.775,
+      2.384,
+      1.224
+    ],
+    "observation_resolution_seconds": 0.5,
+    "independent_visual_review": {
+      "accepted_series_frames_reviewed": 3,
+      "public_harness_frame_reviewed": 1,
+      "all_show": "Logged-in GNOME desktop with wallpaper/dock/home, no boot/greeter/lock overlay",
+      "earlier_rejected_batches": "002 splash and003 black first-paint conditions retained, not used as verified desktop timings",
+      "admission": "Explicit programmatic conditions plus private known-reference static wallpaper/dock match at0.5second intervals; final independent visual review completed"
+    },
+    "public_matching_observer_smoke": {
+      "state": "passed",
+      "trials": 1,
+      "rendered_frame_seconds": 34.186,
+      "included_in_three_trial_summary": false
+    },
+    "sampled_provider_rss_bytes_at_visual_readiness": [
+      2301190144,
+      2372894720,
+      2344460288
+    ],
+    "sampled_cumulative_provider_cpu_time": [
+      "00:00:28",
+      "00:00:26",
+      "00:00:26"
+    ]
   },
-  "live": {
-    "state": "in-progress",
-    "headless_tcg_trials": 3,
-    "headless_kvm_trials": 3,
-    "live_progress_read_during_runner": "passed",
-    "desktop_capture_storage_lifecycle_trials": 3,
-    "desktop_visual_review": "Initial/cold screenshots remained boot splash under weak process probes; those desktop timing fields rejected. Resumed frames show GNOME. Stronger session/first-paint qualification in progress.",
-    "retained_failures": "Early one-shot application check failed; retained guest inspected and explicitly cleaned. No failed phase replayed."
+  "capture_and_continuity_batch": {
+    "state": "passed",
+    "trials": 3,
+    "context": {
+      "tool_version": "0.14.0",
+      "host_os": "Linux",
+      "host_architecture": "x86_64",
+      "provider": "qemu",
+      "provider_version": "QEMU emulator version 10.2.3",
+      "accelerator": "kvm",
+      "guest_os": "linux",
+      "guest_release_declared": "26.04.1",
+      "guest_architecture": "x86_64",
+      "memory_mb_declared": 6144,
+      "vcpus_declared": 2,
+      "fidelity_declared": "prepared"
+    },
+    "summary_seconds": {
+      "creation_to_channel_seconds": {
+        "samples": 3,
+        "minimum": 25.75,
+        "median": 28.416,
+        "maximum": 31.374
+      },
+      "suspend_seconds": {
+        "samples": 3,
+        "minimum": 32.886,
+        "median": 33.152,
+        "maximum": 33.632
+      },
+      "resume_to_channel_seconds": {
+        "samples": 3,
+        "minimum": 20.035,
+        "median": 20.266,
+        "maximum": 21.774
+      },
+      "stop_seconds": {
+        "samples": 3,
+        "minimum": 3.95,
+        "median": 4.061,
+        "maximum": 4.117
+      },
+      "capture_seconds": {
+        "samples": 3,
+        "minimum": 46.68,
+        "median": 47.571,
+        "maximum": 47.719
+      },
+      "cold_start_to_channel_seconds": {
+        "samples": 3,
+        "minimum": 18.274,
+        "median": 18.804,
+        "maximum": 19.43
+      },
+      "cleanup_seconds": {
+        "samples": 3,
+        "minimum": 0.198,
+        "median": 0.214,
+        "maximum": 0.219
+      }
+    },
+    "timing_scope": "Lifecycle/capture/storage at declared programmatic conditions. Rejected early rendered-desktop field deliberately excluded. No universal application-continuity claim.",
+    "capture_storage": [
+      {
+        "regular_files": 3,
+        "logical_bytes": 6967328768,
+        "allocated_bytes": 6968328192
+      },
+      {
+        "regular_files": 3,
+        "logical_bytes": 6967394304,
+        "allocated_bytes": 6968393728
+      },
+      {
+        "regular_files": 3,
+        "logical_bytes": 6967328768,
+        "allocated_bytes": 6968340480
+      }
+    ],
+    "suspended_instance_storage": [
+      {
+        "regular_files": 7,
+        "logical_bytes": 3497960766,
+        "allocated_bytes": 3500281856
+      },
+      {
+        "regular_files": 7,
+        "logical_bytes": 3445635776,
+        "allocated_bytes": 3447300096
+      },
+      {
+        "regular_files": 7,
+        "logical_bytes": 3455555236,
+        "allocated_bytes": 3455582208
+      }
+    ],
+    "suspension_provider_process_absent": true,
+    "new_trial_guests_destroyed": true,
+    "captured_revisions": "Three protected private prepared captures retained for review; no OS images published"
   },
-  "timing_scope": "Headless fixtures are different configurations; no universal KVM/TCG comparison. Generic metric now names caller desktop-check timing; rendered desktop evidence is separate.",
-  "reproduction": "docs/measurements.md and docs/live-qualification.md"
+  "headless_configurations": [
+    {
+      "label": "Prepared ARM64 Linux/KVM appliance",
+      "context": {
+        "tool_version": "0.14.0",
+        "host_os": "Linux",
+        "host_architecture": "aarch64",
+        "provider": "qemu",
+        "provider_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+        "accelerator": "kvm",
+        "guest_os": "linux",
+        "guest_release_declared": "instrumented-network-probe",
+        "guest_architecture": "arm64",
+        "memory_mb_declared": 512,
+        "vcpus_declared": 1,
+        "fidelity_declared": "prepared"
+      },
+      "trials": 3,
+      "summary_seconds": {
+        "creation_to_channel_seconds": {
+          "samples": 3,
+          "minimum": 1.181,
+          "median": 1.456,
+          "maximum": 1.901
+        },
+        "suspend_seconds": {
+          "samples": 3,
+          "minimum": 1.996,
+          "median": 2.019,
+          "maximum": 2.039
+        },
+        "resume_to_channel_seconds": {
+          "samples": 3,
+          "minimum": 0.957,
+          "median": 0.984,
+          "maximum": 1.285
+        },
+        "stop_seconds": {
+          "samples": 3,
+          "minimum": 0.146,
+          "median": 0.147,
+          "maximum": 0.175
+        },
+        "cold_start_to_channel_seconds": {
+          "samples": 3,
+          "minimum": 0.934,
+          "median": 1.03,
+          "maximum": 1.219
+        },
+        "cleanup_seconds": {
+          "samples": 3,
+          "minimum": 0.156,
+          "median": 0.163,
+          "maximum": 0.165
+        }
+      },
+      "desktop_timing": "unavailable",
+      "cold_stop": "explicit force; no capture"
+    },
+    {
+      "label": "Instrumented x86-64 Linux/TCG appliance on ARM64",
+      "context": {
+        "tool_version": "0.14.0",
+        "host_os": "Linux",
+        "host_architecture": "aarch64",
+        "provider": "qemu",
+        "provider_version": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+        "accelerator": "tcg",
+        "guest_os": "linux",
+        "guest_release_declared": "qualification-appliance",
+        "guest_architecture": "x86_64",
+        "memory_mb_declared": 512,
+        "vcpus_declared": 1,
+        "fidelity_declared": "prepared"
+      },
+      "trials": 3,
+      "summary_seconds": {
+        "creation_to_channel_seconds": {
+          "samples": 3,
+          "minimum": 17.738,
+          "median": 17.769,
+          "maximum": 17.848
+        },
+        "suspend_seconds": {
+          "samples": 3,
+          "minimum": 0.727,
+          "median": 0.734,
+          "maximum": 0.753
+        },
+        "resume_to_channel_seconds": {
+          "samples": 3,
+          "minimum": 0.64,
+          "median": 0.641,
+          "maximum": 0.725
+        },
+        "stop_seconds": {
+          "samples": 3,
+          "minimum": 0.132,
+          "median": 0.138,
+          "maximum": 0.158
+        },
+        "cold_start_to_channel_seconds": {
+          "samples": 3,
+          "minimum": 17.699,
+          "median": 17.808,
+          "maximum": 18.412
+        },
+        "cleanup_seconds": {
+          "samples": 3,
+          "minimum": 0.148,
+          "median": 0.162,
+          "maximum": 0.165
+        }
+      },
+      "desktop_timing": "unavailable",
+      "cold_stop": "explicit force; no capture"
+    }
+  ],
+  "recovery_and_usability": {
+    "live_report_during_separate_runner": "passed; reader no longer takes runner lock",
+    "actual_caller_death_after_one_guest_effect": "passed via public harness; retry refused and effect independently remained once",
+    "first_one_shot_application_probe": "failed before GNOME started; retained exact trial and explicitly reviewed/cleaned it",
+    "visual_calibration": "Session/process and later GNOME/Plymouth conditions could precede first paint. Generic field renamed desktop_checks and reference/camera plus independent review added. Historical failed/invalidated trials preserved.",
+    "automatic_trial_prompts": 0,
+    "preparation_and_review": "Private prepared image creation and independent visual review are outside automatic trial timing; no zero-setup/zero-review claim"
+  },
+  "distribution_checks": {
+    "linux_passed": 291,
+    "macos_passed": 289,
+    "macos_linux_only_skips": 2,
+    "installed_library_cli_all_help": "passed",
+    "conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    },
+    "hooks_lint_types": "passed",
+    "private_original_hashes": 16
+  },
+  "integrity_and_cleanup": {
+    "original_minimal_prepared_and_runtime_hashes_unchanged": true,
+    "all_new_running_test_guests_destroyed": true,
+    "exact_private_receipts_and_images": "Retained privately; no hostnames/control addresses/credentials/media published"
+  },
+  "limits": [
+    "Creation includes integrity hashing, clone, boot and observation overhead; host file cache was not forcibly cleared",
+    "Three samples are configuration observations, not universal performance targets; KVM and TCG fixtures differ and are not a controlled speed comparison",
+    "Desktop reference/regions are caller-specific; visual matching is not hostile-kernel or immutable-parent attestation",
+    "RSS/CPU are single-process snapshots, not peak host use",
+    "Allocated file blocks can include shared extents and are not uniquely reclaimable host storage",
+    "Capture retains private guest accounts/identity and costs storage; no unique-OS/secret-free guarantee"
+  ],
+  "reproduction": "docs/measurements.md; docs/live-qualification.md; public caller-check and process-death/display-observer fixtures"
 }

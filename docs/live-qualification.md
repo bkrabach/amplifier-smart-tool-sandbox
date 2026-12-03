@@ -38,6 +38,35 @@ channel or translated application is insufficient proof of a native desktop.
 Report each sample and configuration, allocated/logical storage and sampled
 resources; do not generalize a few measurements into universal startup claims.
 
+## Observe a rendered desktop
+
+The opt-in [display observer](../scripts/qualify-desktop-frames.py) combines the
+caller’s programmatic checks with bounded QEMU frame observation. Supply a private
+P6 PPM reference that you have already visually verified as the intended logged-in
+desktop, at the same resolution and appearance as the test fixture.
+
+```sh
+/path/to/installed/python /path/to/checkout/scripts/qualify-desktop-frames.py --baseline IMAGE --operation-id visual-001 --owner me --state-root /private/test-state --checks /path/to/linux-gnome-readiness.json --reference /private/known-desktop.ppm --output /private/new-visual-receipt.json --runs 3
+```
+
+The example checks static wallpaper and left-dock regions at half-second intervals
+after the guest conditions pass. Its normalized regions and RGB thresholds are
+specific to this example; adapt them for another desktop rather than treating them
+as universal detection. Each trial uses a fresh owned guest, keeps frames private
+and destroys the successful guest. The source is rehashed; there is no guest
+preparation, model call, external service or media redistribution.
+
+GNOME/session/process conditions can precede first paint: live review found both
+splash and black frames after such conditions passed. Inspect every accepted frame
+independently before calling its timing rendered-desktop evidence. Reference matching
+is an observation aid, not OS/kernel attestation. Timing includes integrity checks,
+clone/boot, caller probes, camera polling and capture overhead; report the observation
+resolution and preparation. A private reference image is not bundled with this repo.
+
+Pin this harness to the matching installed release: it uses an explicit test-only
+patch at the private observation boundary. Failed comparisons/operations retain the
+measurement, guest and frames for review; do not blindly rerun the same identity.
+
 ## Caller death after a real guest effect
 
 The opt-in [interruption harness](../scripts/qualify-measurement-interruption.py)
