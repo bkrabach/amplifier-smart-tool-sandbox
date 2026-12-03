@@ -9,6 +9,10 @@ It is not a promise about every computer, application or security threat. Earlie
 failed trials remain in the linked records. Review updated December 3, 2026;
 underlying tests have their own dates.
 
+Processor labels: **x86-64** means 64-bit Intel/AMD PCs. **ARM64** is another
+processor family, used by Apple Silicon Macs and some Linux/Windows computers.
+The host and test computer must match a checked combination below.
+
 ## Workflows that have passed
 
 | Your computer → test computer | Verified workflow | Important limits | Evidence and reproduction |
