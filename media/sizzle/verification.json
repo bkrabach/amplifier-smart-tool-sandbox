@@ -1,0 +1,28 @@
+{
+  "file": "sandbox-computer-sizzle-75s-1080p.mp4",
+  "sha256": "d2d12a6f4b37de0d55f00f504a02c9e06156c5ffa8786f93af7a3a266514935e",
+  "bytes": 5717239,
+  "seconds": 75.0,
+  "video": {
+    "codec_name": "h264",
+    "width": 1920,
+    "height": 1080,
+    "pix_fmt": "yuv420p",
+    "avg_frame_rate": "30/1",
+    "nb_frames": "2250"
+  },
+  "audio": {
+    "codec_name": "aac",
+    "sample_rate": "48000",
+    "channels": 2
+  },
+  "integrated_loudness_lufs": "-16.83",
+  "true_peak_dbfs": "-1.49",
+  "narration_words": 145,
+  "open_captions": true,
+  "timed_srt": true,
+  "decoded_review_frames": 13,
+  "scope": "Media verification only; no new VM or host capability test.",
+  "end_card_qr_decoded": "https://bkrabach.github.io/amplifier-smart-tool-sandbox/",
+  "editable_source_privacy_checked": true
+}

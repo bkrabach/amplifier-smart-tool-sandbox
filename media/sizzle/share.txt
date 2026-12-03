@@ -1,0 +1,6 @@
+Try the install on a clean computer. Give an AI a separate place to experiment. Keep a useful setup, save a session where supported, or start fresh.
+
+That’s Sandbox Computer, an open-source Amplifier Smart Tool. Here’s the 75-second introduction.
+
+Early command-line preview:
+https://bkrabach.github.io/amplifier-smart-tool-sandbox/

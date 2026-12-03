@@ -7,6 +7,11 @@
       name="description"
       content="Try software in a separate test computer. See which Windows, Mac and Linux workflows have been checked and how to try the early preview."
     />
+    <meta property="og:title" content="Sandbox Computer · A fresh computer for your next experiment" />
+    <meta property="og:description" content="Watch the 75-second introduction: test software, give AI a separate place to experiment, and keep useful work. Early command-line preview." />
+    <meta property="og:image" content="https://bkrabach.github.io/amplifier-smart-tool-sandbox/assets/sizzle-poster.webp" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#17374a" />
     <title>Sandbox Computer · Amplifier Smart Tool</title>
     <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
@@ -64,15 +69,25 @@
           >
         </div>
         <figure class="desktop-evidence">
-          <img
-            src="assets/macos-desktop.webp"
-            width="1280"
-            height="960"
-            alt="A real macOS guest desktop reached during the Apple Silicon qualification test, with the default wallpaper and applications."
-          />
-          <figcaption>
-            <strong>From the actual test.</strong> A Mac test desktop after
-            local-account setup. This image has no developer tools or command helper added.
+          <video
+            id="intro-video"
+            aria-describedby="intro-caption"
+            controls
+            playsinline
+            preload="none"
+            poster="assets/sizzle-poster.webp"
+            width="1920"
+            height="1080"
+            aria-label="Sandbox Computer introduction, 75 seconds, with visible English captions"
+          >
+            <source src="assets/sandbox-computer-sizzle.mp4" type="video/mp4" />
+            <a href="assets/sandbox-computer-sizzle.mp4">Download the introduction</a>.
+          </video>
+          <figcaption id="intro-caption">
+            <strong>Watch the 75-second introduction.</strong> Narration, music and
+            visible captions.
+            <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/media/sizzle/transcript.md">Read the text version</a>
+            or <a href="assets/sandbox-computer-sizzle.mp4" download>download the video</a>.
           </figcaption>
         </figure>
       </section>

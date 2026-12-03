@@ -34,5 +34,5 @@ Live Linux KVM continuity/network/staging/recovery, Ubuntu desktop and prepared 
 
 - Separate declared requirements from observed behavior.
 - Preserve first-boot, minimally onboarded and prepared baseline distinctions.
-- Fail explicitly when a engine cannot enforce the requested policy.
+- Fail explicitly when an engine cannot enforce the requested policy.
 - Keep host files, credentials and privileged interfaces outside guests.
