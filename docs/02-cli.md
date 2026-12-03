@@ -147,3 +147,7 @@ Use `--action run`, explicit read-only `--checks`, optional `--capture` and
 `--runs 3` for owned sequential trials. `--action report` reads partial progress
 without taking the active runner lock. Failed trials retain work and refuse
 workflow replay; see [the walkthrough](measurements.md).
+
+## Optional local harness connection
+
+`serve-mcp --owner me --state-root /private/tool-state` starts a local stdio MCP process. `adapter-call --payload request.json --owner me` exposes the same closed deterministic library boundary without the optional SDK. See [setup and limits](adapters.md).

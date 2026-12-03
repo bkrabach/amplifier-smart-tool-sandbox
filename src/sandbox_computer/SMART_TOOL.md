@@ -1,7 +1,7 @@
 ---
 smart_tool_format: 1
 name: sandbox-computer
-version: 0.15.0
+version: 0.16.0
 description: Manage isolated guest computers and bounded model-driven experiments
 use_cases:
   - Test installers and guest commands in independently cloned computers
@@ -12,6 +12,10 @@ platforms:
   - macos
   - windows
 requires:
+  - name: Optional MCP extra
+    purpose: Trusted local stdio harness integration only
+    install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/adapters.md
+    optional: true
   - name: Windows Sandbox feature and client
     purpose: Optional native disposable Windows desktops; automated client lifecycle remains experimental
     install: https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install

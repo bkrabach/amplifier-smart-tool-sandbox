@@ -1,0 +1,24 @@
+{
+  "release": "0.16.0",
+  "observed_at": "2026-12-02",
+  "status": "installed-live-checked",
+  "transport": "Official MCP Python SDK 2.3.0 local stdio subprocess",
+  "configuration": "Linux ARM64 QEMU 8.2.2/KVM, prepared 512MiB Linux Python/QGA qualification fixture, offline",
+  "verified": [
+    "Real tools/list, installed help, host discovery and closed-schema policy calls without model credentials",
+    "Real request launch and identical operation retry retain one instance",
+    "MCP guest write independently verified through ordinary installed library",
+    "Wrong startup owner and stale generation refused; guest bytes unchanged",
+    "Closing stdio preserves guest; new process explicitly destroys owned instance",
+    "All original protected baseline hashes unchanged",
+    "Base wheel works without optional SDK and missing MCP returns named failure"
+  ],
+  "limits": [
+    "Trusted local account/process interface; owner labels do not authenticate tenants",
+    "No HTTP listener, host shell, arbitrary Python API, staging or model calls exposed",
+    "Lost responses can leave guest effects uncertain; no automatic replay",
+    "One instrumented guest qualification does not add other OS/provider evidence"
+  ],
+  "source": "https://github.com/modelcontextprotocol/python-sdk/blob/main/README.md",
+  "reviewed_source_blob": "50ea0ed227b72de82917d67d678d1d24783ab2e9"
+}

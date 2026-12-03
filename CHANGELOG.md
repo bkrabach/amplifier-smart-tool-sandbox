@@ -1,5 +1,11 @@
 # Changes
 
+## 0.16.0 — local MCP integration (preview)
+
+- Add an optional official MCP 2.x stdio adapter with canonical help, discovery and closed deterministic library calls.
+- Bind owner/state at process startup; preserve library leases, generation fencing, named errors and no-replay recovery. No host shell, network listener or model calls.
+- Keep the ordinary library/CLI usable without the optional SDK. State formats remain core8/task2/measurement1.
+
 ## 0.15.0 — maintenance and release policy (preview)
 
 - Define provisional API/artifact compatibility, tested configuration boundaries, latest-preview fixes and private state format/backup requirements.

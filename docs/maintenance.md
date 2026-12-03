@@ -60,7 +60,7 @@ Registry format and tool version are different. The known recent formats are:
 |0.10|6|2|Coordination leases and accepted handoff|
 |0.11|7|2|Baseline protection, identity observations and cleanup|
 |0.12-0.13|8|2|Official source onboarding and pins|
-|0.14-0.15|8|2|Additive private measurement journal `sandbox-measurement/v1`|
+|0.14-0.16|8|2|Additive private measurement journal `sandbox-measurement/v1`|
 
 Use the current release for current workflows. Older compatible core readers do
 not acquire new capabilities merely because they can parse the registry. Readers

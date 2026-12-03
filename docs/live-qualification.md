@@ -108,3 +108,21 @@ birth identity and advancing RAM state across suspend/resume; observe provider
 process release. Separately cold boot and check disk persistence/RAM loss. Reject
 native execution requirements when using emulation. Test failures and unsupported
 provider operations stay visible. See [the platform assessment](platform-assessment.md).
+
+## Optional local MCP adapter
+
+Install the matching release with the `mcp` extra. Using the official SDK client
+and `StdioServerParameters`, launch `sandbox-computer serve-mcp --owner OWNER
+--state-root PRIVATE_STATE`. List tools; read `help("serve-mcp")`; compare
+`discover` and `sandbox_call({"operation":"policy"})` with the ordinary library.
+List the closed schema; confirm owner/state overrides and unknown operations fail.
+
+On an explicitly eligible prepared offline baseline, call sandbox_call with
+operation launch, a typed request, candidate_id, stable operation_id and persistent
+retention. Save the returned instance/generation; identical retry must return it.
+Execute a harmless unique guest file write through MCP, then independently inspect
+its bytes through the ordinary library. Refuse a wrong-owner server and stale
+generation; independently confirm unchanged bytes. Close stdio and verify the
+guest remains; use a fresh server to explicitly destroy that exact owned instance
+with its current generation. Rehash protected sources. Retain failed/uncertain
+identities for inspection rather than replay. See [dated result](verification/adapters.json).

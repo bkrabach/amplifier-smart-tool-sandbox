@@ -31,6 +31,18 @@ def version() -> str:
     return skill_module.version()
 
 
+def adapter_call(payload: dict, owner: str, state_root: Path | None = None) -> dict:
+    from sandbox_computer.capabilities.adapter import adapter
+
+    return adapter.call(payload, owner, state_root)
+
+
+def serve_mcp(owner: str, state_root: Path | None = None) -> None:
+    from sandbox_computer.capabilities.adapter import adapter
+
+    adapter.serve(owner, state_root)
+
+
 def discover() -> HostFacts:
     """Read local OS, architecture and runtime facts; provider support remains unverified."""
     return discovery.discover(version())

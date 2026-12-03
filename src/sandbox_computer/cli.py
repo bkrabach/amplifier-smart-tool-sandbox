@@ -153,6 +153,29 @@ def _emit(value: object) -> None:
     typer.echo(json.dumps(value, default=encode, indent=2))
 
 
+@app.command("adapter-call")
+def adapter_call(
+    payload: Annotated[Path, typer.Option(help="Closed adapter request JSON file.")],
+    owner: Annotated[str, typer.Option(help="Explicit bound owner.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    try:
+        value = json.loads(_read(payload))
+    except json.JSONDecodeError as error:
+        raise SandboxComputerError(
+            "invalid-input", "Invalid adapter JSON.", "Provide a valid request JSON file."
+        ) from error
+    _emit(lib.adapter_call(value, owner, state_root))
+
+
+@app.command("serve-mcp")
+def serve_mcp(
+    owner: Annotated[str, typer.Option(help="Owner bound for this process.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    lib.serve_mcp(owner, state_root)
+
+
 @app.command()
 def policy(
     profile: Annotated[
