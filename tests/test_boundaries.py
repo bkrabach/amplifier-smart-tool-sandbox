@@ -106,6 +106,49 @@ def test_hash_mismatch_is_not_accepted(monkeypatch, tmp_path, media):
     assert not list((tmp_path / "state/sources").glob("*.img"))
 
 
+def test_microsoft_static_evaluation_media_uses_verified_fetch(monkeypatch, tmp_path, media):
+    media = media.model_copy(
+        update={
+            "os": "windows",
+            "media_url": "https://software-static.download.prss.microsoft.com/evaluation.iso",
+        }
+    )
+
+    class Response(io.BytesIO):
+        url = media.media_url
+
+    def download(url, timeout, allowed):
+        assert url == media.media_url
+        assert "software-static.download.prss.microsoft.com" in allowed
+        return Response(b"image")
+
+    monkeypatch.setattr(sources, "_open", download)
+    result = sources.fetch_source(media, tmp_path / "state")
+    assert result["cached"] is False
+    assert result["sha256"] == hashlib.sha256(b"image").hexdigest()
+    assert (tmp_path / "state/sources" / (media.expected_sha256 + ".img")).read_bytes() == b"image"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://software-static.download.prss.microsoft.com.example/evaluation.iso",
+        "https://other.software-static.download.prss.microsoft.com/evaluation.iso",
+        "http://software-static.download.prss.microsoft.com/evaluation.iso",
+        "https://user:password@software-static.download.prss.microsoft.com/evaluation.iso",
+    ],
+)
+def test_microsoft_media_untrusted_variants_refused_before_download(monkeypatch, tmp_path, media, url):
+    def download(*args):
+        pytest.fail("Untrusted media must be refused before a request")
+
+    monkeypatch.setattr(sources, "_open", download)
+    with pytest.raises(SandboxComputerError) as failed:
+        sources.fetch_source(media.model_copy(update={"media_url": url}), tmp_path / "state")
+    assert failed.value.code == "untrusted-source"
+    assert not (tmp_path / "state").exists()
+
+
 @pytest.mark.parametrize(
     "redirect",
     [

@@ -26,6 +26,7 @@ ALLOWED_MEDIA = {
     "download.microsoft.com",
     "software-download.microsoft.com",
     "software.download.prss.microsoft.com",
+    "software-static.download.prss.microsoft.com",
 }
 
 
