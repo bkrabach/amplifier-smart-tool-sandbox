@@ -11,6 +11,22 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.9
+
+Explicit prepared guest workers now execute bounded task batches inside an owned
+offline Python3/QGA guest, with scoped tool-free host model access and no guest
+model key or Internet route. Host and guest keep separate journals; pending
+batches cannot restart a known prefix after interruption. Model completion
+protocol and caller-owned checks are independently enforced.
+
+Installed live checks passed lost acknowledgement/saved-ack deduplication, worker
+termination mid-batch with no later effect, explicit host/guest review, caller
+verification, actual model mediation and exact exported bytes. An invalid model
+completion was retained, inspected and resolved with check-only steering; the
+correct file was preserved. Cancellation stops new batches but admitted commands
+may finish. Both owned test VMs were discarded and baseline hashes were unchanged.
+See [guest worker usage](guest-worker.md) and [evidence](verification/guest-worker.json).
+
 ## Increment 0.8
 
 Durable task APIs now record objectives, budgets, ownership/generation, progress,

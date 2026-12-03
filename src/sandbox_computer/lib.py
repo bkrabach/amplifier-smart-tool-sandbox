@@ -334,10 +334,11 @@ def task_create(
     max_turns: int = 3,
     verification: Verification | None = None,
     state_root: Path | None = None,
+    executor: str = "host",
 ):
     from sandbox_computer.capabilities.tasks import tasks
 
-    return tasks.create(task_id, instance_id, owner, objective, context, max_turns, verification, state_root)
+    return tasks.create(task_id, instance_id, owner, objective, context, max_turns, verification, state_root, executor)
 
 
 def task_control(

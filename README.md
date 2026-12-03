@@ -63,7 +63,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Library reference](docs/01-library.md) and [CLI reference](docs/02-cli.md)
 - [Providers and prerequisites](docs/providers.md)
 - [Built-in Windows Sandbox](docs/windows-sandbox.md)
-- [Durable tasks and cancellation](docs/tasks.md)
+- [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
 - [Development and verification](CONTRIBUTING.md)

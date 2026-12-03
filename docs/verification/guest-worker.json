@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-02",
+  "release": "0.9.0-preview",
+  "scope": "Installed wheel outside source; Linux ARM64/QEMU8.2.2/KVM instrumented offline512MiB Python3/QGA automation appliance",
+  "live": {
+    "outcome": "passed",
+    "old_core_updates_sqlite_bookkeeping_but_task_and_registry_rows_unchanged": true,
+    "private_task_schema_backup_and_old_reader_fence": true,
+    "lost_ack_blocked_then_explicit_review_and_verification": true,
+    "identical_worker_envelope_returns_saved_ack_without_replay": true,
+    "actual_guest_worker_killed_mid_batch_no_later_command_no_replay": true,
+    "guest_and_host_journals_explicitly_reconciled": true,
+    "guest_has_no_host_model_key_or_canary_or_external_route": true,
+    "real_tool_free_model_broker_guest_worker_and_independent_export": true,
+    "real_model_calls": 3,
+    "invalid_completion_resolved_after_independent_byte_check_review_and_steering": true,
+    "initial_model_failure": "SandboxComputerError: The prepared guest worker did not return a bounded successful acknowledgement. Inspect the owned guest/journal before review; no command is replayed.",
+    "cleanup": "destroyed",
+    "protected_baselines_unchanged": true
+  },
+  "cancellation": {
+    "crossprocess_cli_cancel_preserves_pending_batch": true,
+    "no_later_model_or_batch_scheduled": true,
+    "already_admitted_two_command_batch_completed_as_disclosed": true,
+    "cleanup": "destroyed",
+    "protected_baselines_unchanged": true
+  },
+  "automated_tests": 245,
+  "review": {
+    "method": "Maintainer code/contract review, negative protocol and journal tests, actual guest worker termination/lost acknowledgement and independently checked content; no external security audit",
+    "limits": [
+      "Host model broker and guest-resident command worker; no raw model credential enters guest",
+      "No guest Internet or host tool access added",
+      "Already admitted batch may finish up to three commands after cancellation",
+      "Guest root/kernel can forge observations; no hostile-guest or semantic exactly-once certification",
+      "Result/model history is explicitly excerpted; guest journal retains32/latest8 with counts",
+      "Original invalid completion retained; independent byte check confirmed correct content; explicit check-only steering resolved it",
+      "Old core may update SQLite bookkeeping on open, but old task reader refused schema2 and logical registry/task rows stayed unchanged"
+    ]
+  },
+  "installed_help_conformance_and_platform_checks": {
+    "linux_tests": 245,
+    "mac_source_passed": 243,
+    "mac_linux_only_skips": 2,
+    "ruff_types_hooks": "passed",
+    "all_installed_help_resources": "passed",
+    "library_cli_validation_agree": true,
+    "model_credentials_scrubbed_for_deterministic_checks": true,
+    "stdin_closed_empty_cwd_unchanged": true,
+    "wheel_sdist_private_paths_absent": true,
+    "smart_tools_conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    }
+  },
+  "reproduction": "docs/guest-worker.md; private exact receipts retained separately"
+}

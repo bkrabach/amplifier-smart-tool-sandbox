@@ -156,3 +156,7 @@ state_root=None, intelligence=None, model=None, additional_turns=0)` runs or
 explicitly continues it. All work remains on the prepared offline automation
 instance and pinned provider generation. See [durable tasks](tasks.md) for limits,
 known/uncertain effects, excerpted outputs and cancellation semantics.
+
+`task_create(..., executor="guest")` opts into the disclosed prepared guest worker
+and scoped host model broker. The default `host` controller remains compatible.
+See [guest execution, protocol and cancellation bounds](guest-worker.md).

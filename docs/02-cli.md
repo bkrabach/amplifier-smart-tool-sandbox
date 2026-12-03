@@ -108,3 +108,7 @@ Use control with `--action cancel` or `--action steer --message TEXT` from anoth
 terminal. A pending uncertain guest effect blocks continuation until independent
 inspection and `--action review --message FINDINGS`; cancellation never implies
 rollback. See [the complete task walkthrough](tasks.md) and packaged command help.
+
+For explicit prepared guest execution, add `--executor guest` to task-create.
+The same run/control commands apply; model credentials stay on the host.
+See [the guest worker guide](guest-worker.md), especially admitted-batch cancellation.
