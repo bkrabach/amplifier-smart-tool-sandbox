@@ -4,6 +4,7 @@
 
 - Load the built-in Windows PowerShell security module explicitly when checking the native registry's permissions. Inherited PowerShell module paths can otherwise prevent a restricted directory from being checked.
 - Preserve owner and access restrictions, stable native operation identities and explicit failure before launch when privacy cannot be established.
+- Capture native client output through temporary files so a desktop inheriting output handles cannot hold acknowledgement or timeout handling open. Bound each returned stream to 1 MiB.
 - Retain the renewed Windows Sandbox results separately from earlier client failures; automatic lifecycle qualification remains conditional on the actual installed client.
 
 ## 0.18.0 — explicit trusted remote hosts (preview)

@@ -57,12 +57,13 @@ verified clone-identity/secret workflow is applied; do not distribute these imag
 ## Native Windows
 
 Follow [the native guide](windows-sandbox.md) for feature prerequisites and the
-restricted file-based desktop path. The observed successful desktop is distinct
-from the modern client's unhealthy automated lifecycle. Hidden adapters marked
+restricted file-based desktop path and configuration-specific managed lifecycle
+results. Keep earlier client failures in the evidence. Hidden adapters marked
 Not Present are not active network devices. Check actual adapter status and
 bounded connectivity to a working host listener; preserve failed results too.
 Do not infer clipboard or Protected Client attestation from configuration XML.
-Close the owned native session and verify its processes are gone. Do not stop
+Close the owned native session and verify its absence and remote desktop exit.
+An idle client server can remain without an active guest. Do not stop
 unrelated sessions or reboot a shared host to obtain a pass.
 
 ## Readiness API

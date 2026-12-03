@@ -1,11 +1,11 @@
 # Built-in Windows Sandbox
 
 Research checked against Microsoft documentation on 2026-12-02. **Experimental:**
-configuration generation and installed Windows help/discovery are verified. A
-bounded two-host retry reached an actual restricted desktop on one Windows host;
-the other failed initialization. Guest commands and narrow offline checks passed.
-The modern client became unhealthy after closing the successful session, so its
-complete automated lifecycle remains unqualified.
+configuration generation and installed Windows help/discovery are verified.
+The renewed 0.19 checks passed repeated managed start/connect/desktop/guest-check/
+destroy cycles on one Windows configuration. Earlier initialization failures and
+an unhealthy client after close remain retained evidence. Broader runtime policy
+and interruption qualification remain open; see [the renewed results](verification/windows-renewed.json).
 
 ## Where it fits
 
@@ -63,8 +63,9 @@ and [client versions](https://learn.microsoft.com/en-us/windows/security/applica
 
 Configuration generation, edition checks and modern-client discovery are
 implemented. Actual optional-feature readiness is not established by executable
-presence. Qualify native launch, actual desktop, effective isolation, release and
-interruption on a healthy supported Windows host. Feature enablement and host
+presence. The current checked configuration has managed lifecycle and narrow
+offline evidence; other client/host versions, full runtime-policy attestation and
+interruption recovery still need qualification. Feature enablement and host
 reboot remain explicit setup actions, separate from ordinary session creation.
 
 ## Preview API
@@ -76,7 +77,7 @@ prevents automatic replay after an uncertain result. Existing unrelated sessions
 block start. The native registry checks its Windows ACL before mutation.
 
 Published-wheel discovery, configuration and packaged help have been exercised
-with Windows Python 3.13. Native desktop observations from the bounded retry:
+with Windows Python 3.13. Earlier native observations from the bounded retry:
 
 - One host failed initialization and its owned processes were closed.
 - A second host's file-based restricted configuration reached a real Windows 11
@@ -92,7 +93,35 @@ with Windows Python 3.13. Native desktop observations from the bounded retry:
   now accepted for effect commands; session lists still require valid JSON.
 - After close, the modern client returned cancelled gRPC errors even after one
   bounded cleanup of an owned helper. No further host repair or reboot was
-  attempted. Automatic start/inspect/connect/destroy remains experimental.
+  attempted in that earlier pass.
+
+## Renewed managed lifecycle in 0.19
+
+An installed public-source wheel on Windows x64, Python 3.13.12 and Store client
+0.8.114.0 passed two consecutive managed restricted desktop cycles. The observed
+guest build was 26100 on a host build 26300. Each desktop was independently
+captured and visually checked. Guest checks found no present network adapters,
+SMB mappings or host user profile; a bounded public TCP attempt was denied in
+one cycle. These checks do not attest every requested integration restriction.
+
+The repeated start with the same operation returned the same live session
+without replay; another owner's destroy was refused. Managed destroy verified
+absence before a new operation reopened a fresh desktop. Closing and retrying a
+completed operation did not launch another session. See the dated evidence for
+the exact checks and remaining limits; start acknowledgement times are not
+rendered-desktop startup benchmarks.
+
+Two tool defects found during this pass were corrected. The native folder ACL
+query now explicitly loads Windows PowerShell's own security module, avoiding
+incompatible ambient module selection while preserving the same owner/access
+rules. Native client output uses temporary files rather than pipes, so a desktop
+inheriting output handles cannot keep command completion or timeout handling
+waiting for EOF. Returned streams are limited to 1 MiB each. The earlier failed
+permission check and delayed connection result remain retained.
+
+The requested graceful host restart did not complete: Windows recorded a failed
+restart and retained the same boot identity. The successful cycles therefore do
+not establish reboot recovery. No security restriction was relaxed to get a pass.
 
 ## Use the opportunistic desktop path
 

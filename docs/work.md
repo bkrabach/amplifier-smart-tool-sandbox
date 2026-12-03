@@ -2,8 +2,8 @@
 
 The [prioritized preview delivery](backlog.md) is complete. Brian authorized all
 listed outcomes and their verified public PR releases.
-The Windows Sandbox retry is bounded across Arcade and Alienware-R13; skip
-further native work if neither passes.
+The later authorized Windows renewal passed repeated managed restricted desktop
+cycles on one Windows configuration; earlier bounded failures remain retained.
 
 The repository and GitHub Pages preview are public. Codex in this continuation
 owns delivery; Brian is the decision owner. The user authorized implementation,
@@ -26,6 +26,18 @@ history and responsive website checks. Exact PR/main three-OS CI and anonymous
 release/Pages verification gate each public release. Test guests were explicitly
 removed; useful private baseline/checkpoint images and historical records remain.
 Original chats, Pages and verbatim private source exports were preserved.
+
+## Increment 0.19
+
+The renewed native Windows work fixes built-in security-module loading for ACL
+checks and command completion when GUI descendants inherit output handles.
+Owner/access restrictions, operation identities and policy remain unchanged.
+Installed Windows qualification passed repeated restricted managed desktop
+cycles, narrow guest checks, stable-operation retry and foreign-owner refusal.
+Earlier failed checks and client errors remain retained; reboot recovery, full
+runtime-policy attestation and broader client coverage are not established.
+See [the provider guide](windows-sandbox.md) and
+[the dated renewal](verification/windows-renewed.json).
 
 ## Increment 0.18
 
@@ -320,8 +332,9 @@ non-Linux live request paths and the later backlog outcomes remain separate.
 - Tool-free model planning and a real guest task independently checked by the
   caller; cancellation, restart steering and adversarial-selection tests.
 - Experimental built-in Windows Sandbox configuration/session adapter, official
-  Microsoft research, and installed Windows discovery/configuration/help. A bounded retry reached one actual native desktop; the modern client
-  became unhealthy after close. All project native windows/helpers were closed. See [provider limits](windows-sandbox.md).
+  Microsoft research and installed Windows discovery/configuration/help. Renewed
+  0.19 qualification adds repeated managed restricted desktop cycles on one
+  configuration, with earlier client failures retained. See [provider limits](windows-sandbox.md).
 - Public repository policy files, scoped Microsoft recipe audit, CI and Pages;
   independent wheel/Git installation, Smart Tools conformance and privacy checks.
 
@@ -341,15 +354,15 @@ in GitHub Actions. The limits below remain explicit preview constraints.
 
 ## Remaining unverified or unavailable paths
 
-A healthy Windows Sandbox client is required to finish its automated lifecycle
-and broader runtime-policy qualification. Repeating the same host errors or weakening policy
-is not a substitute. Additional Internet/provider coverage, Windows ARM, broader cross-architecture
+Windows Sandbox still needs broader host/client, runtime-policy and interruption
+qualification beyond the checked configuration. Repeating the same host errors
+or weakening policy is not a substitute. Additional Internet/provider coverage, Windows ARM, broader cross-architecture
 emulation/desktop guests, QEMU HVF, broader distribution/application coverage, malicious-guest escape
 resistance and the complete interruption matrix remain unqualified. Unsupported
 operations fail explicitly; there is no automatic NAT or shutdown fallback.
 
 Current source guidance was reviewed at Smart Tools `1eaca285`, Creator
-`02d1136b` (0.5.0), Converge `9c785283`, and Digital Twin Universe `c048abcc`
+`02d1136b` (0.5.0), Converge `13211667`, and Digital Twin Universe `c048abcc`
 (0.6.13). DTU's inspected Docker Compose environments do not replace this VM
 lifecycle; its full-host Codex path is not used as constrained planning.
 A [bounded model review](verification/model-review.json) informed documentation
