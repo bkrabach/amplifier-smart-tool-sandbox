@@ -1,0 +1,16 @@
+{
+  "scenario": "measurement-process-death-after-guest-effect",
+  "tool_version": "0.14.0",
+  "real_child_exit": 75,
+  "journal_phase": "initial-readiness",
+  "independent_guest_effect_count": 1,
+  "workflow_replay_refused": true,
+  "independent_effect_unchanged_after_retry": true,
+  "owned_test_instance_cleanup": "destroyed",
+  "protected_baseline_hashes_unchanged": true,
+  "scope": "One prepared offline Linux instance; no hostile-kernel attestation. Historical unfinished measurement remains retained; exact test instance was independently inspected and explicitly discarded.",
+  "date": "2026-12-02",
+  "release": "0.14.0-candidate",
+  "procedure": "scripts/qualify-measurement-interruption.py; docs/live-qualification.md",
+  "scope_note": "Installed wheel outside source; actual offline prepared ARM64 Linux/KVM guest. No media, credentials or private control addresses published."
+}

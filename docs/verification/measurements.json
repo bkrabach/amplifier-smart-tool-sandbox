@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-02",
+  "release": "0.14.0-candidate",
+  "automated_tests": 291,
+  "macos_source": {
+    "passed": 289,
+    "linux_only_skips": 2
+  },
+  "live": {
+    "state": "in-progress",
+    "headless_tcg_trials": 3,
+    "headless_kvm_trials": 3,
+    "live_progress_read_during_runner": "passed",
+    "desktop_capture_storage_lifecycle_trials": 3,
+    "desktop_visual_review": "Initial/cold screenshots remained boot splash under weak process probes; those desktop timing fields rejected. Resumed frames show GNOME. Stronger session/first-paint qualification in progress.",
+    "retained_failures": "Early one-shot application check failed; retained guest inspected and explicitly cleaned. No failed phase replayed."
+  },
+  "timing_scope": "Headless fixtures are different configurations; no universal KVM/TCG comparison. Generic metric now names caller desktop-check timing; rendered desktop evidence is separate.",
+  "reproduction": "docs/measurements.md and docs/live-qualification.md"
+}

@@ -1,0 +1,26 @@
+{
+  "boot": {
+    "argv": [
+      "/bin/sh",
+      "-c",
+      "test -s /etc/os-release && test -r /proc/sys/kernel/random/boot_id"
+    ],
+    "timeout": 15
+  },
+  "login": {
+    "argv": [
+      "/bin/sh",
+      "-c",
+      "for attempt in $(seq 1 40); do session=$(loginctl show-seat seat0 --property=ActiveSession --value 2>/dev/null); if [ -n \"$session\" ] && [ \"$(loginctl show-session \"$session\" --property=User --value 2>/dev/null)\" = 1000 ] && [ \"$(loginctl show-session \"$session\" --property=Active --value 2>/dev/null)\" = yes ] && [ \"$(loginctl show-session \"$session\" --property=LockedHint --value 2>/dev/null)\" = no ]; then exit 0; fi; sleep 1; done; exit 1"
+    ],
+    "timeout": 50
+  },
+  "application": {
+    "argv": [
+      "/bin/sh",
+      "-c",
+      "test -x /usr/bin/plymouth && test -x /usr/bin/gdbus && test -x /usr/sbin/runuser || exit 2; username=$(/usr/bin/getent passwd 1000 | /usr/bin/cut -d: -f1); test -n \"$username\" || exit 2; for attempt in $(seq 1 40); do if ! /usr/bin/plymouth --ping && /usr/sbin/runuser -u \"$username\" -- /usr/bin/env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus /usr/bin/gdbus call --session --dest org.gnome.SessionManager --object-path /org/gnome/SessionManager --method org.gnome.SessionManager.IsSessionRunning 2>/dev/null | /usr/bin/grep -Fq \"(true,)\"; then exit 0; fi; sleep 1; done; exit 1"
+    ],
+    "timeout": 50
+  }
+}

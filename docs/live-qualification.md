@@ -1,0 +1,81 @@
+# Reproduce live qualification
+
+Contract tests exercise library policy and synthetic providers. Live qualification
+uses an installed distribution, real provider/guest and independently observed
+effects. Neither automatically certifies another OS, preparation or isolation
+boundary. Keep exact private receipts; publish only reviewed summaries.
+
+## Prepare an explicit test configuration
+
+1. Install a pinned released wheel or Git tag outside the source checkout. Read
+   every command's installed help and record tool/provider/host/guest versions.
+2. Obtain providers and eligible official media separately. Review licensing and
+   no-charge intended use. No test procedure enables host features, reboots a
+   shared host or silently installs a guest helper.
+3. Use a private state root, protected pinned baseline and distinct owner/operation
+   identities. Record fidelity, guest accounts and every preparation. No host
+   credentials, shared workspace or control addresses belong in published evidence.
+4. Record baseline artifact hashes before and after. Verify scope and capacity,
+   including saved-memory/capture storage. Preserve unrelated guests and services.
+
+[Official onboarding](onboarding.md) covers prepared Ubuntu server cloud images;
+[the existing desktop/application procedures](qualification.md) cover installation
+and real application journeys. They are different fixtures.
+
+## Repeated desktop or command measurements
+
+Use [the measurement walkthrough](measurements.md) with the explicit
+[GNOME](../examples/qualification/linux-gnome-readiness.json) or
+[headless Linux](../examples/qualification/linux-command-readiness.json) checks.
+Adapt user IDs, commands and expectations to your own prepared guest. Read-only
+bounded waiting inside a caller probe is explicit; the engine never retries a
+failed phase automatically.
+
+For a desktop claim, retain both stage results and independently reviewed display
+captures. Check that frames show the intended user desktop rather than boot,
+greeter or lock screens. Record display-capture overhead in timings. A command
+channel or translated application is insufficient proof of a native desktop.
+Report each sample and configuration, allocated/logical storage and sampled
+resources; do not generalize a few measurements into universal startup claims.
+
+## Caller death after a real guest effect
+
+The opt-in [interruption harness](../scripts/qualify-measurement-interruption.py)
+requires an already approved offline Linux baseline with explicit Python3/QGA.
+Run it with that release's matching installed tool, outside the checkout:
+
+```sh
+/path/to/installed/python /path/to/checkout/scripts/qualify-measurement-interruption.py --baseline IMAGE --operation-id interruption-001 --owner me --state-root /private/test-state --output /private/new-receipt.json
+```
+
+The harness deliberately uses a test-only patch at a private library boundary;
+pin its checkout and installed version together. It starts one owned guest via
+normal selection, appends a generated constant to a scoped guest `/tmp` file, and
+exits its caller process after that effect but before the phase acknowledgement.
+It then reads the actual guest independently, verifies retry is refused, verifies
+the effect remains exactly once, explicitly discards only that test instance and
+rechecks the protected baseline. No model, provider installation, media download
+or host credential enters the guest.
+
+A successful receipt is created with mode 0600 and refuses overwrite. The
+historical unfinished measurement remains retained; independent test cleanup does
+not label it completed. If qualification fails, inspect the saved measurement and
+exact instance before any further action. Failures retain work and no unrelated
+resource is cleaned up. A cleanup interruption needs the normal explicit recovery
+path, not a repeated full harness run.
+
+## Instrumented Linux appliance
+
+[The fixture builder](../scripts/build-linux-probe.py) accepts trusted local
+BusyBox/QGA inputs and the host's matching native library/module dependencies.
+Its initramfs is deliberately instrumented, not a pristine distribution desktop.
+Use it on the matching architecture; running native `ldd`/`modprobe` over foreign
+binaries is not a cross-build workflow. A privately built matching x86 appliance
+can be moved to an ARM host for explicit TCG testing; do not publish the generated
+kernel, VM disk or third-party media here.
+
+For saved-state qualification, independently compare boot identity, a process's
+birth identity and advancing RAM state across suspend/resume; observe provider
+process release. Separately cold boot and check disk persistence/RAM loss. Reject
+native execution requirements when using emulation. Test failures and unsupported
+provider operations stay visible. See [the platform assessment](platform-assessment.md).

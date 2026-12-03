@@ -11,6 +11,16 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.14 candidate
+
+Durable repeated measurements and public qualification procedures are implemented.
+Installed headless KVM/TCG repeats, progress reads and the public actual guest-effect
+process-death harness passed. Desktop capture/storage/lifecycle trials passed, but
+independent screenshots rejected weak initial/cold desktop timings: session/process
+presence preceded the rendered desktop. Stronger caller conditions and visual
+qualification remain in progress. See [measurement usage](measurements.md),
+[procedures](live-qualification.md) and [candidate evidence](verification/measurements.json).
+
 ## Increment 0.13
 
 Actual x86-64 CPU emulation on Linux ARM64 passed disk work, saved boot/process/RAM

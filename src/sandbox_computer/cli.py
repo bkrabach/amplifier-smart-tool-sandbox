@@ -357,6 +357,38 @@ def desktop(
 
 
 @app.command()
+def measure(
+    baseline_id: Annotated[str, typer.Option(help="Exact approved private baseline name.")],
+    operation_id: Annotated[str, typer.Option(help="Stable measurement identity; unfinished work never replays.")],
+    owner: Annotated[str, typer.Option(help="Measurement work owner.")],
+    runs: Annotated[int, typer.Option(help="Sequential trial count,1-5.")] = 3,
+    checks: Annotated[Path | None, typer.Option(help="Caller-owned read-only readiness checks JSON.")] = None,
+    continuity: Annotated[bool, typer.Option(help="Measure suspend/resume and cold restart.")] = True,
+    capture: Annotated[
+        bool, typer.Option(help="Measure graceful stopped capture; protected images remain private.")
+    ] = False,
+    force_stop: Annotated[bool, typer.Option(help="Explicit forced cold stop; incompatible with capture.")] = False,
+    action: Annotated[str, typer.Option(help="plan(default), run or report.")] = "plan",
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Measure sequential owned guest lifecycle, readiness and storage without replay."""
+    _emit(
+        lib.measure(
+            baseline_id,
+            operation_id,
+            owner,
+            runs,
+            lib.parse_readiness_checks(_read(checks)) if checks else None,
+            continuity,
+            capture,
+            force_stop,
+            action,
+            state_root,
+        )
+    )
+
+
+@app.command()
 def readiness(
     instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
     owner: Annotated[str, typer.Option(help="Current work owner.")],

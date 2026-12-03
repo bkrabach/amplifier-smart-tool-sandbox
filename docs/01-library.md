@@ -190,3 +190,13 @@ Explicit apply imports verified private prepared cloud media and pins provenance
 child’s scoped identity; request `source_identity="observed-instance"` to require
 that historical evidence. See [onboarding](onboarding.md) for licensing, explicit
 seed/firmware, lost-ack recovery, pin release and limits.
+
+## Repeated measurements
+
+`measure(baseline_id, operation_id, owner, ..., action="plan")` defaults to an
+eligibility/effects plan. Explicit run creates sequential owned offline trials via
+normal selection, records timing/readiness/resources and retains failures without
+replay. Report stays readable while a runner is active. Capture is optional and
+retains protected private images. Caller desktop-check timing requires independent
+visual qualification before treating it as a rendered desktop. See [measurement
+contracts](measurements.md) and [live procedures](live-qualification.md).

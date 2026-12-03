@@ -67,6 +67,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Ownership leases and accepted handoff](docs/ownership.md)
 - [Baseline evidence, private identity and maintenance](docs/baselines.md)
 - [Official source onboarding](docs/onboarding.md)
+- [Measurements](docs/measurements.md) and [reproducible live qualification](docs/live-qualification.md)
 - [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
