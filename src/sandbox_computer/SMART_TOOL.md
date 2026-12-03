@@ -12,6 +12,10 @@ platforms:
   - macos
   - windows
 requires:
+  - name: OpenSSH client and explicit trusted host
+    purpose: Optional pinned remote library calls with matching installed releases
+    install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/remote.md
+    optional: true
   - name: Optional MCP extra
     purpose: Trusted local stdio harness integration only
     install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/adapters.md
