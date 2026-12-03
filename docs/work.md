@@ -27,6 +27,17 @@ release/Pages verification gate each public release. Test guests were explicitly
 removed; useful private baseline/checkpoint images and historical records remain.
 Original chats, Pages and verbatim private source exports were preserved.
 
+## Increment 0.20
+
+The installed Linux QEMU qualification harness now terminates real callers at
+three save/restore boundaries, observes pending effects independently and checks
+explicit recovery without replay. The same guest boot/process and advancing RAM
+counter survived; the single restored provider was retained. Fenced retries,
+scoped destruction, protected hashes and older instance records were checked.
+Raw observations remain private. This is configuration-specific recovery evidence;
+the full interruption/provider matrix stays open. See [reproduction](live-qualification.md)
+and [dated results](verification/lifecycle-interruption.json).
+
 ## Increment 0.19
 
 The renewed native Windows work fixes built-in security-module loading for ACL

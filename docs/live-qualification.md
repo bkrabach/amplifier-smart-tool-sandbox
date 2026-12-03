@@ -93,6 +93,45 @@ exact instance before any further action. Failures retain work and no unrelated
 resource is cleaned up. A cleanup interruption needs the normal explicit recovery
 path, not a repeated full harness run.
 
+## Caller death while saving or restoring execution state
+
+The opt-in [lifecycle interruption harness](../scripts/qualify-lifecycle-interruption.py)
+uses one new owned offline Linux QEMU guest with explicitly prepared Python3/QGA
+and at most 1024 MiB RAM. Use an existing eligible baseline; the script installs
+no provider, media, guest helper or model access. Run the matching release's
+installed Python from outside its source tree:
+
+```sh
+/path/to/installed/python /path/to/matching/source/scripts/qualify-lifecycle-interruption.py --baseline IMAGE --revision 1 --operation-id saved-state-001 --owner me --state-root /private/test-state --output /private/new-recovery-journal.json
+```
+
+This deliberately terminates qualification callers after a sealed memory save
+but before its publication, after completed save publication, and after provider
+restore but before its registry acknowledgement. These are version-pinned,
+test-only patches, not production fault-injection APIs. Each pending action
+must refuse retry. Unpublished saved memory needs explicit finalize-suspend;
+completed saves and the verified restored process use explicit reconciliation.
+Stale generations and a foreign owner must remain fenced.
+
+Independent guest reads compare boot identity, a process's birth identity, an
+advancing in-memory counter and an fsynced disk proof. The restore window is
+also observed directly through the exact verified provider before library
+reconciliation. Check the original saved provider process is released and the
+same single restored provider remains. No cold boot or guest write substitutes
+for restoring RAM.
+
+The mode-0600 journal is reserved before guest creation and updated durably with
+the exact phase, instance, script hash and private guest/recovery observations.
+Failures retain work; inspect that journal and the exact instance before recovery.
+Existing output or operation identities refuse another run. A successful run
+explicitly destroys only its new guest, rechecks the protected baseline and
+checks prior instance records are unchanged. Raw journals contain private
+identifiers and belong outside publication. See [dated results](verification/lifecycle-interruption.json).
+
+This covers three prepared Linux QEMU acknowledgement windows. It does not
+establish host-crash recovery, all mid-transfer failures, another provider or
+guest, desktop readiness or malicious-guest containment.
+
 ## Instrumented Linux appliance
 
 [The fixture builder](../scripts/build-linux-probe.py) accepts trusted local

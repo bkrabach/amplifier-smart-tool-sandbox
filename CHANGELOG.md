@@ -1,5 +1,11 @@
 # Changes
 
+## 0.20.0 — reproducible saved-session recovery checks (preview)
+
+- Add an opt-in Linux QEMU qualification script that terminates its callers at three save/restore boundaries, retains a private progress journal and requires explicit reconciliation before retry.
+- Independently compare guest boot, process birth, advancing RAM state and disk proof; verify provider release, the same single restored provider, ownership/generation fences and scoped cleanup.
+- Keep ordinary runtime behavior and registry formats unchanged. Live evidence remains specific to the tested prepared fixture.
+
 ## 0.19.0 — Windows native permission checks (preview)
 
 - Load the built-in Windows PowerShell security module explicitly when checking the native registry's permissions. Inherited PowerShell module paths can otherwise prevent a restricted directory from being checked.

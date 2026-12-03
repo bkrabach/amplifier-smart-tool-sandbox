@@ -12,6 +12,7 @@ host. A successful command channel is not a rendered desktop or application test
 | [Renewed Windows Sandbox](windows-renewed.json) | Installed 0.19 native lifecycle, retained failures, narrow guest checks and cleanup |
 | [Applications](applications.json) | Ubuntu pkgconf, macOS Firefox and Windows 7-Zip failure/repair/prepared-clone journeys |
 | [Recovery review](recovery-review.json) | Retained review findings and recovery boundaries |
+| [Saved-state caller death](lifecycle-interruption.json) | Real caller exit at three Linux QEMU save/restore windows, private observations, fenced recovery and scoped cleanup |
 | [Network](network.json) | Prepared Linux restricted web policy, interruptions and negative destinations |
 | [Atomic staging](staging.json) | Scoped Linux no-overwrite staging, concurrent path mutation and uncertain effects |
 | [Tasks](tasks.json), [guest worker](guest-worker.json) | Durable bounded work, real interruption, cancellation and independent verification |

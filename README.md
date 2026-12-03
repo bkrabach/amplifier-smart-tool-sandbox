@@ -47,7 +47,7 @@ desktop readiness remain separate observations.
 
 | Path | Observed result | Remaining evidence |
 |---|---|---|
-| Linux ARM64 / KVM | Process/RAM continuity, cold restart, independent clone, bounded staging, negative network/path/ownership checks | Full interruption matrix and malicious-guest escape resistance |
+| Linux ARM64 / KVM | Process/RAM continuity, caller-death recovery, cold restart, independent clone, bounded staging, negative network/path/ownership checks | Full interruption matrix and malicious-guest escape resistance |
 | Linux x86-64 / KVM | Probe continuity/cleanup plus official Ubuntu desktop install, real package failure/repair and captured clone | Application journeys and wider recovery |
 | Linux ARM64 host / x86-64 TCG | Actual x86 CPU, disk checks, saved process/RAM, cold restart and cleanup | Instrumented Linux fixture only; no emulated desktop/Windows claim |
 | Apple Silicon / Tart | Actual desktop, Firefox signing/GUI fixture, retained CLI failure, prepared clone, saved process/RAM and resource release | Broader applications and recovery cases |

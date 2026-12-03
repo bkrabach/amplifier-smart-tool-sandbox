@@ -6,9 +6,9 @@ The original archives and Page snapshots stay private and unchanged. Passing
 contract tests does not qualify a guest OS or an isolation boundary.
 
 All 22 prioritized preview outcomes now have delivered paths or completed bounded
-assessments. The native Windows automation retry is closed with its remaining
-client failures explicit. Broader hardware/provider/security gaps below remain
-unqualified; they are not represented as successful tests. No item remains queued
+assessments. The original native Windows retry is closed; the later 0.19 renewal
+adds configuration-specific managed lifecycle evidence with earlier failures retained.
+Broader hardware/provider/security gaps remain unqualified; they are not represented as successful tests. No item remains queued
 in this authorized delivery list.
 
 Work followed the priority groups below. Completion requires an implemented usable
@@ -20,9 +20,9 @@ stop independent work. Avoid paid services or redistribution of OS media.
 |---|---|---|---|
 | A1 | Connect local discovery, selection and creation | Published in 0.2 preview | Real request creates the eligible pinned local baseline; stale or invented selection cannot launch; retries keep one identity |
 | A2 | Resource, cost, license and host requirements | Published in 0.2 preview | Hard requirements exclude unsuitable candidates before effects; capacity and declarations remain distinguishable |
-| A3 | Supported interruption recovery | Published in 0.3; relevant installed interruption checks extended through 0.18, wider provider matrix unqualified | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
+| A3 | Supported interruption recovery | Published in 0.3; relevant installed interruption checks extended through 0.20 with three reproducible saved-state caller-death windows; wider provider matrix unqualified | Inspect/reconcile interrupted creation, capture, suspend/resume, release, transfer and destroy without duplicate effects or lost saved state |
 | A4 | Real distribution/application journeys | Published in 0.5: Ubuntu pkgconf, macOS Firefox and Windows 7-Zip failure/repair/prepared-clone journeys | Ordinary Linux distribution/desktop plus representative macOS/Windows installers, failures, repair, retained evidence and cleanup |
-| A5 | Built-in Windows Sandbox bounded retry | Bounded pass complete: one real desktop; automated client lifecycle unqualified | One fresh bounded pass across Arcade and Alienware-R13; qualify desktop/restrictions/cleanup if successful, otherwise explicitly skip further native work |
+| A5 | Built-in Windows Sandbox bounded retry | Original bounded pass complete; later 0.19 renewal checked repeated managed restricted lifecycles on one configuration | Preserve earlier client failures and configuration-specific limits; further device work requires an explicit assignment and ownership coordination |
 | B1 | Meaningful desktop readiness | 0.4 implemented; installed live command probes and visual desktop evidence checked | Separate display, OS boot, login and application readiness observations |
 | B2 | Restricted Internet policy | 0.6 preview: prepared Linux web proxy checked; other providers stay offline | Internet works while host/LAN/metadata/IPv6/DNS/proxy bypass attempts remain denied |
 | B3 | Autonomous-work threat profiles | Published in 0.7: explicit installer/automation; hostile-guest unavailable | Explicit threat/exception/credential model, provider tests and complementary review before stronger claims |
