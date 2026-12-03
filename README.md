@@ -6,7 +6,7 @@ instance, then discard it or keep a session where the provider supports it.
 
 **Early preview:** implementation and live qualification are in progress.
 [Explore the project](https://bkrabach.github.io/amplifier-smart-tool-sandbox/)
-or follow [current work](docs/work.md) and
+or read [dated evidence](docs/verification/README.md), [current work](docs/work.md) and
 [pull requests](https://github.com/bkrabach/amplifier-smart-tool-sandbox/pulls).
 
 ## Try the preview

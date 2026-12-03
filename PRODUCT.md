@@ -24,11 +24,11 @@ A Python library owns capabilities; a thin CLI exposes JSON results and packaged
 
 ## Capabilities and Constraints
 
-Current preview includes deterministic selection, managed QEMU/Tart adapters, lifecycle operations, official-source resolution, constrained model planning and guest-only execution. Offline networking is the only implemented network policy. Exact live coverage is recorded in docs/verification/preview.json; implementation is not a qualification claim. Windows installation, full macOS installer workflow, interruption recovery and security review remain in progress at first publication.
+Current preview includes connected local selection/creation, managed QEMU/Tart lifecycle, protected baselines, official-source onboarding, explicit recovery, ownership leases and bounded host/guest task execution. Offline is the default; restricted public-web access is available only for explicitly prepared Linux guests. Installed application journeys and CPU emulation have narrow dated evidence. Repeated measurements and visual desktop conditions are being qualified. Exact coverage and limits are indexed in docs/verification/README.md; implementation is not a universal compatibility or security claim.
 
 ## Evidence on Hand
 
-Live Linux ARM64 session continuity, native x86-64 Linux shell, an Apple Silicon macOS desktop, a validated model plan and a guest-only model task with a caller-owned verification command. No testimonials, broad compatibility guarantee or production security claim.
+Live Linux KVM continuity/network/staging/recovery, Ubuntu desktop and prepared cloud journeys, Apple Silicon macOS Firefox GUI/signature checks, Windows x86-64 installation/7-Zip repair, x86 CPU emulation on ARM and independently checked model tasks. Native Windows Sandbox's bounded retry is complete and automatic lifecycle remains unqualified. No testimonials, broad compatibility guarantee or production security claim.
 
 ## Product Principles
 
