@@ -139,3 +139,11 @@ files, stable operation identity and reviewed licensing/no-charge declarations.
 `source-qualify` observes a direct prepared child; requests can require that
 historical source identity. See [the complete walkthrough](onboarding.md),
 including interruption recovery and explicit cleanup-pin release.
+
+## Repeated measurements
+
+`measure --baseline-id IMAGE --operation-id UNIQUE --owner me` defaults to a plan.
+Use `--action run`, explicit read-only `--checks`, optional `--capture` and
+`--runs 3` for owned sequential trials. `--action report` reads partial progress
+without taking the active runner lock. Failed trials retain work and refuse
+workflow replay; see [the walkthrough](measurements.md).

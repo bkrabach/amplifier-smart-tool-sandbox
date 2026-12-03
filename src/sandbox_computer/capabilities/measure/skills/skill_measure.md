@@ -1,0 +1,15 @@
+# measure
+
+Measure sequential owned offline clones of an approved exact baseline. Arguments: --baseline-id, --operation-id, --owner, --runs(1-5,default3), --checks(caller-owned readiness JSON), --continuity/--no-continuity(default on), --capture(default off), --force-stop(default off), --action plan/run/report(default plan), --state-root. No model credentials. Explicit licensing/no-charge/provider/resource eligibility comes from normal local selection/launch; no implicit provider install, cloud spending or guest preparation.
+
+```sh
+sandbox-computer measure --baseline-id IMAGE --operation-id measure-001 --owner me
+sandbox-computer measure --baseline-id IMAGE --operation-id measure-001 --owner me --action run --checks readiness.json
+sandbox-computer measure --baseline-id IMAGE --operation-id measure-001 --owner me --action report
+```
+
+Plan has no VM effects. Run creates1-5 distinct sequential clones through authoritative local launch, measures creation-to-command/display channel, explicit readiness, storage and optional suspend/resume/cold restart/capture, then destroys each successful owned clone. Capture requires graceful shutdown; force-stop+capture is refused. Captures remain protected private prepared baselines for review, with storage cost reported. Existing source baselines remain unchanged. New instances are offline; every mutation uses current ownership/generation. No shared-host reboot or unrelated cleanup.
+
+Creation timing includes integrity hashing, clone and boot. Desktop-check time is recorded ONLY when display plus caller boot/login/application checks all pass. This is caller-defined condition timing; actual rendered desktop qualification requires independent visual evidence. Readiness checks execute guest-only after initial start, resume and cold start; use bounded benign read-only probes. No failed probe or lifecycle effect is automatically replayed. RSS and cumulative CPU are single owned-process snapshots, not peak usage; logical and allocated storage are separate. Min/median/max summarize these samples only. Interactive prompts are zero within this automatic workflow; baseline preparation is outside measurement, and failures explicitly require operator intervention.
+
+A durable job is written before each phase, including its planned instance identity. Identical completed retry returns saved results. Changed inputs fail; unfinished or interrupted retry returns measurement-recovery-required. Report retained partial timings, inspect its exact instance and use explicit lifecycle recovery; never rerun the workflow over uncertain guest effects. Failures retain instances and partial records, including failed cleanup. A new experiment needs a new operation identity after retained resources are reviewed. Metadata schema sandbox-measurement/v1 is private; core registry8/task2 are unchanged. JSON stdout, named errors stderr exit1, invalid invocation exit2. Captured images, raw readiness output and private state must not be published automatically.

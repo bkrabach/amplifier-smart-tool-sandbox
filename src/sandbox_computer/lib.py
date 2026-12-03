@@ -384,6 +384,25 @@ def readiness(
     return operation.readiness(instance_id, owner, checks, state_root, history, generation)
 
 
+def measure(
+    baseline_id: str,
+    operation_id: str,
+    owner: str,
+    runs: int = 3,
+    checks: ReadinessChecks | None = None,
+    continuity: bool = True,
+    capture: bool = False,
+    force_stop: bool = False,
+    action: str = "plan",
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.measure import measure as operation
+
+    return operation.measure(
+        baseline_id, operation_id, owner, runs, checks, continuity, capture, force_stop, action, state_root
+    )
+
+
 def parse_readiness_checks(content: str) -> ReadinessChecks:
     from sandbox_computer.core.parsing import parse_model
 

@@ -21,11 +21,11 @@ Pages preview. No PyPI publication is claimed. Provider/runtime qualification is
 scoped in [current work](work.md) and dated evidence; implementation does not
 establish universal compatibility or acceptance of every earlier technical bet.
 
-- Python/uv, Creator scaffold, Tart first on Apple Silicon; QEMU/KVM/libvirt on Linux x86-64 next. Validate real provider licensing, OS support and suspend semantics before relying on them.
+- Python/uv and Creator scaffold; Tart on Apple Silicon and direct QEMU/KVM on Linux ARM64/x86-64 have scoped live evidence. QEMU TCG adds instrumented x86-on-ARM observations. Libvirt remains a separate assessed option, not an installed runtime dependency. Provider licensing, OS compatibility and saved-state semantics remain configuration-specific.
 
-- Deterministic policy enforcement and resolver validation, model-backed `plan` initially; later prepare/diagnose/assess if evidence warrants. A delivered Smart Tool must include a real model-backed capability; invoking it is optional and deterministic operations need no model credentials. Optional thin integrations; no mandatory daemon or cloud.
+- Deterministic policy enforcement and source validation accompany real tool-free model planning and bounded guest tasks. Invoking intelligence is optional; deterministic operations need no model credentials. Prepared diagnosis and thin integrations remain separately scoped work, with no mandatory daemon or cloud.
 
-- Local-only first, host-aware identities to permit later federation. Reuse Digital Twin Universe where its contracts fit rather than duplicate functionality; investigate before Incus investment.
+- Local managed workflows are delivered first. Trusted remote-host federation remains explicit later work; local host labels do not establish remote authentication. Reuse Digital Twin Universe where its contracts fit rather than duplicating its separate services, and investigate before Incus investment.
 
 - Immutable baseline revisions and managed registry with lease/reconciliation semantics. Measure benefits before committing to performance targets.
 

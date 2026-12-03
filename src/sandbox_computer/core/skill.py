@@ -228,6 +228,12 @@ CAPABILITIES = (
         skill="capabilities/transfer/skills/skill_transfer.md",
     ),
     Capability(
+        "measure",
+        "Measure sequential owned guest lifecycle, readiness and storage without replay.",
+        model_backed=False,
+        skill="capabilities/measure/skills/skill_measure.md",
+    ),
+    Capability(
         "source-resolve",
         "Resolve an exact release and media provenance from official sources.",
         model_backed=False,

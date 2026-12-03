@@ -6,7 +6,7 @@ instance, then discard it or keep a session where the provider supports it.
 
 **Early preview:** implementation and live qualification are in progress.
 [Explore the project](https://bkrabach.github.io/amplifier-smart-tool-sandbox/)
-or follow [current work](docs/work.md) and
+or read [dated evidence](docs/verification/README.md), [current work](docs/work.md) and
 [pull requests](https://github.com/bkrabach/amplifier-smart-tool-sandbox/pulls).
 
 ## Try the preview
@@ -67,6 +67,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Ownership leases and accepted handoff](docs/ownership.md)
 - [Baseline evidence, private identity and maintenance](docs/baselines.md)
 - [Official source onboarding](docs/onboarding.md)
+- [Measurements](docs/measurements.md) and [reproducible live qualification](docs/live-qualification.md)
 - [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
