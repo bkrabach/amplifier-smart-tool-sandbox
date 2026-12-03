@@ -1,7 +1,7 @@
 # Current work
 
-The complete next assignment is tracked in [the prioritized backlog](backlog.md).
-Brian authorized all listed work, with verified PR releases as progress lands.
+The [prioritized preview delivery](backlog.md) is complete. Brian authorized all
+listed outcomes and their verified public PR releases.
 The Windows Sandbox retry is bounded across Arcade and Alienware-R13; skip
 further native work if neither passes.
 
@@ -13,15 +13,15 @@ The provisional API and verified coverage are described in
 
 ## Prioritized preview delivery complete
 
-All22 outcomes in the authorized backlog have delivered preview paths or completed
-bounded assessments, published in increments through0.18. This includes the
+All 22 outcomes in the authorized backlog have delivered preview paths or completed
+bounded assessments, published in increments through 0.18. This includes the
 explicitly closed native Windows retry and individual unavailable-provider
 assessments. It does not claim universal OS/application compatibility, a complete
 provider interruption matrix or hostile-guest escape resistance. Those material
 limits stay in the platform/policy evidence.
 
-Final checks include325 Linux tests, installed artifacts and help, Smart Tools
-conformance17/0/0, original private export/snapshot hashes, sanitized source/artifact/
+Final checks include 325 Linux tests, installed artifacts and help, Smart Tools
+conformance 17/0/0, original private export/snapshot hashes, sanitized source/artifact/
 history and responsive website checks. Exact PR/main three-OS CI and anonymous
 release/Pages verification gate each public release. Test guests were explicitly
 removed; useful private baseline/checkpoint images and historical records remain.

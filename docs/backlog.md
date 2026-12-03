@@ -5,7 +5,7 @@ published through PRs. Codex owns implementation and integration in this chat.
 The original archives and Page snapshots stay private and unchanged. Passing
 contract tests does not qualify a guest OS or an isolation boundary.
 
-All22 prioritized preview outcomes now have delivered paths or completed bounded
+All 22 prioritized preview outcomes now have delivered paths or completed bounded
 assessments. The native Windows automation retry is closed with its remaining
 client failures explicit. Broader hardware/provider/security gaps below remain
 unqualified; they are not represented as successful tests. No item remains queued
