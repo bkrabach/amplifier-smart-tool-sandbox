@@ -1,5 +1,7 @@
 """Native-provider contracts; fake clients are not live Windows qualification."""
 
+import os
+import subprocess
 from types import SimpleNamespace
 import uuid
 from xml.etree import ElementTree as ET
@@ -163,6 +165,35 @@ def test_native_private_acl_checks_owner_independently_of_owner_rights():
         assert not native._private_acl({**acl, "allow": [*acl["allow"], sid]})
     for malformed in ({}, {**acl, "allow": user}, {**acl, "allow": []}, {**acl, "allow": [None]}):
         assert not native._private_acl(malformed)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Needs actual Windows PowerShell and filesystem ACLs")
+def test_native_acl_uses_builtin_module_with_ambient_module_path_and_still_rejects_public_access(tmp_path, monkeypatch):
+    modules = tmp_path / "ambient-modules"
+    security = modules / "Microsoft.PowerShell.Security"
+    security.mkdir(parents=True)
+    marker = tmp_path / "ambient-module-was-executed"
+    quoted_marker = str(marker).replace("'", "''")
+    (security / "Microsoft.PowerShell.Security.psm1").write_text(
+        f"[IO.File]::WriteAllText('{quoted_marker}', 'executed');throw 'Unexpected ambient module'", encoding="utf-8"
+    )
+    (security / "Microsoft.PowerShell.Security.psd1").write_text(
+        "@{RootModule='Microsoft.PowerShell.Security.psm1';ModuleVersion='99.0.0';"
+        "GUID='475722ce-c86a-4b9d-a234-80edc8d8bf48';CmdletsToExport=@('Get-Acl')}",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PSModulePath", str(modules))
+    root = tmp_path / "native"
+    assert native._root(root) == root
+    assert not marker.exists()
+    grant = subprocess.run(
+        ["icacls.exe", str(root), "/grant", "*S-1-1-0:(R)"], capture_output=True, text=True, check=False
+    )
+    assert grant.returncode == 0, grant.stderr
+    with pytest.raises(SandboxComputerError) as rejected:
+        native._root(root)
+    assert rejected.value.code == "unsafe-state-root"
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize("edition", ["Core", "ServerStandard", "unknown"])

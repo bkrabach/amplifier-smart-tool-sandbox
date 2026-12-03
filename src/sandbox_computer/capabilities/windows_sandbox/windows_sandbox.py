@@ -186,7 +186,11 @@ def _root(path: Path | None) -> Path:
     value.mkdir(parents=True, exist_ok=True, mode=0o700)
     quoted = "'" + str(value).replace("'", "''") + "'"
     script = (
-        "$ErrorActionPreference='Stop';$acl=Get-Acl -LiteralPath " + quoted + ";"
+        "$ErrorActionPreference='Stop';"
+        # A helper launched from PowerShell 7 can inherit incompatible module paths.
+        # Load the security module belonging to this Windows PowerShell process.
+        "Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1') -Force;"
+        "$acl=Microsoft.PowerShell.Security\\Get-Acl -LiteralPath " + quoted + ";"
         "$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
         "$allow=@($acl.Access|Where-Object {$_.AccessControlType -eq 'Allow'}|ForEach-Object {"
         "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value});"
