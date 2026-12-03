@@ -451,6 +451,7 @@ def task_create(
     context: Annotated[Path | None, typer.Option(help="Explicit context data file.")] = None,
     max_turns: Annotated[int, typer.Option(help="Initial model-call budget, 1-10.")] = 3,
     verification: Annotated[Path | None, typer.Option(help="Caller-owned verification JSON.")] = None,
+    executor: Annotated[str, typer.Option(help="host controller or prepared guest worker; host or guest.")] = "host",
     state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
 ) -> None:
     """Record a durable guest task without configuring a model or executing work."""
@@ -464,6 +465,7 @@ def task_create(
             max_turns,
             lib.parse_verification(_read(verification)) if verification else None,
             state_root,
+            executor,
         )
     )
 

@@ -39,9 +39,11 @@ stronger threat explicit.
 
 No host tokens, credential stores or provider headers are copied into the guest.
 The host model adapter obtains authorized credentials on the host and exposes no
-model tools. Guest credential/broker exceptions are not implemented here. Any
-future exception needs explicit scoped configuration and independently checked
-outputs; an environment request cannot authorize spending or forwarding by inference.
+model tools. The optional [prepared guest worker](guest-worker.md) uses only a scoped host
+model broker for its recorded task; no API key or general host API enters the
+guest. Raw guest credential exceptions remain unavailable. Further exceptions
+need explicit scoped configuration and independently checked outputs; a request
+cannot authorize spending or forwarding by inference.
 
 ## Concrete exceptions and limits
 

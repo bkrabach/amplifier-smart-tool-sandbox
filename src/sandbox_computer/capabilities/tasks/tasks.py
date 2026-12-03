@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Literal
+import uuid
 
 from pydantic import ConfigDict, Field, ValidationError
 
@@ -30,6 +31,10 @@ class TaskRecord(DataModel):
     objective: str = Field(min_length=1, max_length=16384)
     context: str | None = Field(default=None, max_length=32768)
     verification: Verification | None = None
+    executor: Literal["host", "guest"] = "host"
+    guest_session: str | None = None
+    guest_sequence: int = 0
+    guest_worker_sha256: str | None = None
     state: Literal["ready", "running", "cancelled", "uncertain", "failed", "budget-exhausted", "completed"] = "ready"
     turn_limit: int = Field(default=3, ge=1, le=100)
     initial_turn_limit: int = Field(ge=1, le=10)
@@ -47,13 +52,16 @@ def _tables(store: Store) -> None:
     with store.connection() as db:
         db.execute("CREATE TABLE IF NOT EXISTS task_metadata (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
         row = db.execute("SELECT value FROM task_metadata WHERE key='schema'").fetchone()
-        if row is not None and row[0] != 1:
+        if row is not None and row[0] not in (1, 2):
             raise SandboxComputerError(
                 "task-version-unsupported",
                 "This task journal uses another schema version.",
                 "Use the corresponding tool version; no task or guest effect was changed.",
             )
-        db.execute("INSERT OR IGNORE INTO task_metadata VALUES ('schema',1)")
+        if row is not None and row[0] == 1:
+            store._backup_registry(db, 5, label="tasks-v1-before-v2")
+            db.execute("UPDATE task_metadata SET value=2 WHERE key='schema'")
+        db.execute("INSERT OR IGNORE INTO task_metadata VALUES ('schema',2)")
         db.execute("CREATE TABLE IF NOT EXISTS agent_tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
         db.execute(
             "CREATE TABLE IF NOT EXISTS task_events (task_id TEXT, seq INTEGER, data TEXT NOT NULL, PRIMARY KEY(task_id,seq))"
@@ -114,7 +122,7 @@ def _active(store: Store, identity: str) -> bool:
         raise
 
 
-def _ready(store: Store, identity: str, owner: str, generation: int | None = None):
+def _ready(store: Store, identity: str, owner: str, generation: int | None = None, executor: str = "host"):
     value = _owned(store, identity, owner, generation)
     spec = store.baseline(value.baseline_id, value.baseline_revision).spec
     if (
@@ -136,6 +144,12 @@ def _ready(store: Store, identity: str, owner: str, generation: int | None = Non
             "The guest is not running reliably or has a pending lifecycle effect.",
             "Inspect/recover its lifecycle before task execution.",
         )
+    if executor == "guest" and not (spec.guest_python or spec.network_proxy):
+        raise SandboxComputerError(
+            "guest-worker-unavailable",
+            "Guest execution needs explicitly declared prepared Python3/QGA.",
+            "Use a disclosed runtime; no Python, agent, credential or networking is installed implicitly.",
+        )
     return value
 
 
@@ -148,9 +162,10 @@ def create(
     max_turns: int = 3,
     verification: Verification | None = None,
     state_root: Path | None = None,
+    executor: str = "host",
 ) -> TaskRecord:
     checked_id(identity)
-    if (
+    if executor not in ("host", "guest") or (
         not 1 <= max_turns <= 10
         or not objective.strip()
         or len(objective) > 16384
@@ -164,7 +179,7 @@ def create(
     store = Store(state_root)
     _tables(store)
     with store.lock(_lock_name(identity)):
-        value = _ready(store, instance_id, owner)
+        value = _ready(store, instance_id, owner, executor=executor)
         proposed = TaskRecord(
             id=identity,
             instance_id=instance_id,
@@ -173,6 +188,11 @@ def create(
             objective=objective,
             context=context,
             verification=verification,
+            executor=executor,
+            guest_session=uuid.uuid4().hex if executor == "guest" else None,
+            guest_worker_sha256=hashlib.sha256(Path(__file__).with_name("guest_worker.py").read_bytes()).hexdigest()
+            if executor == "guest"
+            else None,
             turn_limit=max_turns,
             initial_turn_limit=max_turns,
             created_at=now(),
@@ -190,6 +210,7 @@ def create(
                     "context",
                     "verification",
                     "initial_turn_limit",
+                    "executor",
                 )
                 if any(getattr(existing, k) != getattr(proposed, k) for k in keys):
                     raise SandboxComputerError(
@@ -227,6 +248,11 @@ def control(
         )
     if action == "review":
         with store.lock(_lock_name(identity)):
+            guest_sequence = task.guest_sequence
+            if task.executor == "guest" and task.pending is not None:
+                from sandbox_computer.capabilities.tasks import guest_bridge
+
+                guest_sequence = guest_bridge.review(store, task, message)
 
             def reviewed(value):
                 if value.pending is None:
@@ -237,6 +263,7 @@ def control(
                     )
                 value.history.append({**value.pending, "effect": "operator-reviewed-uncertain", "review": message})
                 value.pending = None
+                value.guest_sequence = guest_sequence
                 value.state = "ready"
                 return {"message": message, "effect": "still not attested; explicit continuation allowed"}
 
@@ -444,7 +471,7 @@ async def run(
             )
         if task.turns_used >= task.turn_limit and additional_turns == 0:
             return task
-        _ready(store, task.instance_id, owner, task.generation)
+        _ready(store, task.instance_id, owner, task.generation, executor=task.executor)
         engine = intelligence or OpenAIIntelligence(model)
         engine.preflight()
 
@@ -459,6 +486,10 @@ async def run(
         model_run = None
         result_task = None
         try:
+            if task.executor == "guest":
+                from sandbox_computer.capabilities.tasks import guest_bridge
+
+                return await guest_bridge.drive(store, task, engine)
             while task.turns_used < task.turn_limit:
                 if _cancelled(store, identity):
                     return _finish_cancel(store, identity)

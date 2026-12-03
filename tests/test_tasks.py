@@ -326,3 +326,81 @@ def test_future_task_journal_schema_is_not_rewritten(environment):
     assert future.value.code == "task-version-unsupported"
     with store.connection() as db:
         assert db.execute("SELECT value FROM task_metadata WHERE key='schema'").fetchone()[0] == 99
+
+
+def test_task_schema_upgrade_preserves_prior_history_with_private_backup(environment):
+    import json
+    import sqlite3
+
+    root, store, _ = environment
+    make(root)
+    with store.connection() as db:
+        row = json.loads(db.execute("SELECT data FROM agent_tasks WHERE id='task'").fetchone()[0])
+        for key in ("executor", "guest_session", "guest_sequence", "guest_worker_sha256"):
+            row.pop(key)
+        old = json.dumps(row)
+        db.execute("UPDATE agent_tasks SET data=? WHERE id='task'", (old,))
+        db.execute("UPDATE task_metadata SET value=1 WHERE key='schema'")
+    current = lib.task_control("task", "alice", state_root=root)
+    assert current["task"]["executor"] == "host"
+    assert current["task"]["objective"] == "bounded objective"
+    backup = root / "tasks-v1-before-v2.sqlite3"
+    assert backup.stat().st_mode & 0o777 == 0o600
+    with sqlite3.connect(backup) as db:
+        assert db.execute("SELECT value FROM task_metadata WHERE key='schema'").fetchone()[0] == 1
+        assert db.execute("SELECT data FROM agent_tasks WHERE id='task'").fetchone()[0] == old
+    with store.connection() as db:
+        assert db.execute("SELECT value FROM task_metadata WHERE key='schema'").fetchone()[0] == 2
+        assert db.execute("SELECT data FROM agent_tasks WHERE id='task'").fetchone()[0] == old
+
+
+def test_guest_worker_requires_explicit_python_preparation_before_creation(environment):
+    root, store, effects = environment
+    with pytest.raises(SandboxComputerError) as unavailable:
+        lib.task_create("guest-task", "guest", "alice", "test", state_root=root, executor="guest")
+    assert unavailable.value.code == "guest-worker-unavailable"
+    with store.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM agent_tasks").fetchone()[0] == 0
+    assert effects == []
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        step([["/must-not-run"]], done=True),
+        step(done=True),
+        {"done": False, "summary": "x" * 4097, "commands": [["/must-not-run"]]},
+    ],
+)
+async def test_guest_invalid_completion_is_rejected_before_dispatch(environment, monkeypatch, proposal):
+    from sandbox_computer.capabilities.tasks import guest_bridge
+
+    root, store, effects = environment
+    record = make(root).model_copy(
+        update={"executor": "guest", "guest_session": "a" * 32, "guest_worker_sha256": "b" * 64}
+    )
+    with store.connection() as db:
+        db.execute("UPDATE agent_tasks SET data=? WHERE id=?", (record.model_dump_json(), record.id))
+    calls = []
+
+    def exchange(store, task, operation, **extra):
+        calls.append(operation)
+        return guest_bridge.Reply(
+            protocol=guest_bridge.PROTOCOL,
+            session="a" * 32,
+            sequence=0,
+            phase="model-request",
+            history=[],
+            earlier_history=0,
+        )
+
+    monkeypatch.setattr(tasks, "_ready", lambda *args, **kwargs: None)
+    monkeypatch.setattr(guest_bridge, "exchange", exchange)
+    with pytest.raises(SandboxComputerError) as rejected:
+        await lib.task_run("task", "alice", root, Engine(proposal))
+    assert rejected.value.code == "agent-step-rejected"
+    assert calls == ["init"]
+    assert not effects
+    saved = lib.task_control("task", "alice", state_root=root)["task"]
+    assert saved["state"] == "failed"
+    assert saved["pending"] is None

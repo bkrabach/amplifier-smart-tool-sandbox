@@ -22,7 +22,7 @@ stop independent work. Avoid paid services or redistribution of OS media.
 | B3 | Autonomous-work threat profiles | Published in 0.7: explicit installer/automation; hostile-guest unavailable | Explicit threat/exception/credential model, provider tests and complementary review before stronger claims |
 | B4 | Atomic scoped guest staging | Published in 0.7: prepared Linux atomic no-overwrite staging checked | Concurrent guest path mutation cannot redirect staging; bounded host outputs and provenance preserved |
 | B5 | Durable agent tasks and control | 0.8 preview: durable history/control and installed live interruption checks | Persist task/run history; progress, cancellation and continuation return known/uncertain effects without replay |
-| B6 | In-guest agents | Queued | Explicit prepared guest runtime with scoped credentials/network and independently checked outputs |
+| B6 | In-guest agents | 0.9 preview: explicit prepared guest worker and scoped host model broker | Explicit prepared guest runtime with scoped credentials/network and independently checked outputs |
 | C1 | Ownership and leases | Queued | Expiration, renewal, abandoned-owner recovery and accepted fenced handoff |
 | C2 | Baseline verification and management | Queued | Durable observed identity/provenance, preparation inventory, secret/clone identity handling, referenced revisions protected from cleanup |
 | C3 | Source-to-baseline onboarding | Queued | License-aware official media, compatible boot settings and verified installed identity connected to requests |

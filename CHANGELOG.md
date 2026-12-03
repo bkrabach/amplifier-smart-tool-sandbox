@@ -1,5 +1,14 @@
 # Changes
 
+## 0.9.0 — prepared guest worker and scoped model broker (preview)
+
+- Add explicit task executor=guest for disclosed prepared offline Linux Python3/QGA. A resumable worker and journal run inside the guest; bounded tool-free model access remains on the host without forwarding credentials or adding networking.
+- Pin helper/session/sequence, journal whole batches and each command before effects, retain pending state between commands and return saved acknowledgements for identical completed envelopes.
+- Reconcile host/guest journals only on explicit review. Cancellation stops new batches; an admitted batch can finish up to three commands. Independently validate protocol/bounds and caller verification before success claims.
+- Back up task schema1 before schema2; older task readers refuse it. Preserve core registry format5 and legacy default identities. Reject malformed completion before guest dispatch.
+
+Validation: 245 Linux checks; installed actual lost acknowledgement/deduplication, guest worker killed mid-batch, absent later effect, blocked replay, explicit review, independent verification, guest absence of host credentials/route, three-call actual model task with retained invalid completion and check-only continuation, exact exported bytes, crossprocess cancellation/admitted-batch checks, owned VM cleanup and unchanged baseline hashes. See docs/verification/guest-worker.json for platform, packaging and remaining limits.
+
 ## 0.8.0 — durable guest task control (preview)
 
 - Add stable task creation, journalled progress, cooperative cancellation, data-only steering and explicit continuation budgets.

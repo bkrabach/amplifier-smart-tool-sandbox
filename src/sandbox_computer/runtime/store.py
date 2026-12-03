@@ -111,10 +111,11 @@ class Store:
             db.execute(f"PRAGMA user_version={REGISTRY_VERSION}")
         self.db.chmod(0o600)
 
-    def _backup_registry(self, source: sqlite3.Connection, version: int) -> None:
-        target = self.root / f"registry-v{version}-before-v{REGISTRY_VERSION}.sqlite3"
+    def _backup_registry(self, source: sqlite3.Connection, version: int, label: str | None = None) -> None:
+        name = checked_id(label) if label else f"registry-v{version}-before-v{REGISTRY_VERSION}"
+        target = self.root / (name + ".sqlite3")
         if target.exists() or target.is_symlink() or target.with_suffix(".partial").exists():
-            target = self.root / f"registry-v{version}-before-v{REGISTRY_VERSION}-{uuid.uuid4().hex}.sqlite3"
+            target = self.root / f"{name}-{uuid.uuid4().hex}.sqlite3"
         temporary = target.with_suffix(".partial")
         try:
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

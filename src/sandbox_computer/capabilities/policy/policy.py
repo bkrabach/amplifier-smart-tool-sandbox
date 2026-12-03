@@ -42,7 +42,7 @@ def policy(profile: str = "installer") -> PolicyReport:
             "Packaged model adapter has no tools; deterministic ownership/generation checks guard guest effects.",
             "Exports stay bounded untrusted data in generated private host staging; never automatically executed.",
         ],
-        credential_policy="No host tokens or credential stores enter the guest. Guest credential/broker exceptions are not implemented; future exceptions require explicit scoped configuration.",
+        credential_policy="No host tokens or credential stores enter the guest. The optional prepared guest worker uses scoped host model mediation with no guest key or general host API. Raw guest credential exceptions remain unavailable; further exceptions require explicit scoped configuration.",
         limitations=[
             "No independent escape or denial-of-service audit; hostile-guest profile is unavailable.",
             "Public NAT/hairpin forwarding and arbitrary public services are not inferred from local interface addresses.",

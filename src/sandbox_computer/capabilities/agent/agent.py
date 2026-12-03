@@ -15,7 +15,7 @@ from sandbox_computer.schemas import DataModel, SandboxComputerError
 
 class GuestStep(DataModel):
     done: bool
-    summary: str
+    summary: str = Field(max_length=4096)
     commands: list[list[str]] = Field(max_length=3)
 
 

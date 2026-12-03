@@ -95,3 +95,12 @@ trusted caller-owned host code. Guest root/kernel can forge observations; this
 workflow does not establish malicious-kernel containment, semantic exactly-once
 effects, host-harness protection or credentials/network exceptions. See
 [profiles](profiles.md) and [the dated task evidence](verification/tasks.json).
+
+## Guest executor
+
+Version 0.9 adds explicit `task-create --executor guest` for a declared prepared
+Linux Python3/QGA worker and scoped host model broker. Cancellation stops new
+batches; an admitted batch may finish up to three commands. Guest journals and
+host journals are reconciled together on explicit uncertainty review. See
+[worker prerequisites, limits and trust](guest-worker.md). Default `host` preserves
+the existing controller path.
