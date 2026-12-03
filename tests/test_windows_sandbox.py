@@ -2,6 +2,8 @@
 
 import os
 import subprocess
+import sys
+import time
 from types import SimpleNamespace
 import uuid
 from xml.etree import ElementTree as ET
@@ -165,6 +167,40 @@ def test_native_private_acl_checks_owner_independently_of_owner_rights():
         assert not native._private_acl({**acl, "allow": [*acl["allow"], sid]})
     for malformed in ({}, {**acl, "allow": user}, {**acl, "allow": []}, {**acl, "allow": [None]}):
         assert not native._private_acl(malformed)
+
+
+def test_native_acknowledgement_does_not_wait_for_gui_descendant_stdio(tmp_path):
+    marker = tmp_path / "stdio-held"
+    marker.touch()
+    child = (
+        "from pathlib import Path;import sys,time;end=time.monotonic()+8;"
+        "\nwhile Path(sys.argv[1]).exists() and time.monotonic()<end:time.sleep(.05)"
+    )
+    command = (
+        "import subprocess,sys;"
+        f"subprocess.Popen([sys.executable,'-c',{child!r},{str(marker)!r}],stdin=subprocess.DEVNULL);"
+        "print('{\"WindowsSandboxEnvironments\": []}',flush=True)"
+    )
+    provider = native.WindowsSandboxProvider()
+    provider.binary = sys.executable
+    provider.edition = "Professional"
+    began = time.monotonic()
+    try:
+        assert provider.command(["-c", command], timeout=3) == {"WindowsSandboxEnvironments": []}
+        assert time.monotonic() - began < 4
+    finally:
+        marker.unlink()
+
+
+def test_native_timeout_remains_bounded_and_preserves_uncertain_effect():
+    provider = native.WindowsSandboxProvider()
+    provider.binary = sys.executable
+    provider.edition = "Professional"
+    began = time.monotonic()
+    with pytest.raises(SandboxComputerError) as error:
+        provider.command(["-c", "import time;time.sleep(8)"], timeout=0.2)
+    assert error.value.code == "uncertain-native-effect"
+    assert time.monotonic() - began < 4
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Needs actual Windows PowerShell and filesystem ACLs")
