@@ -25,3 +25,5 @@ observations with their current-run applicability; historical success is not
 fresh evidence after lifecycle/ownership changes. No control endpoint is recorded.
 Failures include ownership conflict, invalid checks, pending recovery and provider
 channel errors. Probe failures are recorded per stage; inspect the JSON statuses.
+
+`--generation`: Explicit current instance generation; required for effects/task creation when a coordination lease is active. Historical reads remain available after expiry.

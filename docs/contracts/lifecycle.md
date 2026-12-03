@@ -19,3 +19,11 @@ A fresh clone is clean relative to its baseline; it is not necessarily an untouc
 Before creation, return the selected baseline revision, resolved guest identity, required policy, retention choice and supported operations. Acquisition completes only when the requested desktop or command channel is usable; a running VM alone is insufficient. Return a stable instance identity and connection details. A timeout returns a reconcilable operation identity and known resource state. Inspection distinguishes running, stopped, suspended, failed and unknown states; it must not infer destruction from an unreachable provider. A failed suspend preserves the last observed state and reports recovery options without claiming that RAM was released.
 
 **Additional checks:** run an installer requiring an absent dependency against both minimal and prepared baselines; detect the difference. Lose the acquisition acknowledgement and recover the same instance without creating a second one. Suspend a process with unsaved state, resume it, and inspect both that state and host resource use.
+
+## Delivered coordination scope
+
+Optional [coordination leases](../ownership.md) gate new library effects by
+trusted owner label, expiry and explicit generation. Transfer requires receiving
+acceptance, excludes active task runners and retains unresolved state. Expiry
+never implies stop/destruction or revocation of external desktop access. Strong
+multiuser authentication is outside this local private-registry contract.

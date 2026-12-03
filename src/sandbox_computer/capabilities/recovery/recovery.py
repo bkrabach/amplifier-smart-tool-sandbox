@@ -134,7 +134,7 @@ def recover(
         )
     store = Store(state_root)
     with store.lock(identity):
-        value = lifecycle._owned(store, identity, owner, generation)
+        value = lifecycle._owned(store, identity, owner, generation, allow_expired=resolution == "observe")
         before = value
         history = _history(store, identity)
         if resolution == "discard-capture" and value.pending_action != "capture":

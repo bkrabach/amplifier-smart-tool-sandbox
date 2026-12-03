@@ -71,6 +71,9 @@ class ManagedInstance(DataModel):
     error: str | None = None
     pending_action: str | None = None
     pending_context: dict[str, str] = Field(default_factory=dict)
+    lease_expires_at: str | None = None
+    lease_issued_at: str | None = None
+    handoff: dict[str, str] = Field(default_factory=dict)
 
 
 class ExecutionResult(DataModel):

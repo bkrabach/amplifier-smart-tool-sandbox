@@ -34,6 +34,7 @@ async def run_agent(
     intelligence: Intelligence | None = None,
     model: str | None = None,
     verification: Verification | None = None,
+    generation: int | None = None,
 ) -> dict[str, object]:
     if not objective.strip() or not 1 <= max_turns <= 10:
         raise SandboxComputerError(
@@ -42,7 +43,7 @@ async def run_agent(
             "Supply a bounded experimental objective.",
         )
     store = Store(state_root)
-    value = _owned(store, identity, owner, None)
+    value = _owned(store, identity, owner, generation)
     if value.network != "none":
         raise SandboxComputerError(
             "agent-network-ineligible",

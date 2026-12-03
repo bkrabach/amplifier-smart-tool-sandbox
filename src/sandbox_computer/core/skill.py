@@ -14,6 +14,12 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "lease",
+        "Coordinate expiry/renewal, receiving-owner handoff and abandoned-owner recovery.",
+        False,
+        "capabilities/lease/skills/skill_lease.md",
+    ),
+    Capability(
         "task-create",
         "Record a durable owned guest task without model calls.",
         False,
@@ -181,7 +187,7 @@ CAPABILITIES = (
     ),
     Capability(
         "claim",
-        "Transfer work ownership and fence stale callers.",
+        "Explain retired one-step transfer; use lease offer and receiving acceptance.",
         model_backed=False,
         skill="capabilities/lifecycle/skills/skill_claim.md",
     ),

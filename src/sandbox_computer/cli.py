@@ -227,10 +227,11 @@ def acquire(
 def prepare_macos(
     instance_id: Annotated[str, typer.Option(help="Stopped first-boot Tart instance.")],
     owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[int | None, typer.Option(help="Expected generation; required when leased.")] = None,
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
 ) -> None:
     """Explicitly onboard a macOS guest with a generated local account and SSH disabled."""
-    _emit(lib.prepare_macos(instance_id, owner, state_root))
+    _emit(lib.prepare_macos(instance_id, owner, state_root, generation))
 
 
 @app.command()
@@ -277,8 +278,29 @@ def claim(
     generation: Annotated[int, typer.Option(help="Current generation; stale claims are rejected.")],
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
 ) -> None:
-    """Transfer work ownership and fence stale callers."""
+    """Explain the required offer/accept workflow; one-step transfer is retired."""
     _emit(lib.claim(instance_id, owner, new_owner, generation, state_root))
+
+
+@app.command()
+def lease(
+    instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
+    owner: Annotated[str, typer.Option(help="Acting owner label; receiver for accept/recover.")],
+    action: Annotated[str, typer.Option(help="show, renew, offer, accept, withdraw or recover.")] = "show",
+    generation: Annotated[int | None, typer.Option(help="Current generation; required for changes.")] = None,
+    ttl: Annotated[int, typer.Option(help="Explicit 60-86400 second lease/offer duration.")] = 3600,
+    new_owner: Annotated[str | None, typer.Option(help="Receiving owner for an offer.")] = None,
+    token: Annotated[str | None, typer.Option(help="Offer nonce supplied to receiver acceptance.")] = None,
+    reason: Annotated[str | None, typer.Option(help="Independent abandoned-owner recovery findings.")] = None,
+    accept_uncertain: Annotated[
+        bool, typer.Option(help="Explicitly accept transfer of retained unresolved effects.")
+    ] = False,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Coordinate expiration, renewal, accepted handoff and abandoned-owner recovery."""
+    _emit(
+        lib.lease(instance_id, owner, action, generation, ttl, new_owner, token, reason, accept_uncertain, state_root)
+    )
 
 
 @app.command()
@@ -286,11 +308,12 @@ def capture(
     instance_id: Annotated[str, typer.Option(help="Stopped managed instance.")],
     name: Annotated[str, typer.Option(help="New baseline name.")],
     owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[int | None, typer.Option(help="Expected generation; required when leased.")] = None,
     fidelity: Annotated[str, typer.Option(help="Actual preparation level; defaults to prepared.")] = "prepared",
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
 ) -> None:
     """Capture a stopped instance as a new immutable baseline."""
-    _emit(lib.capture(instance_id, name, owner, state_root, fidelity))
+    _emit(lib.capture(instance_id, name, owner, state_root, fidelity, generation))
 
 
 @app.command()
@@ -306,6 +329,7 @@ def desktop(
 def readiness(
     instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
     owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[int | None, typer.Option(help="Expected generation; required for leased probes.")] = None,
     checks: Annotated[Path | None, typer.Option(help="Explicit caller-owned guest readiness checks JSON.")] = None,
     history: Annotated[bool, typer.Option(help="Return latest observations and current-run applicability.")] = False,
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
@@ -313,7 +337,12 @@ def readiness(
     """Observe display, OS boot, login and application readiness separately."""
     _emit(
         lib.readiness(
-            instance_id, owner, lib.parse_readiness_checks(_read(checks)) if checks else None, state_root, history
+            instance_id,
+            owner,
+            lib.parse_readiness_checks(_read(checks)) if checks else None,
+            state_root,
+            history,
+            generation,
         )
     )
 
@@ -402,6 +431,7 @@ def agent(
     objective: Annotated[str, typer.Argument(help="Bounded guest-only experimental objective.")],
     instance_id: Annotated[str, typer.Option(help="Owned running guest-agent instance.")],
     owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[int | None, typer.Option(help="Expected generation; required when leased.")] = None,
     context: Annotated[Path | None, typer.Option(help="Explicit context data file.")] = None,
     max_turns: Annotated[int, typer.Option(help="Hard turn budget, 1 to 10.")] = 3,
     model: Annotated[str | None, typer.Option(help="Configured model identifier.")] = None,
@@ -424,6 +454,7 @@ def agent(
                 state_root=state_root,
                 model=model,
                 verification=lib.parse_verification(_read(verification)) if verification else None,
+                generation=generation,
             )
         )
     )
@@ -448,6 +479,7 @@ def task_create(
     task_id: Annotated[str, typer.Option(help="Stable task identity; retries do not run it.")],
     instance_id: Annotated[str, typer.Option(help="Owned running automation instance.")],
     owner: Annotated[str, typer.Option(help="Current work owner.")],
+    generation: Annotated[int | None, typer.Option(help="Expected generation; required when leased.")] = None,
     context: Annotated[Path | None, typer.Option(help="Explicit context data file.")] = None,
     max_turns: Annotated[int, typer.Option(help="Initial model-call budget, 1-10.")] = 3,
     verification: Annotated[Path | None, typer.Option(help="Caller-owned verification JSON.")] = None,
@@ -466,6 +498,7 @@ def task_create(
             lib.parse_verification(_read(verification)) if verification else None,
             state_root,
             executor,
+            generation,
         )
     )
 

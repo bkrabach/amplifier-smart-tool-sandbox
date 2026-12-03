@@ -21,7 +21,7 @@ media and installed prerequisites; the examples do not create or download them.
 Use `--stopped` on acquire before explicit first-boot onboarding. Managed commands
 accept `--state-root` for a private mode-0700 registry outside the installation.
 
-Other capabilities cover inspect, start, stop, release, claim, capture, desktop,
+Other capabilities cover inspect, start, stop, release, lease, capture, desktop,
 prepare-macos, macos-create, transfer, source-resolve and source-fetch. Read the
 individual help before use. Internet access is not an implemented guest policy.
 
@@ -112,3 +112,11 @@ rollback. See [the complete task walkthrough](tasks.md) and packaged command hel
 For explicit prepared guest execution, add `--executor guest` to task-create.
 The same run/control commands apply; model credentials stay on the host.
 See [the guest worker guide](guest-worker.md), especially admitted-batch cancellation.
+
+## Coordination leases
+
+Use `lease --action renew` to explicitly begin/renew a bounded lease, then pass
+`--generation` for leased guest effects. Ownership changes use separate offer and
+receiving accept invocations; one-step claim is retired. Expired dead-owner work
+can be explicitly recovered while preserving the same guest and pending effects.
+See [accepted handoff and recovery](ownership.md).

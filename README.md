@@ -63,6 +63,7 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Library reference](docs/01-library.md) and [CLI reference](docs/02-cli.md)
 - [Providers and prerequisites](docs/providers.md)
 - [Built-in Windows Sandbox](docs/windows-sandbox.md)
+- [Ownership leases and accepted handoff](docs/ownership.md)
 - [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
@@ -81,11 +82,11 @@ these adapters. Exported data goes to private staging and is never automatically
 run or applied on the host by this tool. These are implementation boundaries under active
 verification; read [SECURITY.md](SECURITY.md) before experimenting.
 
-Version 0.7 adds explicit installer and automation profiles; stronger hostile-guest
+Explicit installer and automation profiles are available; stronger hostile-guest
 containment remains unavailable. Atomic staging now requires a declared prepared
 Linux Python3/QGA runtime, accepts files up to 4 MiB and never overwrites a guest
 target. Other guests fail explicitly. Existing private registries upgrade to
-format 5 after backup; do not open upgraded state with 0.6 or earlier.
+format 6 after backup; do not open upgraded state with 0.9 or earlier.
 
 ## Contributing
 

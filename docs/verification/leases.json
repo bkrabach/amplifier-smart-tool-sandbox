@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-02",
+  "release": "0.10.0-preview",
+  "scope": "Installed wheel outside source; Linux ARM64/QEMU8.2.2/KVM, prepared offline512MiB automation guest; scripted intelligence for deterministic interruption",
+  "live": {
+    "outcome": "passed",
+    "core6_private_backup_and_old_reader_no_change": true,
+    "separate_receiver_accepts_pending_effects_and_preserves_history": true,
+    "old_owner_and_generation_refused": true,
+    "new_owner_review_continues_without_duplicate_write": true,
+    "suspended_guest_handoff_preserves_boot_process_and_running_ram_counter": true,
+    "owner_process_died_after_durable_model_start": true,
+    "actual_wall_clock_expiry_denies_effects_without_stopping_guest": true,
+    "expired_cooperative_cancel_still_available": true,
+    "abandoned_owner_recovered_existing_guest_and_task_history": true,
+    "cleanup": "destroyed",
+    "protected_baselines_unchanged": true
+  },
+  "lease_expiry_seconds": 60,
+  "automated_tests": 254,
+  "review": {
+    "method": "Maintainer policy/code review, negative ownership/nonce/clock/task-lock tests, actual wall-clock expiry and separate owner-process death; no external authentication/security audit",
+    "limits": [
+      "Optional coordination leases; existing/new instances remain unbounded until explicitly leased",
+      "Caller labels/nonces are trusted-host coordination, not multiuser authentication",
+      "Expiry fences new library effects, does not stop guest/revoke external desktop access or undo admitted effects",
+      "Associated active task locks prevent transfer; no forced process termination",
+      "Inactive task transfer is atomic; earlier provider generations stay stale",
+      "Legacy claim is retired; receiver acceptance required",
+      "Core6 backups are metadata, not a rollback of guest effects"
+    ]
+  },
+  "installed_help_conformance_and_platform_checks": {
+    "linux_tests": 254,
+    "mac_source_passed": 252,
+    "mac_linux_only_skips": 2,
+    "ruff_types_hooks": "passed",
+    "all_installed_help_resources": "passed",
+    "library_cli_validation_agree": true,
+    "model_credentials_scrubbed_for_deterministic_checks": true,
+    "stdin_closed_empty_cwd_unchanged": true,
+    "wheel_sdist_private_paths_absent": true,
+    "smart_tools_conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    },
+    "private_originals_sha256_matches": 16
+  },
+  "reproduction": "docs/ownership.md; private exact receipts and identities retained separately"
+}

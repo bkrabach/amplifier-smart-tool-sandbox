@@ -211,7 +211,8 @@ def test_old_owner_cannot_resume_launch_after_handoff(local):
     state, _, _, request, calls = local
     approve(state)
     v = lib.launch(request, "handoff", "owner", state).instance
-    lib.claim(v.id, "owner", "new-owner", v.generation, state)
+    offer = lib.lease(v.id, "owner", "offer", v.generation, new_owner="new-owner", state_root=state)
+    lib.lease(v.id, "new-owner", "accept", v.generation, token=offer["instance"]["handoff"]["nonce"], state_root=state)
     with pytest.raises(SandboxComputerError) as failure:
         lib.launch(request, "handoff", "owner", state)
     assert failure.value.code == "ownership-conflict"

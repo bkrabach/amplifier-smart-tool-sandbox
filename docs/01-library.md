@@ -23,7 +23,8 @@ A display channel still requires a separate OS readiness check.
 
 `inspect` and `instances` observe state. `lifecycle(instance_id, action, owner, ...)`
 provides start/stop/suspend/resume/release/destroy; stop and suspend have distinct
-promises. `claim` hands off named work ownership with a generation fence.
+promises. `lease` offers and separately accepts named work ownership with a generation
+fence. One-step `claim` is retired in 0.10.
 `capture` requires stopped consistency and defaults to prepared fidelity.
 `prepare_macos` explicitly onboards a first-boot guest. Owner labels coordinate
 callers; local OS access to private state remains the authorization boundary.
@@ -126,7 +127,7 @@ SOCKS5 proxy. Configure guest applications for proxy-side DNS; the host gateway
 independently checks destinations. No network allowance is captured into a new
 instance. Offline remains the default. See [setup, protocol and limits](network.md).
 
-Version 0.7 upgrades metadata to registry format 5 after private backup; older
+Version 0.10 upgrades metadata to registry format 6 after private backup; older
 versions must not open it. Offline saved-state signatures remain compatible;
 restricted-network saves also bind the exact helper code. External TCP sessions
 are not preserved across suspend. A failed gateway leaves no direct route.
@@ -160,3 +161,12 @@ known/uncertain effects, excerpted outputs and cancellation semantics.
 `task_create(..., executor="guest")` opts into the disclosed prepared guest worker
 and scoped host model broker. The default `host` controller remains compatible.
 See [guest execution, protocol and cancellation bounds](guest-worker.md).
+
+## Ownership coordination
+
+`lib.lease` adds explicit bounded renewal, offer/receiver acceptance and abandoned
+expired-owner recovery. Existing ownership stays unbounded until opt-in. Once
+leased, guest effects need the explicit current generation; capture, preparation,
+readiness, agent and task_create accept a generation keyword. Task history is
+preserved and pending effects require receiver acknowledgement plus later recovery.
+See [ownership semantics and compatibility](ownership.md).

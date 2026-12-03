@@ -277,6 +277,12 @@ def _clone_instance(
     with store.lock(identity):
         existing = store.operation(operation_id, fingerprint)
         if existing is not None:
+            if existing.owner != owner:
+                raise SandboxComputerError(
+                    "ownership-conflict",
+                    "This operation was handed to another owner.",
+                    "Inspect its accepted ownership; the operation is never recreated or adopted by retry.",
+                )
             if existing.pending_action is not None or existing.state in ("creating", "starting", "failed", "unknown"):
                 raise SandboxComputerError(
                     "operation-recovery-required",
@@ -675,12 +681,17 @@ def desktop(identity: str, state_root: Path | None = None) -> dict[str, str]:
 
 
 def capture(
-    identity: str, baseline_id: str, owner: str, state_root: Path | None = None, fidelity: str = "prepared"
+    identity: str,
+    baseline_id: str,
+    owner: str,
+    state_root: Path | None = None,
+    fidelity: str = "prepared",
+    generation: int | None = None,
 ) -> ManagedBaseline:
     store = Store(state_root)
     checked_id(baseline_id)
     with store.lock(identity):
-        value = _owned(store, identity, owner, None)
+        value = _owned(store, identity, owner, generation)
         if value.pending_action is not None:
             raise SandboxComputerError(
                 "operation-recovery-required",
@@ -774,17 +785,21 @@ def claim(
 ) -> ManagedInstance:
     store = Store(state_root)
     with store.lock(identity):
-        value = _owned(store, identity, owner, generation)
+        _owned(store, identity, owner, generation)
         if not new_owner:
             raise SandboxComputerError(
                 "invalid-owner", "The receiving owner must be named.", "Supply the accepted receiving owner identity."
             )
-        value = value.model_copy(update={"owner": new_owner, "generation": value.generation + 1, "updated_at": now()})
-        store.save_instance(value)
-        return value
+        raise SandboxComputerError(
+            "handoff-acceptance-required",
+            "Ownership transfer requires separate receiving-owner acceptance.",
+            "Use lease offer, then lease accept with its nonce and expected generation; the legacy one-step claim does not transfer ownership.",
+        )
 
 
-def _owned(store: Store, identity: str, owner: str, generation: int | None) -> ManagedInstance:
+def _owned(
+    store: Store, identity: str, owner: str, generation: int | None, allow_expired: bool = False
+) -> ManagedInstance:
     value = store.instance(identity)
     if value.owner != owner:
         raise SandboxComputerError(
@@ -798,6 +813,9 @@ def _owned(store: Store, identity: str, owner: str, generation: int | None) -> M
             "The caller holds a stale instance generation.",
             "Inspect current ownership and generation before another mutation.",
         )
+    from sandbox_computer.capabilities.lease import lease
+
+    lease.require_live(value, generation, allow_expired)
     return value
 
 
@@ -856,10 +874,12 @@ def _wait_released(value: ManagedInstance) -> None:
             os.waitpid(value.pid, os.WNOHANG)
 
 
-def prepare_macos(identity: str, owner: str, state_root: Path | None = None) -> ManagedInstance:
+def prepare_macos(
+    identity: str, owner: str, state_root: Path | None = None, generation: int | None = None
+) -> ManagedInstance:
     store = Store(state_root)
     with store.lock(identity):
-        value = _owned(store, identity, owner, None)
+        value = _owned(store, identity, owner, generation)
         if value.pending_action is not None:
             raise SandboxComputerError(
                 "operation-recovery-required",
