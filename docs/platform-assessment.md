@@ -15,7 +15,7 @@ from publication; [sanitized evidence](verification/platforms.json) records scop
 | Windows ARM guest | Official media/host options researched; unqualified here | No available qualified adapter/provider/media/capacity combination. No Windows ARM hardware was available; Apple Silicon alone does not supply a qualified path |
 | Intel macOS guest | Assessed; unqualified | No Intel Apple host available. The Apple Silicon restore/Tart path does not establish Intel macOS coverage |
 | Persistent native Windows host | Assessed; unavailable in current managed adapter | Both inspected Windows hosts are x86-64 and lack QEMU binaries. Managed registry/process/filesystem control currently requires Linux/macOS; WHPX/Hyper-V need separate adapters |
-| Built-in Windows Sandbox | Bounded pass complete; automatic lifecycle unqualified | Native desktop/guest checks observed, then client became unhealthy after close. No more native retries or shared-host repair |
+| Built-in Windows Sandbox | Repeated managed restricted lifecycle checked on one Windows x64 configuration | Earlier client failures retained; other host/client combinations, full runtime policy and interruption recovery remain unqualified. See [renewed evidence](verification/windows-renewed.json) |
 
 ## What emulation established
 

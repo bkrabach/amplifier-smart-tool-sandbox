@@ -10,6 +10,7 @@ import platform
 import shutil
 import stat
 import subprocess
+import tempfile
 import uuid
 from xml.etree import ElementTree as ET
 
@@ -40,60 +41,73 @@ class WindowsSandboxProvider:
                 "Use a documented eligible Pro, Enterprise or Education edition; Home and Windows Server are not supported. The tool does not bypass edition requirements.",
             )
         try:
-            result = subprocess.run(
-                [self.binary, *arguments, "--raw"],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                check=False,
-                env={
-                    **{
-                        k: v
-                        for k, v in os.environ.items()
-                        if k.upper()
-                        in {
-                            "PATH",
-                            "SYSTEMROOT",
-                            "WINDIR",
-                            "USERPROFILE",
-                            "LOCALAPPDATA",
-                            "APPDATA",
-                            "TEMP",
-                            "TMP",
-                            "COMSPEC",
-                            "PROGRAMFILES",
-                            "PROGRAMFILES(X86)",
-                            "PROGRAMDATA",
-                            "ALLUSERSPROFILE",
-                            "SESSIONNAME",
-                            "USERDOMAIN",
-                            "USERNAME",
-                        }
+            # GUI descendants can inherit stdio after the CLI itself exits.
+            # File handles let us wait for the CLI acknowledgement without pipe EOF.
+            with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+                result = subprocess.run(
+                    [self.binary, *arguments, "--raw"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=output,
+                    stderr=errors,
+                    timeout=timeout,
+                    check=False,
+                    env={
+                        **{
+                            k: v
+                            for k, v in os.environ.items()
+                            if k.upper()
+                            in {
+                                "PATH",
+                                "SYSTEMROOT",
+                                "WINDIR",
+                                "USERPROFILE",
+                                "LOCALAPPDATA",
+                                "APPDATA",
+                                "TEMP",
+                                "TMP",
+                                "COMSPEC",
+                                "PROGRAMFILES",
+                                "PROGRAMFILES(X86)",
+                                "PROGRAMDATA",
+                                "ALLUSERSPROFILE",
+                                "SESSIONNAME",
+                                "USERDOMAIN",
+                                "USERNAME",
+                            }
+                        },
+                        "NO_PROXY": "localhost,127.0.0.1,::1",
                     },
-                    "NO_PROXY": "localhost,127.0.0.1,::1",
-                },
-            )
+                )
+                output.seek(0)
+                errors.seek(0)
+                raw_stdout = output.read(1024 * 1024 + 1)
+                raw_stderr = errors.read(1024 * 1024 + 1)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise SandboxComputerError(
                 "uncertain-native-effect",
                 "The Windows Sandbox client did not return an acknowledgement.",
                 "Inspect the reserved operation and client session before retrying.",
             ) from error
+        if len(raw_stdout) > 1024 * 1024 or len(raw_stderr) > 1024 * 1024:
+            raise SandboxComputerError(
+                "native-response-unsupported",
+                "The native client response exceeded the supported size.",
+                "Inspect the reserved operation and client session before retrying.",
+            )
+        stdout = raw_stdout.decode("utf-8", errors="replace")
+        stderr = raw_stderr.decode("utf-8", errors="replace")
         if result.returncode:
             raise SandboxComputerError(
                 "native-client-failed",
-                (result.stderr or result.stdout)[-2000:],
+                (stderr or stdout)[-2000:],
                 "Check the installed feature, client version and pending restart. No automatic feature enablement or restart is attempted.",
             )
         try:
-            if not result.stdout.strip() and arguments and arguments[0] in ("start", "stop", "connect"):
+            if not stdout.strip() and arguments and arguments[0] in ("start", "stop", "connect"):
                 # Current Store clients acknowledge some successful effects without JSON.
                 # The caller still checks actual session presence/absence after start/stop.
                 return {"acknowledged": True, "response": "empty-success"}
-            value = json.loads(result.stdout)
+            value = json.loads(stdout)
             if not isinstance(value, dict):
                 raise ValueError("Expected object")
             return value
@@ -186,7 +200,11 @@ def _root(path: Path | None) -> Path:
     value.mkdir(parents=True, exist_ok=True, mode=0o700)
     quoted = "'" + str(value).replace("'", "''") + "'"
     script = (
-        "$ErrorActionPreference='Stop';$acl=Get-Acl -LiteralPath " + quoted + ";"
+        "$ErrorActionPreference='Stop';"
+        # A helper launched from PowerShell 7 can inherit incompatible module paths.
+        # Load the security module belonging to this Windows PowerShell process.
+        "Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1') -Force;"
+        "$acl=Microsoft.PowerShell.Security\\Get-Acl -LiteralPath " + quoted + ";"
         "$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;"
         "$allow=@($acl.Access|Where-Object {$_.AccessControlType -eq 'Allow'}|ForEach-Object {"
         "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value});"

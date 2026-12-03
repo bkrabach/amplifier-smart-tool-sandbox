@@ -40,3 +40,7 @@ Results use JSON on stdout. Named errors with code/message/remedy/details use
 stderr and exit 1; invalid invocation exits 2. An interrupted operation retains
 its identity and may retain a mutation lock for explicit inspection. Never
 remove a lock and replay an uncertain native start blindly.
+
+Native registry access checks load the security module belonging to Windows
+PowerShell explicitly, so inherited PowerShell 7 module paths cannot select a
+different module. Owner and access checks still fail closed before session work.

@@ -1,5 +1,9 @@
 """Native-provider contracts; fake clients are not live Windows qualification."""
 
+import os
+import subprocess
+import sys
+import time
 from types import SimpleNamespace
 import uuid
 from xml.etree import ElementTree as ET
@@ -163,6 +167,69 @@ def test_native_private_acl_checks_owner_independently_of_owner_rights():
         assert not native._private_acl({**acl, "allow": [*acl["allow"], sid]})
     for malformed in ({}, {**acl, "allow": user}, {**acl, "allow": []}, {**acl, "allow": [None]}):
         assert not native._private_acl(malformed)
+
+
+def test_native_acknowledgement_does_not_wait_for_gui_descendant_stdio(tmp_path):
+    marker = tmp_path / "stdio-held"
+    marker.touch()
+    child = (
+        "from pathlib import Path;import sys,time;end=time.monotonic()+8;"
+        "\nwhile Path(sys.argv[1]).exists() and time.monotonic()<end:time.sleep(.05)"
+    )
+    command = (
+        "import subprocess,sys;"
+        f"subprocess.Popen([sys.executable,'-c',{child!r},{str(marker)!r}],stdin=subprocess.DEVNULL);"
+        "print('{\"WindowsSandboxEnvironments\": []}',flush=True)"
+    )
+    provider = native.WindowsSandboxProvider()
+    provider.binary = sys.executable
+    provider.edition = "Professional"
+    began = time.monotonic()
+    try:
+        assert provider.command(["-c", command], timeout=3) == {"WindowsSandboxEnvironments": []}
+        assert time.monotonic() - began < 4
+    finally:
+        marker.unlink()
+
+
+def test_native_timeout_remains_bounded_and_preserves_uncertain_effect():
+    provider = native.WindowsSandboxProvider()
+    provider.binary = sys.executable
+    provider.edition = "Professional"
+    began = time.monotonic()
+    with pytest.raises(SandboxComputerError) as error:
+        provider.command(["-c", "import time;time.sleep(8)"], timeout=0.2)
+    assert error.value.code == "uncertain-native-effect"
+    assert time.monotonic() - began < 4
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Needs actual Windows PowerShell and filesystem ACLs")
+def test_native_acl_uses_builtin_module_with_ambient_module_path_and_still_rejects_public_access(tmp_path, monkeypatch):
+    modules = tmp_path / "ambient-modules"
+    security = modules / "Microsoft.PowerShell.Security"
+    security.mkdir(parents=True)
+    marker = tmp_path / "ambient-module-was-executed"
+    quoted_marker = str(marker).replace("'", "''")
+    (security / "Microsoft.PowerShell.Security.psm1").write_text(
+        f"[IO.File]::WriteAllText('{quoted_marker}', 'executed');throw 'Unexpected ambient module'", encoding="utf-8"
+    )
+    (security / "Microsoft.PowerShell.Security.psd1").write_text(
+        "@{RootModule='Microsoft.PowerShell.Security.psm1';ModuleVersion='99.0.0';"
+        "GUID='475722ce-c86a-4b9d-a234-80edc8d8bf48';CmdletsToExport=@('Get-Acl')}",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PSModulePath", str(modules))
+    root = tmp_path / "native"
+    assert native._root(root) == root
+    assert not marker.exists()
+    grant = subprocess.run(
+        ["icacls.exe", str(root), "/grant", "*S-1-1-0:(R)"], capture_output=True, text=True, check=False
+    )
+    assert grant.returncode == 0, grant.stderr
+    with pytest.raises(SandboxComputerError) as rejected:
+        native._root(root)
+    assert rejected.value.code == "unsafe-state-root"
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize("edition", ["Core", "ServerStandard", "unknown"])

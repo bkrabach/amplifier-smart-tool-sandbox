@@ -1,0 +1,92 @@
+{
+  "schema": "sandbox-computer-windows-renewal/v1",
+  "date": "2026-12-02",
+  "package_version": "0.19.0",
+  "scope": "Two consecutive managed restricted lifecycle cycles on one Windows x64 configuration; experimental provider",
+  "artifact": {
+    "source": "sanitized public source",
+    "native_python": "3.13.12",
+    "isolated_offline_install": true,
+    "all_installed_help_available": true,
+    "live_tested_candidate_wheel_sha256": "aa7340f5d4934c3f06ee69dbc104b73385123b9da8bc8202e11addbd54b98ad9",
+    "release_wheel_sha256": "d94711da5e75e50df34812b9468a80342f0f0acab98f90568f25aafd9fb60f9f",
+    "release_runtime_and_help_bytes_match_live_candidate": true
+  },
+  "configuration": {
+    "host_edition": "Enterprise",
+    "host_build": "26300.9911",
+    "architecture": "x86_64",
+    "store_client": "0.8.114.0",
+    "observed_guest_build": 26100,
+    "memory_mib": 4096,
+    "networking": "disabled",
+    "vgpu": "disabled",
+    "clipboard": "disabled",
+    "audio_video_input": "disabled",
+    "printers": "disabled",
+    "protected_client": "requested",
+    "host_folders": []
+  },
+  "cycles": [
+    {
+      "trial": "A",
+      "start_ack_seconds": 2.914,
+      "connect_ack_seconds": 1.632,
+      "destroy_ack_seconds": 2.283,
+      "rendered_desktop_independently_reviewed": true,
+      "guest_checks_passed": true,
+      "managed_destroy_verified_absence": true
+    },
+    {
+      "trial": "B",
+      "start_ack_seconds": 3.37,
+      "connect_ack_seconds": 1.595,
+      "destroy_ack_seconds": 2.295,
+      "rendered_desktop_independently_reviewed": true,
+      "guest_checks_passed": true,
+      "managed_destroy_verified_absence": true
+    }
+  ],
+  "observed_checks": [
+    "Same live start operation returned the original session with replayed=false; no duplicate guest",
+    "Different owner destroy refused with ownership-conflict; original desktop remained",
+    "No present network adapters, no SMB mappings and no host user profile in both final guests",
+    "Bounded public IPv4 TCP attempt denied in cycle A; guest build returned through explicit CLI exit-code probe",
+    "Closed operation retried after managed destroy returned absent/replayed=false and did not launch a new guest",
+    "No remaining native desktop, native mutation lock or task-owned RunOnce entry after cleanup; unrelated service preserved"
+  ],
+  "retained_failures": [
+    "Earlier separate host initialization failure and native client gRPC errors after close remain historical evidence",
+    "Renewed session-list queries initially hung on both inspected hosts; later manual desktop startup restored usable native client control on the successful host, without a proven underlying cause",
+    "Installed 0.18 refused a restricted state directory because Windows PowerShell security-module loading failed; no guest was started by that failed operation",
+    "Permission-only candidate reached a restricted desktop but its connection result waited on GUI-inherited output pipes; closing the owned desktop released the retained uncertain result",
+    "Requested graceful host restart was logged as failed (Windows System event1073); original boot identity remained. No completed-reboot recovery claim"
+  ],
+  "fixes": [
+    "Explicitly import the security module from the running Windows PowerShell installation and retain owner/access ACL validation",
+    "Capture native output in temporary files to avoid waiting for inherited pipe EOF after the CLI exits; keep direct process timeouts and uncertain-effect reporting; return at most1MiB per stream"
+  ],
+  "validation": {
+    "python313_linux": "327 passed,1 Windows-only skip",
+    "windows_regression": "Actual private directory with hostile ambient security module path accepted without loading it; Everyone read grant subsequently refused",
+    "native_command_regressions": "Actual child inheriting output handles and real timed-out process",
+    "hooks_lint_format_types": "passed",
+    "current_smart_tools_conformance": "17 PASS,0 FAIL,0 SKIP",
+    "source_ci_run": "https://github.com/bkrabach/amplifier-smart-tool-sandbox/actions/runs/47037889675",
+    "source_ci_revision": "4a85693242b0a07e2b191e14842ae7e740c988c4",
+    "source_ci_three_os": "passed"
+  },
+  "upstream_review": {
+    "smart_tools": "1eaca285a583e0cad26628697a676dd7640be325",
+    "creator": "02d1136bbfaa78ad8384ba5a421d74cd75f44a66",
+    "converge": "13211667dee78c3ab9e1ec20bb432dea49a24ba3"
+  },
+  "limits": [
+    "Acknowledgement durations are not rendered-desktop startup benchmarks",
+    "Requested XML and narrow guest tests do not attest Protected Client, clipboard, device restrictions or malicious-guest containment",
+    "No guest exec stdout, managed guest agent, captured baseline or durable suspend/resume claim",
+    "Broader host/client versions and complete interruption/reboot recovery remain unqualified",
+    "The separate WSL Windows-drive I/O failure was not repaired by this task; native control used the existing Reach helper",
+    "No Reach repository changes or external issues were made; private exact device/control receipts and original archives remain excluded"
+  ]
+}

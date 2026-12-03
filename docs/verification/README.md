@@ -9,6 +9,7 @@ host. A successful command channel is not a rendered desktop or application test
 |---|---|
 | [Initial preview](preview.json), [distribution](delivery.json) | Original narrow runtime/model/package observations |
 | [Desktop/native Windows](desktop-native.json) | Ubuntu install/readiness and bounded native Windows retry |
+| [Renewed Windows Sandbox](windows-renewed.json) | Installed 0.19 native lifecycle, retained failures, narrow guest checks and cleanup |
 | [Applications](applications.json) | Ubuntu pkgconf, macOS Firefox and Windows 7-Zip failure/repair/prepared-clone journeys |
 | [Recovery review](recovery-review.json) | Retained review findings and recovery boundaries |
 | [Network](network.json) | Prepared Linux restricted web policy, interruptions and negative destinations |

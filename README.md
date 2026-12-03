@@ -52,7 +52,7 @@ desktop readiness remain separate observations.
 | Linux ARM64 host / x86-64 TCG | Actual x86 CPU, disk checks, saved process/RAM, cold restart and cleanup | Instrumented Linux fixture only; no emulated desktop/Windows claim |
 | Apple Silicon / Tart | Actual desktop, Firefox signing/GUI fixture, retained CLI failure, prepared clone, saved process/RAM and resource release | Broader applications and recovery cases |
 | Windows x86-64 / KVM | Actual installed desktop, ready TPM, 7-Zip privilege failure/repair/round trip and prepared clone; RAM continuity | Broader applications and recovery; expired evaluation watermark observed |
-| Built-in Windows Sandbox | Restricted native desktop, guest commands and narrow offline checks on one host | Modern client became unhealthy after close; [experimental provider and manual path](docs/windows-sandbox.md) |
+| Built-in Windows Sandbox | Repeated managed restricted desktops, guest checks, stable retries and close/reopen on one host | Broader policy/interruption coverage; earlier client failures retained. [Experimental provider and manual path](docs/windows-sandbox.md) |
 | Model planning and guest agent | Real validated plan, independently checked guest task, cancellation/steering and adversarial-plan tests | Broader tasks and recovery coverage |
 
 These are narrow observations, not a general compatibility or containment
