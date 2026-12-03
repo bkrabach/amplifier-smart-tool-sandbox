@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-02",
+  "release": "0.11.0-candidate",
+  "scope": "Baseline management and prepared Linux instance observations; candidate pending live qualification",
+  "automated_tests": 266,
+  "live": {
+    "outcome": "in-progress"
+  },
+  "limits": [
+    "Guest output is not kernel/immutable-parent attestation",
+    "Private guest accounts and OS identity retained; unique-os is unavailable",
+    "Physical purge supports simple QEMU artifacts, not TPM/Tart/nested resources"
+  ],
+  "reproduction": "docs/baselines.md"
+}

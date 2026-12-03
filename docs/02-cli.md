@@ -23,7 +23,8 @@ accept `--state-root` for a private mode-0700 registry outside the installation.
 
 Other capabilities cover inspect, start, stop, release, lease, capture, desktop,
 prepare-macos, macos-create, transfer, source-resolve and source-fetch. Read the
-individual help before use. Internet access is not an implemented guest policy.
+individual help before use. Restricted web access requires an explicitly prepared
+Linux baseline; see the network section below.
 
 For tool-free model planning or a bounded guest-only agent, install the OpenAI
 extra, configure authorized credentials and use `plan --help` or `agent --help`.
@@ -120,3 +121,13 @@ Use `lease --action renew` to explicitly begin/renew a bounded lease, then pass
 receiving accept invocations; one-step claim is retired. Expired dead-owner work
 can be explicitly recovered while preserving the same guest and pending effects.
 See [accepted handoff and recovery](ownership.md).
+
+## Baseline evidence and maintenance
+
+`baseline_manage` / `baseline-manage` reports exact-revision protection, references,
+provenance and observations, and explicitly retires/quarantines/purges revisions.
+`baseline_observe` / `baseline-observe` records one owned prepared Linux guest’s
+bounded OS/program/package facts with private identifier comparisons. Neither file
+hashes nor child observations certify a secret-free parent. Stronger `unique-os`
+clone requirements fail explicitly. Read [the baseline guide](baselines.md) for
+prerequisites, cleanup tokens/recovery and registry format 7 compatibility.

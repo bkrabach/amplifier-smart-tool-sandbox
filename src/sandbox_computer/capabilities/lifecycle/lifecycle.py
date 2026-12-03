@@ -167,6 +167,10 @@ def import_baseline(
                 created_at=now(),
                 source_instance_id=source_instance_id,
                 capture_id=capture_id,
+                provenance={
+                    "kind": "captured-instance" if source_instance_id else "operator-import",
+                    "declared_source_url": spec.source_url,
+                },
             )
             store.save_baseline(baseline)
             return baseline
@@ -196,6 +200,12 @@ def create_macos(identity: str, ipsw: str = "latest", state_root: Path | None = 
 
 
 def _verify_baseline(store: Store, baseline: ManagedBaseline) -> None:
+    if baseline.purged:
+        raise SandboxComputerError(
+            "baseline-unavailable",
+            "This baseline revision has been purged.",
+            "Its provenance remains available; import a new explicit revision instead of recreating an old operation.",
+        )
     root = store.root / "baselines" / f"{baseline.id}-r{baseline.revision}"
     if root.is_symlink():
         raise SandboxComputerError(
@@ -274,7 +284,7 @@ def _clone_instance(
     store = Store(state_root)
     fingerprint = acquire_fingerprint(baseline_id, revision, owner, retention, network, start, profile)
     identity = identity_for(operation_id)
-    with store.lock(identity):
+    with store.lock(identity), store.lock("baseline-" + baseline_id):
         existing = store.operation(operation_id, fingerprint)
         if existing is not None:
             if existing.owner != owner:
@@ -292,6 +302,12 @@ def _clone_instance(
                 )
             return _inspect(store, existing), False
         baseline = store.baseline(baseline_id, revision)
+        if baseline.retired or baseline.purged or baseline.quarantine:
+            raise SandboxComputerError(
+                "baseline-unavailable",
+                "This revision is retired, purged or quarantined.",
+                "Inspect its recorded status and choose an explicitly eligible revision; no fallback or new clone is made.",
+            )
         chosen_profile = require_profile(profile, baseline.spec, network)
         if network == "internet-only" and (
             baseline.spec.provider != "qemu"

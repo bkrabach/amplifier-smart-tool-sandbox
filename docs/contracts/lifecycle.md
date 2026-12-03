@@ -2,7 +2,7 @@
 
 **Owner:** Codex in this continuation; Brian owns direction. **Consumers:** callers, provider owners, verification owner.
 
-An OS source is installation media. A baseline is an immutable versioned installed state, with lineage, configuration, source identity, verification and provider compatibility. An instance is an independent mutable environment. A checkpoint belongs to an instance; a saved session contains restorable running state. Never boot a protected baseline directly. Capture from a consistent quiesced state; check for embedded secrets and regenerate clone-specific identity where appropriate. Capture does not imply verification or redistribution permission.
+An OS source is installation media. A baseline is an immutable versioned installed state, with lineage, configuration, source identity, verification and provider compatibility. An instance is an independent mutable environment. A checkpoint belongs to an instance; a saved session contains restorable running state. Never boot a protected baseline directly. Capture from a consistent quiesced state. Current captures retain private accounts/identity; automatic secret removal and unique OS identity are unavailable. Stronger unique-os requests must fail explicitly. Capture does not imply verification or redistribution permission.
 
 Acquire creates a fresh clone or explicitly reuses a compatible named instance. Reuse must respect ownership, lease, policy and fidelity; a modified instance never qualifies as pristine. Use copy-on-write where supported. Release applies the declared retention policy (destroy, retain on failure, park, persistent). Destroy is scoped to owned managed resources and verifies removal. Evidence requested for retention survives destruction.
 

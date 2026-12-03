@@ -11,6 +11,13 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.11 candidate
+
+Baseline maintenance and prepared Linux identity/inventory observations are implemented.
+Live fresh-clone, private identity, reference-aware cleanup and platform qualification
+are in progress; this candidate is not yet a verified release. See [the baseline
+guide](baselines.md) and [candidate evidence](verification/baselines.json).
+
 ## Increment 0.10
 
 Optional coordination leases now gate new library effects with expiry and explicit

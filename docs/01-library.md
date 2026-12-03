@@ -170,3 +170,13 @@ leased, guest effects need the explicit current generation; capture, preparation
 readiness, agent and task_create accept a generation keyword. Task history is
 preserved and pending effects require receiver acknowledgement plus later recovery.
 See [ownership semantics and compatibility](ownership.md).
+
+## Baseline evidence and maintenance
+
+`baseline_manage` / `baseline-manage` reports exact-revision protection, references,
+provenance and observations, and explicitly retires/quarantines/purges revisions.
+`baseline_observe` / `baseline-observe` records one owned prepared Linux guest’s
+bounded OS/program/package facts with private identifier comparisons. Neither file
+hashes nor child observations certify a secret-free parent. Stronger `unique-os`
+clone requirements fail explicitly. Read [the baseline guide](baselines.md) for
+prerequisites, cleanup tokens/recovery and registry format 7 compatibility.

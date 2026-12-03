@@ -17,6 +17,7 @@ FORBIDDEN = {
     "registry.sqlite3",
     "guest-credentials.json",
     "ownership.json",
+    "identity-hmac.key",
 }
 MEDIA = {".iso", ".ipsw", ".qcow2", ".raw", ".cpio", ".partial", ".bin", ".img", ".pkg", ".msi", ".exe"}
 PATTERNS = [

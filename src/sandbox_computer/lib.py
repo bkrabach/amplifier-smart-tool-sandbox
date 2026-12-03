@@ -109,6 +109,32 @@ def baselines(state_root: Path | None = None) -> list[ManagedBaseline]:
     return Store(state_root).baselines()
 
 
+def baseline_manage(
+    baseline_id: str,
+    revision: int,
+    action: str = "show",
+    reason: str | None = None,
+    expected_token: str | None = None,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.baselines import baselines as operation
+
+    return operation.manage(baseline_id, revision, action, reason, expected_token, state_root)
+
+
+def baseline_observe(
+    instance_id: str,
+    owner: str,
+    programs: list[str] | None = None,
+    packages: list[str] | None = None,
+    generation: int | None = None,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.baselines import observe as operation
+
+    return operation.observe(instance_id, owner, programs, packages, generation, state_root)
+
+
 def macos_create(name: str, ipsw: str = "latest", state_root: Path | None = None) -> dict[str, str]:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 

@@ -40,6 +40,12 @@ def parse_inventory(content: str) -> Inventory:
 
 
 def validate_request(request: EnvironmentRequest, inventory: Inventory) -> ValidationReport:
+    if request.clone_identity == "unique-os":
+        raise SandboxComputerError(
+            "unsupported-clone-identity",
+            "Unique guest OS identity and credential sanitation are not qualified by these templates.",
+            "Use explicit private retained-identity work or a separately qualified template; a unique virtual hardware UUID is not proof of a unique OS identity.",
+        )
     if request.guest_release and request.guest_release.lower() in RELEASE_SELECTORS:
         raise SandboxComputerError(
             "unresolved-release-selector",

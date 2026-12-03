@@ -58,6 +58,8 @@ def _request_data(request: EnvironmentRequest) -> dict:
     value = request.model_dump(mode="json")
     if request.profile == "installer":
         value.pop("profile")
+    if request.clone_identity == "retained-private":
+        value.pop("clone_identity")
     return value
 
 
@@ -177,6 +179,14 @@ def inventory(state_root: Path | None = None) -> Inventory:
     versions = {}
     for baseline in store.baselines():
         spec = baseline.spec
+        if baseline.retired or baseline.purged or baseline.quarantine:
+            unavailable.append(
+                {
+                    "baseline": f"{baseline.id}-r{baseline.revision}",
+                    "reason": "Revision is retired, purged or quarantined",
+                }
+            )
+            continue
         if spec.provider == "tart" and (
             host_os != "macos" or architecture != "arm64" or spec.architecture != "arm64" or spec.guest_os != "macos"
         ):
@@ -446,11 +456,20 @@ def launch(
         with store.lock("launch-capacity"):
             if row is None:
                 selection = select(request, store.root, candidate_id)
-                with store.connection() as db:
-                    db.execute(
-                        "INSERT INTO launch_requests VALUES (?,?,?)",
-                        (operation_id, fingerprint, selection.model_dump_json()),
-                    )
+                pinned = selection.candidate.baseline
+                with store.lock("baseline-" + pinned.id):
+                    current = store.baseline(pinned.id, pinned.revision)
+                    if current.retired or current.purged or current.quarantine:
+                        raise SandboxComputerError(
+                            "selection-changed",
+                            "The selected baseline became unavailable before reservation.",
+                            "Observe current inventory before a new explicit selection; no fallback was launched.",
+                        )
+                    with store.connection() as db:
+                        db.execute(
+                            "INSERT INTO launch_requests VALUES (?,?,?)",
+                            (operation_id, fingerprint, selection.model_dump_json()),
+                        )
             fresh = inventory(store.root)
             if not any(c.id == selection.candidate.id for c in validate_request(selection.resolved, fresh).eligible):
                 raise SandboxComputerError(
