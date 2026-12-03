@@ -11,12 +11,23 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
-## Increment 0.11 candidate
+## Increment 0.11
 
-Baseline maintenance and prepared Linux identity/inventory observations are implemented.
-Live fresh-clone, private identity, reference-aware cleanup and platform qualification
-are in progress; this candidate is not yet a verified release. See [the baseline
-guide](baselines.md) and [candidate evidence](verification/baselines.json).
+Protected revision maintenance now separates immutable image/spec from retirement,
+quarantine, private identity policy and instance observations. New clones and launch
+reservations share the maintenance lock. Physical cleanup requires explicit
+retirement/unprotection/reason, a fresh token and no retained references; it preserves
+provenance tombstones and refuses changed/unrecorded/replaced data.
+
+Installed fresh Ubuntu clones matched OS/architecture/distribution/release and
+requested Python/QGA/pkgconf inventory, with GCC absent. They retained the same OS
+machine identity and had distinct firmware identities; raw identifiers were absent
+from persisted observations. Reference/retirement/quarantine refusals, old-reader
+fencing, physical blank-fixture cleanup/source preservation, unchanged original
+image hashes and test-VM destruction passed. One storage-backend final-directory
+removal failed after provider exit; its exact empty directory was inspected and
+explicit existing recovery passed. No secret-free or unique OS guarantee is made.
+See [baseline usage](baselines.md) and [evidence](verification/baselines.json).
 
 ## Increment 0.10
 

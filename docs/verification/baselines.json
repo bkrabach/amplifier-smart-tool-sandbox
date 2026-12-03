@@ -1,15 +1,56 @@
 {
   "date": "2026-12-02",
-  "release": "0.11.0-candidate",
-  "scope": "Baseline management and prepared Linux instance observations; candidate pending live qualification",
-  "automated_tests": 266,
+  "release": "0.11.0-preview",
+  "scope": "Installed wheel outside source; x86-64 Linux/QEMU/KVM, private Ubuntu 26.04.1 prepared desktop with explicit offline Python3/QGA; two independent 6 GiB clones",
   "live": {
-    "outcome": "in-progress"
+    "outcome": "passed",
+    "registry7_backup": true,
+    "old_reader_refused_without_change": true,
+    "referenced_cleanup_retirement_quarantine_refusals": true,
+    "retained_os_identity_and_distinct_firmware_observed": true,
+    "installed_physical_cleanup_tombstone_and_source_preservation": true,
+    "protected_originals_and_prepared_hashes_unchanged": true,
+    "new_owned_instances_destroyed": true,
+    "os_identity_scope": "Both cloned instances matched declared Linux/x86-64/Ubuntu/26.04.1. This observes the children, not immutable-parent or hostile-kernel attestation.",
+    "preparation_inventory": {
+      "python": "3.14.4",
+      "qemu-guest-agent": "1:10.2.1+ds-1ubuntu3",
+      "pkgconf": "2.5.1-4",
+      "gcc": "not observed; requested executable missing and package absent"
+    },
+    "cleanup_interruption": "First clone provider exited; final empty-directory removal failed at the storage backend. Failure retained; explicit existing discard-instance recovery passed. No operation was silently retried."
   },
-  "limits": [
-    "Guest output is not kernel/immutable-parent attestation",
-    "Private guest accounts and OS identity retained; unique-os is unavailable",
-    "Physical purge supports simple QEMU artifacts, not TPM/Tart/nested resources"
-  ],
-  "reproduction": "docs/baselines.md"
+  "automated_tests": 266,
+  "platform_and_distribution": {
+    "linux": {
+      "passed": 266
+    },
+    "macos_arm64": {
+      "passed": 264,
+      "linux_only_skips": 2
+    },
+    "pr_initial_ci_all_three_os": "passed",
+    "ruff_types_hooks": "passed",
+    "installed_library_cli_all_help": "passed",
+    "smart_tools_conformance": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 0
+    },
+    "responsive_pages_copy_nojs": "passed",
+    "private_original_hashes": 16,
+    "public_source_history_privacy": "passed"
+  },
+  "review": {
+    "method": "Maintainer code review, reference/lock/token/interrupted-cleanup/directory-replacement/private-key negative tests, installed fresh-clone observation and cleanup; no independent security audit",
+    "limits": [
+      "Private accounts and OS machine identity retained, firmware identity distinct; no secret-free or unique-os guarantee",
+      "Raw machine/firmware IDs discarded before persistence; private per-registry comparison key retained with private backups",
+      "Observation mismatches do not automatically quarantine a parent; operator findings are separate",
+      "Purge supports only simple QEMU artifacts; TPM/Tart/nested cleanup unavailable",
+      "Metadata backup does not restore physically deleted image bytes",
+      "Source-to-baseline onboarding is the next separate increment"
+    ]
+  },
+  "reproduction": "docs/baselines.md; exact private host/instance receipts retained separately"
 }
