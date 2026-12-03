@@ -25,6 +25,8 @@ def signature(binary: str, spec: BootSpec, executable_digest: str | None = None)
         "host_kernel": platform.release(),
         "boot_spec": boot_spec,
     }
+    if spec.guest_os == "windows" and spec.architecture == "arm64":
+        value["device_layout"] = "windows-arm-virt-11.1-v1"
     if spec.network_proxy:
         value["network_runtime"] = {
             name: digest(Path(__file__).with_name(name)) for name in ("network_stream.py", "network.py", "gateway.py")

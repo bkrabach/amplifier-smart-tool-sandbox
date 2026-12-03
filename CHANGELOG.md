@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased — offline Windows ARM candidate
+
+- Add explicit NVMe disks and the offline Windows ARM framebuffer, USB optical
+  media and TPM Physical Presence configuration in the existing QEMU provider.
+- Refuse missing ARM TPM capabilities before helper or VM startup; preserve
+  existing offline, ownership and retained-state boundaries.
+- Report expected and received checksums and byte counts for a rejected media
+  download, without accepting mismatched bytes or retaining its partial file.
+- Live Windows desktop and application qualification is in progress; source
+  checks are not a compatibility claim.
+
 ## 0.18.0 — explicit trusted remote hosts (preview)
 
 - Route closed deterministic library calls through explicit SSH trust/key profiles with no inherited forwarding/proxy configuration.

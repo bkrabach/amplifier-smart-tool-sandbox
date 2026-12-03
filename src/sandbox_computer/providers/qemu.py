@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -125,12 +126,23 @@ class QemuProvider:
                 "Requested HVF execution is unavailable.",
                 "Choose compatible macOS hardware or explicit emulation.",
             )
-        if spec.tpm and (spec.architecture != "x86_64" or not spec.firmware_vars or not shutil.which("swtpm")):
+        windows_arm = spec.guest_os == "windows" and spec.architecture == "arm64"
+        if windows_arm and (not spec.firmware or not spec.firmware_vars):
             raise SandboxComputerError(
                 "missing-prerequisite",
-                "TPM requires x86-64 UEFI with a private VARS template and swtpm.",
+                "Windows ARM requires UEFI code and a private VARS template.",
+                "Supply matching ARM UEFI code and VARS files; no legacy firmware fallback is used.",
+            )
+        if spec.tpm and (
+            (spec.architecture != "x86_64" and not windows_arm) or not spec.firmware_vars or not shutil.which("swtpm")
+        ):
+            raise SandboxComputerError(
+                "missing-prerequisite",
+                "TPM requires supported UEFI with a private VARS template and swtpm.",
                 "Install swtpm and supply matching UEFI code and VARS files.",
             )
+        if windows_arm:
+            _require_windows_arm_qemu(binary, spec.tpm)
         for name in ("qmp", "agent", "vnc", "serial", "tpm"):
             path = self.socket(identity, name)
             if path.exists():
@@ -172,7 +184,11 @@ class QemuProvider:
         if spec.architecture == "arm64":
             args += [
                 "-machine",
-                "virt,gic-version=host" if spec.accelerator == "kvm" else "virt",
+                "virt-11.1,gic-version=3"
+                if windows_arm
+                else "virt,gic-version=host"
+                if spec.accelerator == "kvm"
+                else "virt",
                 "-cpu",
                 "host" if spec.accelerator != "tcg" else "cortex-a72",
             ]
@@ -186,6 +202,13 @@ class QemuProvider:
                 f"file={directory / 'disk.qcow2'},format=qcow2,if=none,id=osdisk",
                 "-device",
                 "ide-hd,drive=osdisk,bus=ahci.0",
+            ]
+        elif spec.disk_bus == "nvme":
+            args += [
+                "-drive",
+                f"file={directory / 'disk.qcow2'},format=qcow2,if=none,id=osdisk",
+                "-device",
+                f"nvme,drive=osdisk,serial={hashlib.sha256(identity.encode()).hexdigest()[:20]}",
             ]
         else:
             args += ["-drive", f"file={directory / 'disk.qcow2'},format=qcow2,if=virtio"]
@@ -202,11 +225,20 @@ class QemuProvider:
             ]
         elif spec.firmware:
             args += ["-bios", str(spec.firmware)]
-        if spec.cdrom:
+        if spec.cdrom and not windows_arm:
             args += ["-drive", f"file={spec.cdrom},media=cdrom,readonly=on"]
-        if spec.answer_iso:
+        if spec.answer_iso and not windows_arm:
             args += ["-drive", f"file={spec.answer_iso},media=cdrom,readonly=on"]
         args += ["-device", "qemu-xhci,id=usb", "-device", "usb-kbd,bus=usb.0", "-device", "usb-tablet,bus=usb.0"]
+        if windows_arm:
+            for name, media in (("cdrom", spec.cdrom), ("answer", spec.answer_iso)):
+                if media:
+                    args += [
+                        "-drive",
+                        f"file={media},format=raw,if=none,media=cdrom,readonly=on,id={name}",
+                        "-device",
+                        f"usb-storage,bus=usb.0,drive={name}",
+                    ]
         helper = None
         if spec.tpm:
             tpm_root = directory / "tpm"
@@ -251,12 +283,12 @@ class QemuProvider:
                 "-tpmdev",
                 "emulator,id=tpm0,chardev=chrtpm",
                 "-device",
-                "tpm-tis,tpmdev=tpm0",
+                "tpm-tis-device,tpmdev=tpm0,ppi=on" if windows_arm else "tpm-tis,tpmdev=tpm0",
             ]
         if spec.desktop:
             args += [
                 "-device",
-                "virtio-gpu-pci" if spec.architecture == "arm64" else "VGA",
+                "ramfb" if windows_arm else "virtio-gpu-pci" if spec.architecture == "arm64" else "VGA",
                 "-vnc",
                 f"unix:{self.socket(identity, 'vnc')}",
             ]
@@ -455,6 +487,28 @@ class QemuProvider:
                 "Inspect startup and verify that the baseline supports a graphical display.",
             ) from error
         return {"protocol": "vnc-unix", "socket": str(path), "readiness": "display-channel-only"}
+
+
+def _require_windows_arm_qemu(binary: str, tpm: bool) -> None:
+    """Check the fixed Windows ARM layout before helper or guest effects."""
+    requirements = [(["-machine", "help"], r"(?m)^\s*virt-11\.1(?:\s|$)", "the ARM virt-11.1 machine")]
+    if tpm:
+        requirements.append(
+            (["-device", "tpm-tis-device,help"], r"(?m)^\s*ppi=<bool>(?:\s|$)", "ARM TPM Physical Presence support")
+        )
+    for arguments, pattern, requirement in requirements:
+        try:
+            result = _run([binary, *arguments], timeout=5)
+            output = result.stdout + result.stderr
+            if len(output) <= 65536 and re.search(pattern, output):
+                continue
+        except SandboxComputerError:
+            pass
+        raise SandboxComputerError(
+            "missing-prerequisite",
+            f"The installed QEMU does not report {requirement}.",
+            "Use a QEMU build with the ARM virt-11.1 machine and TPM PPI support; no machine or TPM fallback is used.",
+        )
 
 
 def _run(argv: list[str], timeout: float = 120) -> subprocess.CompletedProcess[str]:

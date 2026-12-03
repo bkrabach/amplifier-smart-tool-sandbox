@@ -2,6 +2,12 @@
 
 BootSpec JSON declares guest_os, architecture, release, fidelity, source_url and provider. QEMU accepts disk/kernel/initrd or cdrom, UEFI code plus firmware_vars, disk_size_gb, disk_bus and optional private software TPM. Instrumentation and preparation must be disclosed. Input images must be standalone regular files.
 
+`disk_bus` accepts `virtio`, `sata` or explicit `nvme`. An offline Windows ARM
+candidate uses NVMe, firmware framebuffer display, USB read-only optical media
+and ARM TPM Physical Presence support. Supply matching UEFI code/VARS and a QEMU
+device exposing `ppi` (QEMU 11.1+); absent support fails before helper/VM startup.
+No Windows ARM desktop or application qualification follows from import alone.
+
 ## Arguments
 
 - `NAME`: New baseline name.

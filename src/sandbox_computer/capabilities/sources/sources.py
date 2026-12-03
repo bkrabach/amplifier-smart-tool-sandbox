@@ -26,6 +26,7 @@ ALLOWED_MEDIA = {
     "download.microsoft.com",
     "software-download.microsoft.com",
     "software.download.prss.microsoft.com",
+    "software-static.download.prss.microsoft.com",
 }
 
 
@@ -320,6 +321,12 @@ def fetch_source(
                     "source-hash-mismatch",
                     "Downloaded media does not match the official pinned checksum.",
                     "Do not boot this image; inspect the source and refresh the catalog.",
+                    details={
+                        "expected_sha256": record.expected_sha256,
+                        "actual_sha256": digest.hexdigest(),
+                        "bytes_received": count,
+                        "expected_bytes": record.media_bytes,
+                    },
                 )
             temporary.replace(target)
         except OSError as error:
