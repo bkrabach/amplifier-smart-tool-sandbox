@@ -11,6 +11,13 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.17
+
+Prepared Linux diagnosis, stopped-disk checkpoints and opt-in one-shot schedules
+are implemented with existing ownership/lease/policy checks and durable no-replay
+admission. No repair, implicit stop, model call, daemon or automatic provisioning
+is added. Checkpoint consistency and uncertainty remain explicit. See [usage](operations.md).
+
 ## Increment 0.16
 
 Optional local stdio MCP now exposes installed help, discovery and a closed

@@ -1,0 +1,24 @@
+{
+  "release": "0.17.0",
+  "observed_at": "2026-12-02",
+  "status": "installed-live-checked",
+  "configuration": "Linux ARM64 QEMU8.2.2/KVM, prepared512MiB Python3/QGA instrumented fixture, offline",
+  "verified": [
+    "Fixed read-only probe; architecture independently checked; only loopback; filesystem facts returned",
+    "Explicit one-shot execution, saved result retry, not-due and queued cancellation",
+    "Actual60second lease expiry refuses scheduled probe; metadata remains readable; explicit accepted recovery preserves guest",
+    "Generation change refuses due dispatch",
+    "Actual caller os._exit after committed checkpoint leaves pending record; retry refuses; reconcile finds exactly one verified protected capture",
+    "Fresh independent checkpoint clone reads fsynced disk proof",
+    "Actual scheduler caller os._exit after complete checkpoint; run retry refuses; saved checkpoint reconciles without duplicate",
+    "All newly created instances destroyed; protected original hashes unchanged; two private protected checkpoint images retained"
+  ],
+  "retained_finding": "The instrumented fixture lacks standalone /bin/uname and /etc/os-release. The independent check first failed, then used the existing BusyBox uname on the same guest; unavailable OS file is reported explicitly. No provisioning was replayed.",
+  "limits": [
+    "Stopped disk copies do not attest prior graceful shutdown, guest consistency, live RAM or secret scrubbing",
+    "Fixed diagnosis observes untrusted guest facts; no implicit repair or universal health/security assertion",
+    "One-shot schedules need explicit run-due; no daemon, VM creation, model calls or paid provider",
+    "Instrumented Linux fixture qualification does not add other guest OS/provider evidence"
+  ],
+  "automated_tests": 309
+}

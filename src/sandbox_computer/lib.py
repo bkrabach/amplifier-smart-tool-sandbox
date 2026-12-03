@@ -43,6 +43,43 @@ def serve_mcp(owner: str, state_root: Path | None = None) -> None:
     adapter.serve(owner, state_root)
 
 
+def diagnose(
+    instance_id: str, owner: str, action: str = "observe", generation: int | None = None, state_root: Path | None = None
+) -> dict:
+    from sandbox_computer.capabilities.maintenance import diagnose as operation
+
+    return operation.diagnose(instance_id, owner, action, generation, state_root)
+
+
+def checkpoint(
+    instance_id: str,
+    operation_id: str,
+    owner: str,
+    generation: int | None = None,
+    action: str = "plan",
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.maintenance import checkpoint as operation
+
+    return operation.checkpoint(instance_id, operation_id, owner, generation, action, state_root)
+
+
+def schedule(
+    schedule_id: str,
+    owner: str,
+    action: str = "show",
+    instance_id: str | None = None,
+    generation: int | None = None,
+    job: str = "diagnose",
+    due_at: str | None = None,
+    reason: str | None = None,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.maintenance import schedule as operation
+
+    return operation.schedule(schedule_id, owner, action, instance_id, generation, job, due_at, reason, state_root)
+
+
 def discover() -> HostFacts:
     """Read local OS, architecture and runtime facts; provider support remains unverified."""
     return discovery.discover(version())

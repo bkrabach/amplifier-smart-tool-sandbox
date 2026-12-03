@@ -1,5 +1,11 @@
 # Changes
 
+## 0.17.0 — diagnosis, checkpoints and one-shot schedules (preview)
+
+- Add metadata observation and explicit fixed read-only prepared Linux diagnosis, without repair or model calls.
+- Journal stopped-disk checkpoints with private protected lineage and explicit no-RAM/prior-shutdown limits; reconcile committed captures without replay.
+- Queue one-shot diagnosis/checkpoint jobs with explicit run-due, owner/generation/lease checks and durable no-replay recovery. No daemon or automatic provisioning.
+
 ## 0.16.0 — local MCP integration (preview)
 
 - Add an optional official MCP 2.x stdio adapter with canonical help, discovery and closed deterministic library calls.

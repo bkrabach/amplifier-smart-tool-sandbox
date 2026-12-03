@@ -204,3 +204,9 @@ contracts](measurements.md) and [live procedures](live-qualification.md).
 ## Optional process adapter
 
 `adapter_call(payload, owner, state_root=None)` validates a closed deterministic request and delegates to existing capabilities. `serve_mcp(owner, state_root=None)` runs only the optional official SDK stdio transport. See [scope and setup](adapters.md).
+
+## Prepared operations
+
+`diagnose`, `checkpoint` and `schedule` use existing ownership/policy and explicit
+no-replay journals. Read [diagnosis, consistency and scheduling](operations.md)
+before invoking guest probes or captures.

@@ -32,7 +32,7 @@ stop independent work. Avoid paid services or redistribution of OS media.
 | D1 | Documentation reconciliation | Reconciled alongside affected work; 0.14 current product/security/evidence index updated, historical records preserved | Current direction, implementation and optional proposals agree; stale S0-only authority wording removed without rewriting historical records |
 | D2 | Release/maintenance model | 0.15 preview: compatibility, supported configurations, governance/support and release gates explicit | Version/API compatibility, supported configurations, release procedure, governance and contribution/support boundaries explicit |
 | D3 | Optional harness/intelligence adapters | 0.16 preview: optional local MCP reuses the deterministic library; existing constrained intelligence stays separate | Thin integrations reuse library policy, ownership and errors; no full-access intelligence substituted |
-| D4 | Prepared diagnosis, checkpoints and scheduling | Queued after core | Bounded capabilities preserve the established policy/consistency contracts |
+| D4 | Prepared diagnosis, checkpoints and scheduling | 0.17 preview: fixed prepared Linux diagnosis, journaled stopped-disk checkpoints and explicit one-shot jobs | Bounded capabilities preserve the established policy/consistency contracts |
 | D5 | Remote-host federation and further providers | Queued after core | Explicit trusted-host identity/transport and capability evidence; no implicit cloud spending or broader platform promise |
 
 Windows Sandbox's bounded retry does not authorize rebooting an active shared

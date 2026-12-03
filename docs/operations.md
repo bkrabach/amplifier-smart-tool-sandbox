@@ -1,0 +1,81 @@
+# Diagnosis, checkpoints and one-shot schedules
+
+These deterministic library capabilities preserve existing ownership, policy and
+recovery. They require no model credentials, daemon, cloud service or host reboot.
+The installed command help is authoritative for arguments and named failures.
+
+## Observe and diagnose
+
+`lib.diagnose(instance_id, owner, action="observe", generation=None, state_root=None)`
+reads the owned instance/provider metadata, declared preparation and pending state.
+Expired work remains readable. It never repairs, resumes, installs or asserts
+that a guest/application is healthy. Results contain private operational details.
+
+Explicit `--action probe --generation CURRENT` executes a fixed bounded read-only
+probe through the existing guest boundary. It needs a running prepared Linux QEMU
+baseline with declared Python3/QGA and a live lease. Facts cover OS/kernel/architecture,
+memory, filesystem capacity, interface names and process count; unavailable OS
+files are explicit. It does not read process arguments, environments, credentials
+or user-selected host files, and it makes no network requests. Guest results remain
+untrusted and unattested. A failed probe is named; no repair or retry is implicit.
+
+## Capture a stopped disk checkpoint
+
+```sh
+sandbox-computer checkpoint --instance-id INSTANCE --operation-id before-test --owner me --generation CURRENT
+sandbox-computer checkpoint --instance-id INSTANCE --operation-id before-test --owner me --generation CURRENT --action apply
+```
+
+Plan is the default and creates no image. Apply wraps the ordinary capture in a
+durable identity. The instance must already be stopped and have no pending effect.
+No shutdown is performed. The result is a protected private prepared baseline
+with generated identity and source lineage. Consistency is **stopped-disk**:
+prior graceful shutdown is not attested, so it may be crash-consistent. No live
+RAM, secret scrubbing, in-place rollback or redistribution permission is implied.
+Use the captured baseline for an independent fresh instance through ordinary
+approval/acquire controls. It consumes retained disk until explicit baseline
+maintenance removes it; source protection and references remain authoritative.
+
+Identical completed apply returns the saved record. Changed inputs and unfinished
+retry fail. If the caller dies, inspect the exact instance and use ordinary explicit
+recovery for any pending capture. Then checkpoint `--action reconcile` with its
+current generation can acknowledge exactly one retained committed target/source
+after verifying its hashes. It never starts a replacement capture. Death before
+capture admission with no committed result stays unresolved. `--action report`
+is read-only and remains available during work.
+
+Library: `checkpoint(instance_id, operation_id, owner, generation=None,
+action="plan", state_root=None)`. This adds private `sandbox-checkpoint/v1` records;
+core8/task2/measurement1 stay unchanged.
+
+## Queue one explicit one-shot job
+
+```sh
+sandbox-computer schedule --schedule-id check-once --owner me --action create --instance-id INSTANCE --generation CURRENT --due-at 2027-01-01T12:00:00Z
+sandbox-computer schedule --schedule-id check-once --owner me --action run-due
+```
+
+Due time must include a timezone. Nothing runs by itself: run-due checks one named
+job, returns without effects before due time, and dispatches at most once. Optional
+external scheduler configuration is separate. Only fixed diagnosis or an already
+stopped disk checkpoint is supported. No periodic polling, model budget, automatic
+VM creation, host feature installation, shutdown or paid action is available.
+
+Creation pins owner, instance and generation. Effects recheck these and the live
+lease/pending/preparation constraints at dispatch. Queue checkpoints after stopping,
+using the resulting generation; later mutation/handoff makes a stale job fail.
+Clock regression before creation prevents dispatch. Show/list read retained progress;
+cancel only queued jobs. Running work cannot be rolled back by cancellation.
+
+The job journals before dispatch. An interrupted/failed run is never requeued;
+retry returns a named recovery requirement. For checkpoint jobs, first reconcile
+the exact checkpoint result, then schedule reconcile acknowledges that saved
+complete result without dispatch. A diagnosis with a lost acknowledgement requires
+independent inspection and explicit review with findings; its state stays
+reviewed-uncertain, not verified success. New work needs a new identity.
+
+Library: `schedule(schedule_id, owner, action="show", instance_id=None,
+generation=None, job="diagnose", due_at=None, reason=None, state_root=None)`.
+Private metadata uses `sandbox-schedule/v1`. These are trusted local-account
+coordination records, not untrusted tenant authentication. See [qualification
+procedures](live-qualification.md) and [dated evidence](verification/operations.json).
