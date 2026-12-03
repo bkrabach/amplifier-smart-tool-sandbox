@@ -14,6 +14,18 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "remote-call",
+        "Call a closed library operation on an explicitly pinned trusted SSH host.",
+        False,
+        "capabilities/remote/skills/skill_remote_call.md",
+    ),
+    Capability(
+        "remote-serve",
+        "Serve one fixed versioned request within an authenticated SSH process.",
+        False,
+        "capabilities/remote/skills/skill_remote_serve.md",
+    ),
+    Capability(
         "diagnose",
         "Observe owned metadata or explicitly probe prepared Linux without repair.",
         False,

@@ -8,7 +8,7 @@ Model-backed capabilities accept context as data at the library boundary and sup
 
 Provider discovery returns versioned capabilities and limitations. Provider operations include discover, plan, provision, inspect, start, stop, destroy; optional clone, capture, suspend, resume, checkpoint, desktop, exec, transfer and policy enforcement are independently declared and verified. Unsupported operations are explicit errors. Host and environment identity are distinct from provider names and execution sessions. Never treat a provider's claimed capability as evidence of enforcement. The registry reconciles observed state after uncertain effects before retrying; use leases and fencing where concurrent mutations are possible.
 
-**Checks:** invoke equivalent library/CLI paths, no model credentials, absent prerequisite, stdin closed, unknown capability, stale lease, provider failure and lost acknowledgement; cancel model work during an uncertain provider operation and recover without duplicating it. **Open:** exact schema and exception names, optional remote transport, distribution name collision checks. Use Creator scaffold and conformance tools rather than recreate them.
+**Checks:** invoke equivalent library/CLI paths, no model credentials, absent prerequisite, stdin closed, unknown capability, stale lease, provider failure and lost acknowledgement; cancel model work during an uncertain provider operation and recover without duplicating it. **Open:** stronger tenant authorization, additional transports/providers and wider compatibility. Current local MCP and explicit trusted SSH contracts are versioned and documented. Use Creator scaffold and conformance tools rather than recreate them.
 
 ## Responsibility boundaries
 
@@ -25,3 +25,12 @@ owner/state and a closed deterministic `adapter_call` union. It adds no host too
 model execution or network listener. Local OS account access remains authority;
 labels are coordination. Lost responses do not authorize automatic replay. See
 [adapter scope](../adapters.md) and [dated checks](../verification/adapters.json).
+
+## Explicit trusted SSH implementation
+
+Fixed sandbox-remote/v1 stdio checks matching tool versions and an existing
+persistent host ID before mutable Store construction or guest dispatch. SSH
+keys/trust files and destination paths are explicit; request host scope and
+original inventory IDs remain unchanged. Remote domain behavior is the same
+closed adapter_call union. A lost reply is uncertain, with no automatic replay
+or host failover. See [remote contracts](../remote.md).

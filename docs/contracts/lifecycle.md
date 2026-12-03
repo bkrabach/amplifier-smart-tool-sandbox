@@ -8,7 +8,7 @@ Acquire creates a fresh clone or explicitly reuses a compatible named instance. 
 
 For providers declaring the corresponding operation, stop gracefully shuts down and retains disk; start cold boots. Suspend persists execution state to disk and releases guest RAM and CPU; resume restores that state. Unsupported suspend fails without silently shutting down. An unavailable operation returns a named failure. Built-in Windows Sandbox offers neither durable suspend/resume nor baseline capture; an uninstrumented Tart guest requires shutdown inside its desktop, while provider stop requires explicit force. No public pause operation. Park may allow disk-only preservation only when explicitly permitted. Saved-state compatibility, storage cost and security must be reported. Checkpoints distinguish disk-only, crash-consistent and guest-consistent properties; live-state cloning is not promised universally.
 
-**Checks:** independent clone mutations, baseline unchanged, interrupted capture, lease conflict, suspended open process restored, host resource reduction measured, incompatible saved state, graceful stop, retained failed instance, verified destruction. **Open:** provider-specific snapshot implementation, retention defaults beyond disposable-first, optional scheduler.
+**Checks:** independent clone mutations, baseline unchanged, interrupted capture, lease conflict, suspended open process restored, host resource reduction measured, incompatible saved state, graceful stop, retained failed instance, verified destruction. **Open:** provider-specific snapshot implementation, retention defaults beyond disposable-first, unattended recurring scheduling. Explicit one-shot jobs are implemented below.
 
 ## Clean image fidelity
 

@@ -11,6 +11,14 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.18
+
+Explicit trusted SSH profiles route the closed deterministic library boundary,
+preserving original host IDs, hard request scope and ownership/policy. Exact
+version/key/registry pins precede effects; no cloud/provisioner, host-shell API,
+failover, replay or RAM migration is added. Further providers are assessed
+individually. See [remote usage](remote.md) and [provider assessment](provider-assessment.md).
+
 ## Increment 0.17
 
 Prepared Linux diagnosis, stopped-disk checkpoints and opt-in one-shot schedules

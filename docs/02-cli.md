@@ -157,3 +157,9 @@ workflow replay; see [the walkthrough](measurements.md).
 `diagnose`, `checkpoint` and `schedule` use existing ownership/policy and explicit
 no-replay journals. Read [diagnosis, consistency and scheduling](operations.md)
 before invoking guest probes or captures.
+
+## Explicit remote hosts
+
+`remote_call`/`remote-call` uses an explicit trusted profile and closed library
+request. Exact installed versions, SSH keys and persistent registry IDs are pinned;
+original hard host constraints remain unchanged. See [setup and uncertainty](remote.md).

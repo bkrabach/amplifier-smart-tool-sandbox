@@ -23,9 +23,9 @@ establish universal compatibility or acceptance of every earlier technical bet.
 
 - Python/uv and Creator scaffold; Tart on Apple Silicon and direct QEMU/KVM on Linux ARM64/x86-64 have scoped live evidence. QEMU TCG adds instrumented x86-on-ARM observations. Libvirt remains a separate assessed option, not an installed runtime dependency. Provider licensing, OS compatibility and saved-state semantics remain configuration-specific.
 
-- Deterministic policy enforcement and source validation accompany real tool-free model planning and bounded guest tasks. Invoking intelligence is optional; deterministic operations need no model credentials. Prepared diagnosis and thin integrations remain separately scoped work, with no mandatory daemon or cloud.
+- Deterministic policy enforcement and source validation accompany real tool-free model planning and bounded guest tasks. Invoking intelligence is optional; deterministic operations need no model credentials. Fixed prepared Linux diagnosis, stopped-disk checkpoints, explicit one-shot jobs and optional local MCP integration are delivered, with no mandatory daemon or cloud.
 
-- Local managed workflows are delivered first. Trusted remote-host federation remains explicit later work; local host labels do not establish remote authentication. Reuse Digital Twin Universe where its contracts fit rather than duplicating its separate services, and investigate before Incus investment.
+- Local workflows now have explicit trusted SSH routing with host-key, exact SDK-version and persistent registry pins; labels remain coordination rather than tenant authentication. Digital Twin Universe, Incus, libvirt and Windows accelerators are assessed separately in provider-assessment.md; no unrelated services or provider states are adopted.
 
 - Immutable baseline revisions and managed registry with lease/reconciliation semantics. Measure benefits before committing to performance targets.
 
