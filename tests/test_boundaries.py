@@ -1,4 +1,4 @@
-"""Untrusted provider/catalog responses and interrupted-download recovery."""
+"""Untrusted engine/catalog responses and interrupted-download recovery."""
 
 import hashlib
 import io
@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from sandbox_computer.capabilities.sources import sources
-from sandbox_computer.providers.qmp import QMP
+from sandbox_computer.engines.qmp import QMP
 from sandbox_computer.schemas import SandboxComputerError
 
 
@@ -54,7 +54,7 @@ def test_catalog_schema_changes_have_named_failures(monkeypatch, tmp_path, os_na
 @pytest.fixture
 def media():
     if sys.platform not in ("linux", "darwin"):
-        pytest.skip("Downloaded-source store requires a POSIX provider host")
+        pytest.skip("Downloaded-source store requires a POSIX engine host")
     return sources.SourceRecord(
         os="ubuntu",
         architecture="arm64",
@@ -132,7 +132,7 @@ def test_redirect_rejected_before_destination_request(monkeypatch, redirect):
 
 
 def test_truncated_guest_output_is_explicit():
-    from sandbox_computer.providers.qmp import _validate_guest_response
+    from sandbox_computer.engines.qmp import _validate_guest_response
 
     with pytest.raises(SandboxComputerError) as failed:
         _validate_guest_response("guest-exec-status", {"exited": True, "exitcode": 0, "out-truncated": True})

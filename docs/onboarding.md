@@ -4,13 +4,13 @@
 catalog. `source-onboard` now connects that exact record to a private protected
 baseline. Automatic onboarding currently covers Ubuntu prepared server cloud
 disks. These images are not minimally onboarded desktops or installation media.
-Apple still needs signed provider restore; Windows needs separately licensed
+Apple still needs signed engine restore; Windows needs separately licensed
 manual media. Neither gets a speculative automatic path.
 
 ```sh
 sandbox-computer source-resolve --os-name ubuntu --architecture x86_64 --selector latest-lts > source.json
 sandbox-computer source-onboard --record source.json --spec cloud-boot.json --name ubuntu-cloud --operation-id source-001
-sandbox-computer source-onboard --record source.json --spec cloud-boot.json --name ubuntu-cloud --operation-id source-001 --action apply --license-eligible --no-charge --rationale "Reviewed private intended use and no provider/media charge"
+sandbox-computer source-onboard --record source.json --spec cloud-boot.json --name ubuntu-cloud --operation-id source-001 --action apply --license-eligible --no-charge --rationale "Reviewed private intended use and no engine/media charge"
 ```
 
 Use one private `--state-root` consistently. Plan is the default: no media
@@ -18,7 +18,7 @@ download, image import or VM boot. Apply requires separate affirmative intended-
 licensing and no-charge declarations. It checks the retained record/catalog hash
 and exact official entry, downloads SHA256/length-checked media, imports a protected
 revision and records catalog/media/input provenance plus a cleanup pin. It does
-not install a host provider, boot a VM or infer a desktop, guest identity or
+not install a host engine, boot a VM or infer a desktop, guest identity or
 redistribution permission.
 
 The BootSpec JSON must use Linux/QEMU, Ubuntu distribution, prepared fidelity and
@@ -76,7 +76,7 @@ desktop readiness, unique OS identity or absence of guest secrets.
 ## Interruption and cleanup
 
 The stable operation ID pins source, boot settings, seed hashes and declarations.
-Changed inputs fail. An import journal is committed before provider work, with its
+Changed inputs fail. An import journal is committed before engine work, with its
 token included in the baseline's own commit. A lost acknowledgement can be recovered
 using `--action reconcile` with the original inputs/declarations: a unique committed
 revision is reused, never imported again. Uncommitted/ambiguous partial effects stay

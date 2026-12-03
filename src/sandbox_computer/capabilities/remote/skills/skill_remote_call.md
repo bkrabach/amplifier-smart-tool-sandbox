@@ -3,7 +3,7 @@
 Arguments: --profile(explicit private RemoteProfile JSON), --payload(closed
 adapter operation JSON), --owner, --timeout(default180,max300 seconds). Library:
 parse_remote_profile(content), remote_call(profile, payload, owner, timeout=180).
-No model credentials or automatic provider installation. Trusted Linux/macOS
+No model credentials or automatic engine installation. Trusted Linux/macOS
 OpenSSH accounts only; no tenant isolation or public listener.
 
 ```sh

@@ -14,7 +14,7 @@ from pydantic import Field, ValidationError
 
 from sandbox_computer.capabilities.baselines import baselines
 from sandbox_computer.capabilities.lifecycle import lifecycle
-from sandbox_computer.providers.qemu import QemuProvider
+from sandbox_computer.engines.qemu import QemuEngine
 from sandbox_computer.runtime.store import Store, now
 from sandbox_computer.schemas import DataModel, SandboxComputerError
 
@@ -126,7 +126,7 @@ def observe(
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
         spec = baseline.spec
         if (
-            spec.provider != "qemu"
+            spec.engine != "qemu"
             or spec.guest_os != "linux"
             or not spec.guest_agent
             or not (spec.guest_python or spec.network_proxy)
@@ -138,7 +138,7 @@ def observe(
             )
         lifecycle._verify_baseline(store, baseline)
         helper = Path(__file__).with_name("guest_inventory.py").read_bytes()
-        result = QemuProvider(store.root).execute(
+        result = QemuEngine(store.root).execute(
             identity, ["/usr/bin/python3", "-I", "-c", helper.decode()], 30, input_data=payload
         )
         if result.exit_code or len(result.stdout.encode()) > 131072:

@@ -7,8 +7,8 @@ import uuid
 from pydantic import Field
 
 from sandbox_computer.capabilities.lifecycle import lifecycle
-from sandbox_computer.providers import network, saved_state
-from sandbox_computer.providers.qmp import QMP
+from sandbox_computer.engines import network, saved_state
+from sandbox_computer.engines.qmp import QMP
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
 from sandbox_computer.runtime.store import Store, now
@@ -19,8 +19,8 @@ class RecoveryReport(DataModel):
     recovered_baseline: ManagedBaseline | None = None
     history: list[dict] = Field(default_factory=list)
     instance: ManagedInstance
-    provider_state: str
-    provider_process_verified: bool
+    engine_state: str
+    engine_process_verified: bool
     retained_artifacts: dict[str, int]
     resolutions: list[str]
     notes: list[str]
@@ -37,9 +37,9 @@ def _process(directory: Path, value: ManagedInstance) -> dict | None:
     return None
 
 
-def _control_identity(provider, baseline, identity: str) -> None:
-    if baseline.spec.provider == "qemu":
-        with QMP(provider.socket(identity, "qmp")) as qmp:
+def _control_identity(engine, baseline, identity: str) -> None:
+    if baseline.spec.engine == "qemu":
+        with QMP(engine.socket(identity, "qmp")) as qmp:
             result = qmp.call("query-name")
             if not isinstance(result, dict) or result.get("name") != identity:
                 raise SandboxComputerError(
@@ -148,13 +148,13 @@ def recover(
         if present:
             store.directory(identity)
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
-        provider = lifecycle._provider(store, baseline.spec)
-        actual = provider.status(identity)
+        engine = lifecycle._engine(store, baseline.spec)
+        actual = engine.status(identity)
         receipt = _process(directory, value) if present else None
         if not present and value.pid is not None and lifecycle._process_alive(value.pid, value.process_identity):
             raise SandboxComputerError(
                 "process-identity-unverified",
-                "Owned storage is absent while the recorded provider is alive.",
+                "Owned storage is absent while the recorded engine is alive.",
                 "Do not infer deletion; reconcile the actual process and storage manually.",
             )
         artifacts = _artifacts(directory) if present else {}
@@ -173,8 +173,8 @@ def recover(
             return RecoveryReport(
                 history=history,
                 instance=value,
-                provider_state=actual,
-                provider_process_verified=receipt is not None,
+                engine_state=actual,
+                engine_process_verified=receipt is not None,
                 retained_artifacts=artifacts,
                 resolutions=resolutions,
                 notes=notes,
@@ -183,8 +183,8 @@ def recover(
             return RecoveryReport(
                 history=history,
                 instance=value,
-                provider_state=actual,
-                provider_process_verified=False,
+                engine_state=actual,
+                engine_process_verified=False,
                 retained_artifacts=artifacts,
                 resolutions=["observe"],
                 notes=notes,
@@ -198,32 +198,32 @@ def recover(
                 )
             value = value.model_copy(update={"state": "destroyed", "pid": None, "process_identity": None})
             notes.append(
-                "No owned directory exists and the recorded create/destroy phase cannot leave an untracked started provider here; no effect was replayed."
+                "No owned directory exists and the recorded create/destroy phase cannot leave an untracked started engine here; no effect was replayed."
             )
         elif resolution == "discard-instance":
             if receipt is not None:
                 value = value.model_copy(update={"pid": receipt["pid"], "process_identity": receipt["identity"]})
             if actual in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
-                _control_identity(provider, baseline, identity)
+                _control_identity(engine, baseline, identity)
             value = lifecycle._destroy(store, value, baseline)
             notes.append("Explicitly discarded the owned instance, including any saved execution state.")
         elif resolution == "finalize-suspend":
-            if baseline.spec.provider != "qemu":
+            if baseline.spec.engine != "qemu":
                 raise SandboxComputerError(
                     "unsupported-recovery",
                     "This finalization requires a sealed QEMU saved state.",
-                    "Observe provider-specific state instead.",
+                    "Observe engine-specific state instead.",
                 )
-            validated = saved_state.validate(directory, provider.binary(baseline.spec), baseline.spec, partial=True)
+            validated = saved_state.validate(directory, engine.binary(baseline.spec), baseline.spec, partial=True)
             if actual == "postmigrate":
                 if receipt is None:
                     raise SandboxComputerError(
                         "process-identity-unverified",
-                        "Cannot verify the provider process for saved-state finalization.",
+                        "Cannot verify the engine process for saved-state finalization.",
                         "Keep the complete saved artifacts; do not kill an unverified PID.",
                     )
-                _control_identity(provider, baseline, identity)
-                with QMP(provider.socket(identity, "qmp")) as qmp:
+                _control_identity(engine, baseline, identity)
+                with QMP(engine.socket(identity, "qmp")) as qmp:
                     migration = qmp.call("query-migrate")
                     if migration.get("status") != "completed":
                         raise SandboxComputerError(
@@ -238,7 +238,7 @@ def recover(
             elif actual != "unreachable" or receipt is not None:
                 raise SandboxComputerError(
                     "recovery-not-settled",
-                    "Provider has not completed saved-state transfer and exited.",
+                    "Engine has not completed saved-state transfer and exited.",
                     "A running guest is not terminated to pretend suspension succeeded.",
                 )
             if validated.get("receipt_file") == "session.json.new":
@@ -257,14 +257,14 @@ def recover(
                     "No matching incomplete suspension is recorded.",
                     "Do not clear another pending operation by discarding unrelated files.",
                 )
-            if baseline.spec.provider != "qemu" or actual != "running" or receipt is None:
+            if baseline.spec.engine != "qemu" or actual != "running" or receipt is None:
                 raise SandboxComputerError(
                     "recovery-not-settled",
                     "Incomplete save can be set aside only for a verified still-running QEMU guest.",
-                    "Preserve partial state until the provider outcome is known.",
+                    "Preserve partial state until the engine outcome is known.",
                 )
-            _control_identity(provider, baseline, identity)
-            with QMP(provider.socket(identity, "qmp")) as qmp:
+            _control_identity(engine, baseline, identity)
+            with QMP(engine.socket(identity, "qmp")) as qmp:
                 status = qmp.call("query-migrate").get("status")
             if status not in (None, "none", "failed", "cancelled"):
                 raise SandboxComputerError(
@@ -281,7 +281,7 @@ def recover(
             if receipt is not None or actual not in ("stopped", "unreachable"):
                 raise SandboxComputerError(
                     "recovery-not-settled",
-                    "Capture recovery requires an absent provider process and stopped guest.",
+                    "Capture recovery requires an absent engine process and stopped guest.",
                     "Preserve the existing work; no live capture is assumed consistent.",
                 )
             captures = [
@@ -320,8 +320,8 @@ def recover(
             if receipt is None:
                 raise SandboxComputerError(
                     "process-identity-unverified",
-                    "Provider is reachable but its process identity is unverified.",
-                    "No process is adopted or deleted; inspect private provider receipts.",
+                    "Engine is reachable but its process identity is unverified.",
+                    "No process is adopted or deleted; inspect private engine receipts.",
                 )
             if value.pending_action in ("stop", "destroy"):
                 raise SandboxComputerError(
@@ -329,15 +329,13 @@ def recover(
                     "Requested shutdown/deletion has not settled.",
                     "Observe until stopped or explicitly discard the owned instance.",
                 )
-            _control_identity(provider, baseline, identity)
-            if baseline.spec.guest_agent and baseline.spec.provider == "qemu":
-                provider.wait_agent(identity)
+            _control_identity(engine, baseline, identity)
+            if baseline.spec.guest_agent and baseline.spec.engine == "qemu":
+                engine.wait_agent(identity)
                 connection = {"readiness": "guest-agent-ready"}
             elif baseline.spec.desktop:
                 connection = (
-                    provider.desktop(identity, directory)
-                    if baseline.spec.provider == "tart"
-                    else provider.desktop(identity)
+                    engine.desktop(identity, directory) if baseline.spec.engine == "tart" else engine.desktop(identity)
                 )
             else:
                 connection = {}
@@ -348,7 +346,7 @@ def recover(
                         "The existing guest has no verified running restricted gateway.",
                         "Retain or explicitly discard the instance; no ordinary NAT or replacement helper is started.",
                     )
-                connection.update(network.check_guest(provider, identity))
+                connection.update(network.check_guest(engine, identity))
             value = value.model_copy(
                 update={
                     "state": "running",
@@ -357,24 +355,24 @@ def recover(
                     "connection": connection,
                 }
             )
-            if value.pending_action == "resume" and baseline.spec.provider == "qemu":
+            if value.pending_action == "resume" and baseline.spec.engine == "qemu":
                 (directory / "session.bin").unlink(missing_ok=True)
                 (directory / "session.json").unlink(missing_ok=True)
-            notes.append("Reconciled the verified existing process and connection; no second provider was started.")
+            notes.append("Reconciled the verified existing process and connection; no second engine was started.")
         elif receipt is not None or actual not in ("stopped", "suspended", "unreachable"):
             raise SandboxComputerError(
                 "recovery-not-settled",
-                "Provider outcome is not settled.",
+                "Engine outcome is not settled.",
                 "Preserve the existing operation and artifacts; no effect was replayed.",
             )
         elif "session.bin" in artifacts:
-            if baseline.spec.provider == "qemu":
-                saved_state.validate(directory, provider.binary(baseline.spec), baseline.spec)
+            if baseline.spec.engine == "qemu":
+                saved_state.validate(directory, engine.binary(baseline.spec), baseline.spec)
             value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
         elif value.pending_action == "resume":
             raise SandboxComputerError(
                 "saved-state-unverified",
-                "Interrupted resume has neither a verified live provider nor saved execution state.",
+                "Interrupted resume has neither a verified live engine nor saved execution state.",
                 "Preserve the instance; explicitly discard it only if the lost running state is acceptable.",
             )
         elif value.state == "creating":
@@ -390,7 +388,7 @@ def recover(
                     "process_identity": None,
                 }
             )
-            notes.append("Provider absence establishes stopped state only; guest disk consistency is not certified.")
+            notes.append("Engine absence establishes stopped state only; guest disk consistency is not certified.")
         if value.state in ("stopped", "suspended", "destroyed") and directory.exists():
             network.stop(directory, identity)
         value = value.model_copy(
@@ -427,8 +425,8 @@ def recover(
             recovered_baseline=recovered_baseline,
             history=history,
             instance=value,
-            provider_state=actual,
-            provider_process_verified=receipt is not None,
+            engine_state=actual,
+            engine_process_verified=receipt is not None,
             retained_artifacts=artifacts,
             resolutions=["observe"],
             notes=notes,

@@ -12,8 +12,8 @@ import pytest
 if sys.platform not in ("linux", "darwin"):
     pytest.skip("Private Unix gateway requires POSIX", allow_module_level=True)
 
-gateway = importlib.import_module("sandbox_computer.providers.gateway")
-streams = importlib.import_module("sandbox_computer.providers.network_stream")
+gateway = importlib.import_module("sandbox_computer.engines.gateway")
+streams = importlib.import_module("sandbox_computer.engines.network_stream")
 
 
 @pytest.fixture

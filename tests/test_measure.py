@@ -42,7 +42,7 @@ def measured(tmp_path, monkeypatch):
     monkeypatch.setattr(
         measure.environments,
         "select",
-        lambda *args: SimpleNamespace(candidate=SimpleNamespace(provider_version="synthetic")),
+        lambda *args: SimpleNamespace(candidate=SimpleNamespace(engine_version="synthetic")),
     )
 
     def launch(request, operation, owner, state_root, retention, candidate):
@@ -98,7 +98,7 @@ def measured(tmp_path, monkeypatch):
     monkeypatch.setattr(measure.environments, "launch", launch)
     monkeypatch.setattr(measure.lifecycle, "mutate", mutate)
     monkeypatch.setattr(measure.readiness, "readiness", readiness)
-    monkeypatch.setattr(measure, "_resources", lambda store, value: {"provider_process_absent": value.pid is None})
+    monkeypatch.setattr(measure, "_resources", lambda store, value: {"engine_process_absent": value.pid is None})
     return root, calls
 
 
@@ -216,7 +216,7 @@ def test_real_runner_death_after_durable_journal_is_not_a_new_measurement(measur
     root, calls = measured
     script = tmp_path / "measurement-death.py"
     script.write_text(
-        """import os,sys\nfrom pathlib import Path\nfrom types import SimpleNamespace\nfrom sandbox_computer import lib\nfrom sandbox_computer.capabilities.measure import measure\nmeasure.environments.select=lambda *args: SimpleNamespace(candidate=SimpleNamespace(provider_version="synthetic"))\ndef interrupted(*args): os._exit(75)\nmeasure.environments.launch=interrupted\nlib.measure("image","dead-runner","alice",action="run",state_root=Path(sys.argv[1]))\n"""
+        """import os,sys\nfrom pathlib import Path\nfrom types import SimpleNamespace\nfrom sandbox_computer import lib\nfrom sandbox_computer.capabilities.measure import measure\nmeasure.environments.select=lambda *args: SimpleNamespace(candidate=SimpleNamespace(engine_version="synthetic"))\ndef interrupted(*args): os._exit(75)\nmeasure.environments.launch=interrupted\nlib.measure("image","dead-runner","alice",action="run",state_root=Path(sys.argv[1]))\n"""
     )
     environment = {**os.environ, "PYTHONPATH": str(Path(lib.__file__).parents[1])}
     result = subprocess.run(

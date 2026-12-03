@@ -63,7 +63,7 @@ def readiness(
                         for row in rows
                     ],
                     "limit": 20,
-                    "freshness": "Historical observations only. Matching provider identity does not detect a guest-initiated reboot or later application changes; run fresh checks before relying on readiness.",
+                    "freshness": "Historical observations only. Matching engine identity does not detect a guest-initiated reboot or later application changes; run fresh checks before relying on readiness.",
                 }
         if value.pending_action:
             raise SandboxComputerError(
@@ -72,7 +72,7 @@ def readiness(
                 "Reconcile the retained operation before making new readiness observations.",
             )
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
-        provider = lifecycle._provider(store, baseline.spec)
+        engine = lifecycle._engine(store, baseline.spec)
         stages: dict[str, dict] = {
             key: {"status": "not-checked", "evidence": "No explicit check supplied"}
             for key in ("display", "boot", "login", "application")
@@ -82,7 +82,7 @@ def readiness(
                 lifecycle.desktop(identity, state_root)
                 stages["display"] = {
                     "status": "passed",
-                    "evidence": "Provider display channel responded; no OS or login inference",
+                    "evidence": "Engine display channel responded; no OS or login inference",
                 }
             except SandboxComputerError as error:
                 stages["display"] = {"status": "failed", "error": error.code}
@@ -101,7 +101,7 @@ def readiness(
             began = time.monotonic()
             try:
                 lifecycle._owned(store, identity, owner, value.generation)
-                result = provider.execute(identity, check.argv, check.timeout)
+                result = engine.execute(identity, check.argv, check.timeout)
                 output = (result.stdout + result.stderr).encode()
                 if len(output) > 32768:
                     stages[name] = {

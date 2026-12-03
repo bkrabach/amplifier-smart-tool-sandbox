@@ -1,4 +1,4 @@
-"""Native-provider contracts; fake clients are not live Windows qualification."""
+"""Native-engine contracts; fake clients are not live Windows qualification."""
 
 import os
 import subprocess
@@ -59,7 +59,7 @@ def managed_native(tmp_path, monkeypatch):
             return {}
 
     monkeypatch.setattr(native, "_root", lambda value: tmp_path)
-    monkeypatch.setattr(native, "WindowsSandboxProvider", Client)
+    monkeypatch.setattr(native, "WindowsSandboxEngine", Client)
     return tmp_path, sessions, calls
 
 
@@ -113,7 +113,7 @@ def test_lost_native_start_acknowledgement_never_replays(managed_native, monkeyp
             calls.append(args)
             raise SandboxComputerError("uncertain-native-effect", "Lost acknowledgement", "Inspect")
 
-    monkeypatch.setattr(native, "WindowsSandboxProvider", Lost)
+    monkeypatch.setattr(native, "WindowsSandboxEngine", Lost)
     with pytest.raises(SandboxComputerError):
         lib.windows_sandbox("start", "alice", "one", state_root=root)
     recovered = lib.windows_sandbox("start", "alice", "one", state_root=root)
@@ -137,25 +137,25 @@ def test_native_session_never_claims_unsupported_continuity_or_host_sharing(acti
 
 
 def test_malformed_native_list_is_rejected(monkeypatch):
-    provider = native.WindowsSandboxProvider()
-    monkeypatch.setattr(provider, "command", lambda args: {"unexpected": []})
+    engine = native.WindowsSandboxEngine()
+    monkeypatch.setattr(engine, "command", lambda args: {"unexpected": []})
     with pytest.raises(SandboxComputerError) as invalid:
-        provider.sessions()
+        engine.sessions()
     assert invalid.value.code == "native-response-unsupported"
 
 
 @pytest.mark.parametrize("action", ["start", "stop", "connect", "list"])
 def test_empty_success_ack_is_limited_to_effect_commands(monkeypatch, action):
-    provider = native.WindowsSandboxProvider()
-    provider.binary = "wsb.exe"
-    provider.edition = "Professional"
+    engine = native.WindowsSandboxEngine()
+    engine.binary = "wsb.exe"
+    engine.edition = "Professional"
     monkeypatch.setattr(native.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="", stderr=""))
     if action == "list":
         with pytest.raises(SandboxComputerError) as error:
-            provider.command([action])
+            engine.command([action])
         assert error.value.code == "native-response-unsupported"
     else:
-        assert provider.command([action])["response"] == "empty-success"
+        assert engine.command([action])["response"] == "empty-success"
 
 
 def test_native_private_acl_checks_owner_independently_of_owner_rights():
@@ -181,24 +181,24 @@ def test_native_acknowledgement_does_not_wait_for_gui_descendant_stdio(tmp_path)
         f"subprocess.Popen([sys.executable,'-c',{child!r},{str(marker)!r}],stdin=subprocess.DEVNULL);"
         "print('{\"WindowsSandboxEnvironments\": []}',flush=True)"
     )
-    provider = native.WindowsSandboxProvider()
-    provider.binary = sys.executable
-    provider.edition = "Professional"
+    engine = native.WindowsSandboxEngine()
+    engine.binary = sys.executable
+    engine.edition = "Professional"
     began = time.monotonic()
     try:
-        assert provider.command(["-c", command], timeout=3) == {"WindowsSandboxEnvironments": []}
+        assert engine.command(["-c", command], timeout=3) == {"WindowsSandboxEnvironments": []}
         assert time.monotonic() - began < 4
     finally:
         marker.unlink()
 
 
 def test_native_timeout_remains_bounded_and_preserves_uncertain_effect():
-    provider = native.WindowsSandboxProvider()
-    provider.binary = sys.executable
-    provider.edition = "Professional"
+    engine = native.WindowsSandboxEngine()
+    engine.binary = sys.executable
+    engine.edition = "Professional"
     began = time.monotonic()
     with pytest.raises(SandboxComputerError) as error:
-        provider.command(["-c", "import time;time.sleep(8)"], timeout=0.2)
+        engine.command(["-c", "import time;time.sleep(8)"], timeout=0.2)
     assert error.value.code == "uncertain-native-effect"
     assert time.monotonic() - began < 4
 
@@ -237,8 +237,8 @@ def test_ineligible_or_unverified_windows_edition_is_rejected_before_launch(monk
     monkeypatch.setattr(native.platform, "system", lambda: "Windows")
     monkeypatch.setattr(native.platform, "win32_edition", lambda: edition)
     monkeypatch.setattr(native.shutil, "which", lambda binary: "wsb.exe")
-    provider = native.WindowsSandboxProvider()
-    assert not provider.facts().host_compatible
+    engine = native.WindowsSandboxEngine()
+    assert not engine.facts().host_compatible
     with pytest.raises(SandboxComputerError) as rejected:
-        provider.command(["start"])
+        engine.command(["start"])
     assert rejected.value.code == "unsupported-or-unverified-edition"

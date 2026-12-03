@@ -1,5 +1,9 @@
 # Baseline evidence and maintenance
 
+A baseline is a protected starting image. Each test gets a separate copy. Use
+a clean image to find new-user install problems, or a prepared one for repeat work.
+The technical evidence and maintenance commands follow.
+
 Baseline image bytes and boot settings are immutable revisions. Protection,
 retirement, quarantine and observations are separate mutable records. New and
 legacy revisions default to protected. Direct imports record operator provenance;
@@ -15,7 +19,7 @@ sandbox-computer baseline-observe --instance-id INSTANCE --owner me --program /u
 `baseline-observe` requires an owned running QEMU Linux guest explicitly prepared
 with Python3/QGA. The fixed helper records kernel, architecture, os-release and
 up to 32 requested program paths/packages. No preparation is installed implicitly.
-Other guest/provider observations fail explicitly. Leased effects require the
+Other guest/engine observations fail explicitly. Leased effects require the
 current `--generation`.
 
 Each observation names the instance, baseline lineage, generation, time and

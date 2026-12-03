@@ -1,6 +1,6 @@
 """Opt-in live qualification of measurement interruption on your prepared guest.
 
-Requires an existing approved offline Linux Python3/QGA baseline. No provider,
+Requires an existing approved offline Linux Python3/QGA baseline. No engine,
 media, model access or credentials are installed. Failures retain owned work.
 """
 
@@ -75,7 +75,7 @@ def main():
     baseline = store.baseline(args.baseline)
     if (
         baseline.spec.guest_os != "linux"
-        or baseline.spec.provider != "qemu"
+        or baseline.spec.engine != "qemu"
         or not baseline.spec.guest_agent
         or not (baseline.spec.guest_python or baseline.spec.network_proxy)
     ):

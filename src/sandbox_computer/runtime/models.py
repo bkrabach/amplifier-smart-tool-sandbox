@@ -1,9 +1,9 @@
-"""Managed identities and persisted provider configuration."""
+"""Managed identities and persisted engine configuration."""
 
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 
 from sandbox_computer.schemas import Architecture, DataModel, Fidelity, GuestOS, ThreatProfile
 
@@ -15,7 +15,9 @@ class BootSpec(DataModel):
     build: str | None = None
     fidelity: Fidelity
     source_url: str = Field(min_length=1)
-    provider: Literal["qemu", "tart"] = "qemu"
+    engine: Literal["qemu", "tart"] = Field(
+        default="qemu", validation_alias=AliasChoices("engine", "provider"), serialization_alias="provider"
+    )
     disk: Path | None = None
     disk_format: Literal["raw", "qcow2"] = "qcow2"
     kernel: Path | None = None
@@ -33,7 +35,22 @@ class BootSpec(DataModel):
     network_proxy: bool = False
     guest_python: bool = False
     desktop: bool = False
-    provider_image: str | None = None
+    engine_image: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("engine_image", "provider_image"),
+        serialization_alias="provider_image",
+    )
+
+    @property
+    def provider(self) -> str:
+        """Legacy Python attribute; new integrations use engine."""
+        return self.engine
+
+    @property
+    def provider_image(self) -> str | None:
+        """Legacy Python attribute; new integrations use engine_image."""
+        return self.engine_image
+
     memory_mb: int = Field(default=1024, ge=256, le=65536)
     cpus: int = Field(default=2, ge=1, le=32)
     accelerator: Literal["kvm", "tcg", "hvf"] = "kvm"
@@ -92,7 +109,7 @@ class ExecutionResult(DataModel):
     timed_out: bool = False
 
 
-class ProviderFacts(DataModel):
+class EngineFacts(DataModel):
     name: str
     installed: bool
     version: str | None = None
@@ -101,3 +118,7 @@ class ProviderFacts(DataModel):
     operations: list[str] = Field(default_factory=list)
     policies: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+
+
+# Import compatibility; normal discovery and help use EngineFacts.
+ProviderFacts = EngineFacts

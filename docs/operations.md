@@ -1,5 +1,9 @@
 # Diagnosis, checkpoints and one-shot schedules
 
+These advanced commands help inspect a test computer, save a copy of its stopped
+disk or queue a one-time check. They require prepared images and explicit ownership.
+For keeping or discarding a normal test, start with [the first-test guide](getting-started.md).
+
 These deterministic library capabilities preserve existing ownership, policy and
 recovery. They require no model credentials, daemon, cloud service or host reboot.
 The installed command help is authoritative for arguments and named failures.
@@ -7,7 +11,7 @@ The installed command help is authoritative for arguments and named failures.
 ## Observe and diagnose
 
 `lib.diagnose(instance_id, owner, action="observe", generation=None, state_root=None)`
-reads the owned instance/provider metadata, declared preparation and pending state.
+reads the owned instance/engine metadata, declared preparation and pending state.
 Expired work remains readable. It never repairs, resumes, installs or asserts
 that a guest/application is healthy. Results contain private operational details.
 

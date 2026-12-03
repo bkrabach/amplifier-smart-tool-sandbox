@@ -1,4 +1,4 @@
-Observe local baselines, installed provider executables/versions, accelerator prerequisites, logical CPUs, memory estimates, state-volume space and explicit licensing/cost approvals. This creates no guest. Local managed inventory currently requires Linux/macOS; Windows native sessions remain a separate capability.
+Observe local baselines, installed engine executables/versions, accelerator prerequisites, logical CPUs, memory estimates, state-volume space and explicit licensing/cost approvals. This creates no guest. Local managed inventory currently requires Linux/macOS; Windows native sessions remain a separate capability.
 
 Arguments: `--state-root PATH` selects a private registry. Python: `lib.inventory(state_root)` returns an Inventory with kind=local, observation time, a registry-local host identity, candidates and unavailable baselines.
 

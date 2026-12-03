@@ -15,8 +15,8 @@ from unittest.mock import patch
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle.lifecycle import _verify_baseline
 from sandbox_computer.capabilities.measure import measure
-from sandbox_computer.providers.qemu import QemuProvider
-from sandbox_computer.providers.qmp import QMP
+from sandbox_computer.engines.qemu import QemuEngine
+from sandbox_computer.engines.qmp import QMP
 from sandbox_computer.runtime.store import Store
 
 
@@ -72,7 +72,7 @@ def main():
     checks = lib.parse_readiness_checks(args.checks.read_text())
     store = Store(args.state_root)
     baseline = store.baseline(args.baseline)
-    if baseline.spec.provider != "qemu" or baseline.spec.guest_os != "linux" or not baseline.spec.desktop:
+    if baseline.spec.engine != "qemu" or baseline.spec.guest_os != "linux" or not baseline.spec.desktop:
         parser.error("This example qualifies an explicitly prepared Linux QEMU desktop")
     _verify_baseline(store, baseline)
     label = hashlib.sha256(args.operation_id.encode()).hexdigest()[:32]
@@ -91,7 +91,7 @@ def main():
         attempt = 0
         while time.monotonic() - began < args.visual_wait:
             target = directory / (value.id + "-" + str(attempt) + ".ppm")
-            with QMP(QemuProvider(state.root).socket(value.id, "qmp")) as qmp:
+            with QMP(QemuEngine(state.root).socket(value.id, "qmp")) as qmp:
                 qmp.call("screendump", {"filename": str(target)})
             w, h, content = pixels(target)
             if (w, h) != (width, height):

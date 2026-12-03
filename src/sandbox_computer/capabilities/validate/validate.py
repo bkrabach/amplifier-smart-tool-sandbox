@@ -57,10 +57,10 @@ def validate_request(request: EnvironmentRequest, inventory: Inventory) -> Valid
         for candidate in inventory.candidates
     ]
     eligible = [decision.candidate for decision in decisions if decision.eligible]
-    preferences = request.preferred_providers
+    preferences = request.preferred_engines
     eligible.sort(
         key=lambda candidate: (
-            preferences.index(candidate.provider) if candidate.provider in preferences else len(preferences),
+            preferences.index(candidate.engine) if candidate.engine in preferences else len(preferences),
             candidate.hourly_cost or 0,
             candidate.id,
         )
@@ -113,7 +113,7 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
             "Inspect policy and select an explicitly eligible environment; no stronger protection is inferred from a VM label.",
         )
     if request.profile == "automation" and (
-        candidate.provider != "qemu"
+        candidate.engine != "qemu"
         or candidate.guest_os != "linux"
         or candidate.baseline.fidelity != "prepared"
         or "exec" not in candidate.operations
@@ -121,7 +121,7 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
         reject(
             "profile-ineligible",
             "automation requires a prepared Linux QEMU guest command channel",
-            "Choose the disclosed prepared runtime; a profile label cannot add unsupported provider operations.",
+            "Choose the disclosed prepared runtime; a profile label cannot add unsupported engine operations.",
         )
     for field in ("guest_os", "guest_architecture", "execution_mode", "guest_release", "isolation"):
         wanted, offered = getattr(request, field), getattr(candidate, field)
@@ -165,7 +165,7 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
         reject(
             "license-ineligible",
             "license eligibility is not declared",
-            "Establish provider and guest-media licensing eligibility for the intended use.",
+            "Establish engine and guest-media licensing eligibility for the intended use.",
         )
     if candidate.missing_prerequisites:
         reject(
@@ -178,7 +178,7 @@ def _reasons(request: EnvironmentRequest, candidate: Candidate) -> list[Exclusio
             reject(
                 "unsupported-operation",
                 f"operation {operation} is unsupported",
-                f"Choose a provider supporting {operation}; suspend must not fall back to shutdown.",
+                f"Choose an engine supporting {operation}; suspend must not fall back to shutdown.",
             )
     required: list[Restriction] = [
         "no-host-mounts",

@@ -1,6 +1,6 @@
 # Reproduce the narrow desktop checks
 
-Use only media and provider licenses appropriate to your intended use. These are
+Use only media and engine licenses appropriate to your intended use. These are
 observed qualification procedures, not a compatibility or containment guarantee.
 The [desktop evidence](verification/desktop-native.json) and
 [application evidence](verification/applications.json) records the tested scope.
@@ -12,7 +12,7 @@ The tested source was Canonical's official Ubuntu 26.04.1 desktop AMD64 ISO,
 SHA256 checked against its official HTTPS SHA256SUMS. This is not a GPG claim.
 Import the installer using a BootSpec with Linux, x86_64, KVM, desktop enabled,
 6 GiB memory, 2 CPUs, a 48 GiB disk and matching UEFI code/VARS templates. Keep
-networking offline and omit guest agents and host mounts. Use provider paths that
+networking offline and omit guest agents and host mounts. Use engine paths that
 exist on your host; the tool does not install firmware or accept media terms.
 
 Acquire an owned instance, connect to its private display, and install to that
@@ -47,7 +47,7 @@ separately. Never present the repaired image as the original minimal image.
 The qualification used a controlled read-only media attachment; a general media
 attachment API is not yet provided. QEMU BootSpec's explicit read-only
 `answer_iso` is available when preparing inputs before launch. Do not substitute
-a shared host directory or unreviewed provider arguments.
+a shared host directory or unreviewed engine arguments.
 
 Capture a stopped repaired instance as prepared. Boot its independent clone and
 check the application again. Verify protected minimal-baseline hashes and discard
@@ -71,7 +71,7 @@ unrelated sessions or reboot a shared host to obtain a pass.
 For explicitly instrumented guests, use `readiness` with separate caller-owned
 boot, login and application probes. An unavailable display stays unavailable
 even if command probes pass. `--history` returns historical observations; matching
-provider identity alone does not establish current application health. A live
+engine identity alone does not establish current application health. A live
 installed-wheel check demonstrated these distinctions and discarded its VM.
 
 ## Firefox on macOS

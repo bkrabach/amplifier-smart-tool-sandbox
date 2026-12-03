@@ -41,7 +41,7 @@ def desktop(tmp_path, monkeypatch):
     store.create_directory(value.id)
     calls = []
 
-    class Provider:
+    class Engine:
         def status(self, identity):
             return "running"
 
@@ -57,7 +57,7 @@ def desktop(tmp_path, monkeypatch):
                 stderr="",
             )
 
-    monkeypatch.setattr(lifecycle, "_provider", lambda *args: Provider())
+    monkeypatch.setattr(lifecycle, "_engine", lambda *args: Engine())
     return store, value, calls
 
 

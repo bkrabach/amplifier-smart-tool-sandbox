@@ -71,7 +71,7 @@ def diagnose(
                 "Observe first, then pass the current generation.",
             )
         if not (
-            spec.provider == "qemu"
+            spec.engine == "qemu"
             and spec.guest_os == "linux"
             and spec.fidelity == "prepared"
             and spec.guest_agent

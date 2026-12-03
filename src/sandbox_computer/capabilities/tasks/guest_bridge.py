@@ -11,7 +11,7 @@ from pydantic import Field, ValidationError
 
 from sandbox_computer.capabilities.agent.agent import GuestStep
 from sandbox_computer.capabilities.tasks import tasks
-from sandbox_computer.providers.qemu import QemuProvider
+from sandbox_computer.engines.qemu import QemuEngine
 from sandbox_computer.schemas import DataModel, SandboxComputerError
 
 PROTOCOL = "sandbox-guest-worker/v1"
@@ -67,7 +67,7 @@ def exchange(store, task, operation, **extra) -> Reply:
         )
     with store.lock(task.instance_id):
         tasks._ready(store, task.instance_id, task.owner, task.generation, executor="guest")
-        result = QemuProvider(store.root).execute(
+        result = QemuEngine(store.root).execute(
             task.instance_id, ["/usr/bin/python3", "-I", "-c", helper.decode()], 110, input_data=payload
         )
     if result.exit_code or len(result.stdout.encode()) > 1024 * 1024:

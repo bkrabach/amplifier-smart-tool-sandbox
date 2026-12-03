@@ -1,5 +1,9 @@
 # Threat profiles and authority
 
+Choose the permissions appropriate to your test. The tool supports ordinary
+installer checks and prepared Linux automation. Stronger protection for running
+deliberately malicious software is not available. Technical boundaries follow.
+
 A profile states the task and its assumptions. It does not certify containment.
 Use `sandbox-computer policy --profile NAME` or `lib.policy(NAME)` to read its
 typed report without creating an environment or configuring a model.
@@ -37,7 +41,7 @@ root/kernel can forge observations or modify helper execution; filesystem race
 checks do not attest against that adversary. The unavailable profile keeps this
 stronger threat explicit.
 
-No host tokens, credential stores or provider headers are copied into the guest.
+No host tokens, credential stores or AI provider headers are copied into the guest.
 The host model adapter obtains authorized credentials on the host and exposes no
 model tools. The optional [prepared guest worker](guest-worker.md) uses only a scoped host
 model broker for its recorded task; no API key or general host API enters the

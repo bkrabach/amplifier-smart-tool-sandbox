@@ -1,15 +1,21 @@
 # Built-in Windows Sandbox
 
-Research checked against Microsoft documentation on 2026-12-02. **Experimental:**
-configuration generation and installed Windows help/discovery are verified.
-The renewed 0.19 checks passed repeated managed start/connect/desktop/guest-check/
-destroy cycles on one Windows configuration. Earlier initialization failures and
-an unhealthy client after close remain retained evidence. Broader runtime policy
-and interruption qualification remain open; see [the renewed results](verification/windows-renewed.json).
+**Desktop lifecycle verified on one Windows x64 configuration.** Repeated checks
+opened a restricted desktop, connected, visually observed it, ran narrow guest
+checks, closed it and opened a fresh one. Broader isolation and recovery checks
+remain open. Earlier client failures remain in the [dated results](verification/windows-renewed.json).
+
+This option fits a quick, disposable Windows desktop on an eligible Windows
+computer. It is easiest when the optional Windows feature already works. Setup
+may require administrator access and a restart. Closing the desktop discards it;
+there is no reusable captured image or saved open session.
+
+[Compare the other options](options.md). The technical setup and test details follow.
+Microsoft source research below was checked on December 2, 2026.
 
 ## Where it fits
 
-Windows Sandbox is a useful opportunistic provider for a quick clean desktop on
+Windows Sandbox is a useful opportunistic engine for a quick clean desktop on
 an eligible Windows host. It uses Microsoft's hypervisor and host-derived OS
 components, avoiding a separately installed Windows guest image. It does not
 select an arbitrary Windows release. Microsoft describes quick startup. The successful first launch included a
@@ -38,7 +44,7 @@ Source: [Microsoft installation guide](https://learn.microsoft.com/en-us/windows
 
 ## Explicit policy
 
-The provider must generate its own restricted configuration instead of accepting
+The engine must generate its own restricted configuration instead of accepting
 Windows Sandbox defaults: disable networking, host clipboard, audio/video input,
 printers and vGPU; request Protected Client; map no host folders. A configuration
 file records requested policy, not independent runtime attestation. Do not enable
@@ -123,6 +129,28 @@ The requested graceful host restart did not complete: Windows recorded a failed
 restart and retained the same boot identity. The successful cycles therefore do
 not establish reboot recovery. No security restriction was relaxed to get a pass.
 
+## Open and close a managed test desktop
+
+On an eligible Windows computer with the feature already working:
+
+```powershell
+sandbox-computer windows-sandbox --action discover
+sandbox-computer windows-sandbox --action start --owner me --operation-id desktop-check-001
+```
+
+Keep the returned `session_id`. Use it in place of `YOUR_SESSION_ID` below:
+
+```powershell
+sandbox-computer windows-sandbox --action connect --owner me --session-id YOUR_SESSION_ID
+sandbox-computer windows-sandbox --action inspect --owner me --session-id YOUR_SESSION_ID
+sandbox-computer windows-sandbox --action destroy --owner me --session-id YOUR_SESSION_ID
+```
+
+Check that the desktop is usable after connecting. `destroy` discards its files
+and changes. A new test needs a new operation ID. If a command times out, inspect
+the existing session before doing anything else; do not create a replacement to
+hide an uncertain result. The tool refuses to take over an unrelated session.
+
 ## Use the opportunistic desktop path
 
 On an eligible host with the feature already working, generate the explicit
@@ -139,8 +167,8 @@ Path("offline-desktop.wsb").write_text(lib.windows_sandbox("config")["configurat
 Open that file using Windows Sandbox, observe the desktop and close it when done.
 This direct path is manually managed and does not create a managed tool session.
 No folder is mapped, so transfer work separately only through a qualified path.
-Do not start another session while unrelated work is present. The typed automated
-adapter remains available for explicit experiments on a healthy modern client;
+Do not start another session while unrelated work is present. The managed
+commands have the narrowly verified workflow above on a healthy modern client;
 an unhealthy client must not trigger silent policy changes or feature enablement.
 
 The private native registry now recognizes the standard OWNER RIGHTS entry only

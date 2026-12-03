@@ -25,7 +25,7 @@ guest kernel/root and are not hostile-kernel or hypervisor attestation. Unsuppor
 guests fail; exported data remains untrusted. See [staging scope](docs/staging.md).
 
 Offline is the default. The optional prepared Linux web proxy has narrow public
-IPv4 web-port evidence and denies host/LAN/metadata destinations; other providers
+IPv4 web-port evidence and denies host/LAN/metadata destinations; other engines
 remain offline. No virtual NIC, host mount or forwarded credential is introduced.
 The stronger hostile-guest profile remains unavailable. Captured images may retain
 private accounts, identifiers and secrets; unique-OS/secret-free guarantees fail

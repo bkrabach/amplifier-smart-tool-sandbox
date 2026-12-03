@@ -130,7 +130,7 @@ The system is calm and direct: generous section spacing separates topics, thin r
 - Flat sections, thin dividers and a single documentary image shadow.
 - Plain navigation and progressively enhanced command copying.
 
-This records the implemented static preview in `site/index.html`, `site/style.css` and `site/app.js`. Frontmatter is the normative token record; the companion `.impeccable/design.json` contains extensions and component examples. It describes visual implementation, not provider qualification.
+This records the implemented static preview in `site/index.html`, `site/style.css` and `site/app.js`. Frontmatter is the normative token record; the companion `.impeccable/design.json` contains extensions and component examples. It describes visual implementation, not engine qualification.
 
 ## Colors
 
@@ -228,3 +228,12 @@ Anchor navigation scrolls smoothly. The reduced-motion preference changes scroll
 - **Don't** turn the coverage display into an all-green support claim.
 - **Don't** replace documentary imagery with simulated terminal activity.
 - **Don't** introduce a second display typeface or a dark page theme without a deliberate system revision.
+
+## Plain-language guidance
+
+Lead with the user's task and say what setup involves. Explain a starting image
+before using baseline, and a test computer before instance. VM software is an
+engine; a model service is an AI provider. Keep exact developer commands and
+contracts in linked reference guides. Green labels name a verified workflow and
+keep the tested configuration and remaining checks beside it. Saving memory and
+stopping for a cold restart remain distinct. Do not imply a graphical setup app.

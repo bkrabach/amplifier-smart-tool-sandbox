@@ -7,7 +7,7 @@
       "host_id": "synthetic-x86-host",
       "host_os": "linux",
       "host_architecture": "x86_64",
-      "provider": "test-provider",
+      "engine": "test-engine",
       "guest_os": "linux",
       "guest_architecture": "x86_64",
       "guest_release": "test-release-1",
@@ -43,7 +43,7 @@
       "host_id": "synthetic-arm-host",
       "host_os": "linux",
       "host_architecture": "arm64",
-      "provider": "test-provider",
+      "engine": "test-engine",
       "guest_os": "linux",
       "guest_architecture": "arm64",
       "guest_release": "test-release-1",
@@ -82,7 +82,7 @@
       "host_id": "synthetic-x86-host",
       "host_os": "linux",
       "host_architecture": "x86_64",
-      "provider": "test-provider",
+      "engine": "test-engine",
       "guest_os": "linux",
       "guest_architecture": "x86_64",
       "guest_release": "test-release-1",
@@ -118,7 +118,7 @@
       "host_id": "synthetic-x86-host",
       "host_os": "linux",
       "host_architecture": "x86_64",
-      "provider": "test-provider",
+      "engine": "test-engine",
       "guest_os": "linux",
       "guest_architecture": "x86_64",
       "guest_release": "test-release-1",
@@ -148,7 +148,7 @@
       "host_id": "synthetic-x86-host",
       "host_os": "linux",
       "host_architecture": "x86_64",
-      "provider": "test-provider",
+      "engine": "test-engine",
       "guest_os": "linux",
       "guest_architecture": "x86_64",
       "guest_release": "test-release-1",
@@ -178,11 +178,11 @@
       ]
     },
     {
-      "id": "test-missing-provider",
+      "id": "test-missing-engine",
       "host_id": "synthetic-x86-host",
       "host_os": "linux",
       "host_architecture": "x86_64",
-      "provider": "test-provider",
+      "engine": "test-engine",
       "guest_os": "linux",
       "guest_architecture": "x86_64",
       "guest_release": "test-release-1",
@@ -213,7 +213,7 @@
         "deny-network"
       ],
       "missing_prerequisites": [
-        "test-provider executable (synthetic)"
+        "test-engine executable (synthetic)"
       ]
     }
   ]

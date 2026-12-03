@@ -3,7 +3,7 @@
 Uses one new owned offline prepared Python3/QGA guest. Kills only qualification
 callers at version-pinned test boundaries, then observes/reconciles actual work.
 Success explicitly destroys that guest; failure retains it and a private journal.
-No provider, media, helper, model access or credential is installed.
+No engine, media, helper, model access or credential is installed.
 """
 
 import argparse
@@ -22,8 +22,8 @@ import uuid
 
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle.lifecycle import _verify_baseline
-from sandbox_computer.providers.qemu import QemuProvider
-from sandbox_computer.providers.qmp import QMP
+from sandbox_computer.engines.qemu import QemuEngine
+from sandbox_computer.engines.qmp import QMP
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.store import Store, identity_for
 from sandbox_computer.schemas import SandboxComputerError
@@ -43,7 +43,7 @@ def refused(function, code):
         raise RuntimeError(f"Expected {code}; no further operation is safe to assume")
 
 
-def provider_pids(identity):
+def engine_pids(identity):
     result = []
     for directory in Path("/proc").iterdir():
         if not directory.name.isdecimal():
@@ -60,7 +60,7 @@ def provider_pids(identity):
 
 
 def interrupt(args):
-    """Test-only fault injection; ordinary library/provider calls stay unchanged."""
+    """Test-only fault injection; ordinary library/engine calls stay unchanged."""
     if args.phase == "suspend-unpublished":
         original = Path.replace
         directory = Store(args.state_root).directory(args.instance_id)
@@ -76,15 +76,15 @@ def interrupt(args):
             )
     else:
         method = "suspend" if args.phase == "suspend-sealed" else "start"
-        original = getattr(QemuProvider, method)
+        original = getattr(QemuEngine, method)
 
-        def after_provider(provider, identity, *positional, **keywords):
-            result = original(provider, identity, *positional, **keywords)
+        def after_engine(engine, identity, *positional, **keywords):
+            result = original(engine, identity, *positional, **keywords)
             if identity == args.instance_id:
                 os._exit(75)
             return result
 
-        with patch.object(QemuProvider, method, after_provider):
+        with patch.object(QemuEngine, method, after_engine):
             lib.lifecycle(
                 args.instance_id,
                 "suspend" if method == "suspend" else "resume",
@@ -123,7 +123,7 @@ def main():
     store = Store(args.state_root)
     baseline = store.baseline(args.baseline, args.revision)
     if not (
-        baseline.spec.provider == "qemu"
+        baseline.spec.engine == "qemu"
         and baseline.spec.guest_os == "linux"
         and baseline.spec.guest_agent
         and (baseline.spec.guest_python or baseline.spec.network_proxy)
@@ -215,12 +215,12 @@ def main():
             if direct:
                 directory = store.directory(identity)
                 require(
-                    process.verified(directory, "provider-process.json", identity) is not None, "Provider is unverified"
+                    process.verified(directory, "provider-process.json", identity) is not None, "Engine is unverified"
                 )
-                provider = QemuProvider(store.root)
-                with QMP(provider.socket(identity, "qmp")) as qmp:
-                    require(qmp.call("query-name").get("name") == identity, "Provider control identity changed")
-                result = provider.execute(identity, argv, 15)
+                engine = QemuEngine(store.root)
+                with QMP(engine.socket(identity, "qmp")) as qmp:
+                    require(qmp.call("query-name").get("name") == identity, "Engine control identity changed")
+                result = engine.execute(identity, argv, 15)
                 require(result.exit_code == 0, "Independent guest observation failed")
                 text = result.stdout
             else:
@@ -242,7 +242,7 @@ def main():
                 time.sleep(0.2)
                 observed = proof(current, direct)
                 receipt["observations"].append(
-                    {"phase": receipt["phase"], "via": "provider" if direct else "library", "facts": observed}
+                    {"phase": receipt["phase"], "via": "engine" if direct else "library", "facts": observed}
                 )
                 require(
                     observed["boot"] == initial["boot"] and observed["birth"] == initial["birth"],
@@ -310,9 +310,9 @@ def main():
             report = child(phase, value)
             require(
                 previous_pid is not None and not process.alive(previous_pid, previous_identity),
-                "Suspended provider has not released its process",
+                "Suspended engine has not released its process",
             )
-            require(not report.provider_process_verified, "A provider remained after suspend")
+            require(not report.engine_process_verified, "A engine remained after suspend")
             if phase == "suspend-unpublished":
                 require("session.partial" in report.retained_artifacts, "Expected sealed unpublished memory state")
                 refused(
@@ -344,13 +344,11 @@ def main():
 
         value = lib.lifecycle(identity, "suspend", args.owner, generation=value.generation, state_root=args.state_root)
         report = child("resume", value)
-        require(
-            report.provider_state == "running" and report.provider_process_verified, "Resumed provider was not verified"
-        )
+        require(report.engine_state == "running" and report.engine_process_verified, "Resumed engine was not verified")
         live_receipt = process.verified(store.directory(identity), "provider-process.json", identity)
         if live_receipt is None:
-            raise RuntimeError("Resumed provider receipt disappeared; retain the exact instance")
-        require(provider_pids(identity) == [live_receipt["pid"]], "Expected exactly one provider for this instance")
+            raise RuntimeError("Resumed engine receipt disappeared; retain the exact instance")
+        require(engine_pids(identity) == [live_receipt["pid"]], "Expected exactly one engine for this instance")
         continuation(report.instance, direct=True)
         refused(
             lambda: lib.recover(
@@ -359,13 +357,13 @@ def main():
             "ownership-conflict",
         )
         value = lib.recover(identity, args.owner, report.instance.generation, "reconcile", args.state_root).instance
-        require(value.pid == live_receipt["pid"], "Reconciliation adopted a different provider")
-        require(provider_pids(identity) == [value.pid], "Provider count changed during reconciliation")
+        require(value.pid == live_receipt["pid"], "Reconciliation adopted a different engine")
+        require(engine_pids(identity) == [value.pid], "Engine count changed during reconciliation")
         continuation(value)
-        receipt["checks"]["resume_original_provider_and_ram_continuity"] = True
+        receipt["checks"]["resume_original_engine_and_ram_continuity"] = True
         value = lib.lifecycle(identity, "destroy", args.owner, generation=value.generation, state_root=args.state_root)
         require(value.state == "destroyed", "Owned guest cleanup incomplete")
-        require(provider_pids(identity) == [], "An owned provider remains after destruction")
+        require(engine_pids(identity) == [], "An owned engine remains after destruction")
         _verify_baseline(store, store.baseline(baseline.id, baseline.revision))
         for old_identity, serialized in before.items():
             require(store.instance(old_identity).model_dump_json() == serialized, "Unrelated registry entry changed")

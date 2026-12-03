@@ -1,5 +1,5 @@
 Compare hard requirements with an explicit inventory. This checks supplied claims;
-it never contacts a provider or verifies isolation, media, licensing or a desktop.
+it never contacts an engine or verifies isolation, media, licensing or a desktop.
 
 Arguments:
 
@@ -25,7 +25,7 @@ host/LAN access. Dynamic release selectors must be resolved from official source
 before validation; `select` and `launch` connect official resolution to local inventory.
 Optional memory_mb, cpus and disk_size_gb are minimum configured resources;
 host_ids limits host scope; max_hourly_cost is an explicit budget and defaults to
-zero. preferred_providers ranks only eligible candidates. A supplied inventory,
+zero. preferred_engines ranks only eligible candidates. A supplied inventory,
 even labelled local, never authorizes creation through launch.
 
 Python: `lib.validate_request(request, inventory)` returns `ValidationReport` with

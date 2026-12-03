@@ -1,7 +1,7 @@
 [project]
 name = "sandbox-computer"
-version = "0.20.0"
-description = "Manage isolated guest computers and bounded model-driven experiments"
+version = "0.21.0"
+description = "Try software in separate test computers and manage disposable sessions"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"

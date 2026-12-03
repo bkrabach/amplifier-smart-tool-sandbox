@@ -1,11 +1,11 @@
 ---
 smart_tool_format: 1
 name: sandbox-computer
-version: 0.20.0
-description: Manage isolated guest computers and bounded model-driven experiments
+version: 0.21.0
+description: Try software in separate test computers and manage disposable sessions
 use_cases:
   - Test installers and guest commands in independently cloned computers
-  - Save and restore running sessions where the provider is qualified
+  - Save and restore running sessions where the engine is qualified
   - Plan environments with a tool-free model and deterministic validation
 platforms:
   - linux
@@ -21,7 +21,7 @@ requires:
     install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/adapters.md
     optional: true
   - name: Windows Sandbox feature and client
-    purpose: Optional native disposable Windows desktops; automated client lifecycle remains experimental
+    purpose: Optional native disposable Windows desktops; desktop lifecycle verified on one configuration
     install: https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install
     optional: true
   - name: QEMU
@@ -51,7 +51,7 @@ Install from https://github.com/bkrabach/amplifier-smart-tool-sandbox:
 ```bash
 uv tool install git+https://github.com/bkrabach/amplifier-smart-tool-sandbox
 sandbox-computer discover
-sandbox-computer providers
+sandbox-computer engines
 ```
 
 Deterministic discovery and validation need no model credentials. Managed guests

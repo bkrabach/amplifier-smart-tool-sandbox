@@ -1,6 +1,6 @@
 from typing import Literal, NamedTuple, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 SEMVER_PATTERN = r"^\d+\.\d+\.\d+$"
 SLUG_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -102,7 +102,16 @@ class EnvironmentRequest(DataModel):
     disk_size_gb: int | None = Field(default=None, ge=1, le=2048)
     host_ids: list[str] = Field(default_factory=list)
     max_hourly_cost: float = Field(default=0.0, ge=0, allow_inf_nan=False)
-    preferred_providers: list[str] = Field(default_factory=list)
+    preferred_engines: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("preferred_engines", "preferred_providers"),
+        serialization_alias="preferred_providers",
+    )
+
+    @property
+    def preferred_providers(self) -> list[str]:
+        """Legacy Python attribute; new integrations use preferred_engines."""
+        return self.preferred_engines
 
 
 class Baseline(DataModel):
@@ -114,13 +123,15 @@ class Baseline(DataModel):
 
 
 class Candidate(DataModel):
-    """An inventory claim; supplying it does not establish provider behavior."""
+    """An inventory claim; supplying it does not establish engine behavior."""
 
     id: str = Field(min_length=1)
     host_id: str = Field(min_length=1)
     host_os: GuestOS
     host_architecture: Architecture
-    provider: str = Field(min_length=1)
+    engine: str = Field(
+        min_length=1, validation_alias=AliasChoices("engine", "provider"), serialization_alias="provider"
+    )
     guest_os: GuestOS
     guest_architecture: Architecture
     guest_release: str = Field(min_length=1)
@@ -140,7 +151,22 @@ class Candidate(DataModel):
     disk_size_gb: int | None = Field(default=None, ge=1)
     hourly_cost: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     evidence: list[str] = Field(default_factory=list)
-    provider_version: str | None = None
+    engine_version: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("engine_version", "provider_version"),
+        serialization_alias="provider_version",
+    )
+
+    @property
+    def provider(self) -> str:
+        """Legacy Python attribute; new integrations use engine."""
+        return self.engine
+
+    @property
+    def provider_version(self) -> str | None:
+        """Legacy Python attribute; new integrations use engine_version."""
+        return self.engine_version
+
     profiles: list[ThreatProfile] = Field(default_factory=_default_profiles)
     source_identity_observed: bool = False
 
@@ -197,7 +223,7 @@ class ValidationReport(DataModel):
     excluded: list[CandidateDecision]
     limitations: list[str] = Field(
         default_factory=lambda: [
-            "No provider was contacted and no environment was created.",
+            "No engine was contacted and no environment was created.",
             "Inventory claims, licensing, OS identity and policy enforcement were not independently verified.",
         ]
     )
@@ -208,7 +234,9 @@ class HostFacts(DataModel):
     architecture: str
     python_version: str
     tool_version: str
-    provider_discovery: Literal["not-requested"] = "not-requested"
+    engine_discovery: Literal["not-requested"] = Field(
+        default="not-requested", validation_alias=AliasChoices("engine_discovery", "provider_discovery")
+    )
     virtualization: Literal["unverified"] = "unverified"
     verified_operations: list[Operation] = Field(default_factory=list)
 

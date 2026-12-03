@@ -1,4 +1,4 @@
-"""Observe process-level host facts without probing or installing providers."""
+"""Observe process-level host facts without probing or installing engines."""
 
 import platform
 

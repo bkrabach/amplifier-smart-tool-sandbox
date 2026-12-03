@@ -12,7 +12,7 @@ a full-access model adapter as constrained planning.
 Use Python 3.13 and uv: `uv sync --frozen`, `uv run pytest`, and
 `uv run prek run --all-files`. Stage new files before hooks so they are checked.
 Keep help under each capability's packaged skills/ folder. Update lib.py, CLI,
-capability registry, docs and tests together. Never treat fake-provider tests as
+capability registry, docs and tests together. Never treat fake-engine tests as
 live qualification. Verify installed artifacts from outside the source tree.
 
 Use codex/ branches and pull requests for ongoing updates. Keep the default

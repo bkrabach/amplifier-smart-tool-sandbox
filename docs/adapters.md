@@ -9,7 +9,7 @@ model planning/tasks remain separate; no full-host intelligence adapter is used.
 Configure your harness to launch `sandbox-computer` with the argument array
 `["serve-mcp", "--owner", "me", "--state-root", "/private/tool-state"]`.
 The harness owns stdin/stdout and the server process. No HTTP listener, background
-service or provider installation is created. Use only trusted local clients.
+service or engine installation is created. Use only trusted local clients.
 
 Tools are `help(capability?)`, `discover()` and `sandbox_call(request)`. Read the
 installed help, then inspect tools/list for the closed discriminated request

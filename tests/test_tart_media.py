@@ -8,7 +8,7 @@ import pytest
 
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle import lifecycle
-from sandbox_computer.providers.tart import input_media_arguments
+from sandbox_computer.engines.tart import input_media_arguments
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store, digest
 from sandbox_computer.schemas import SandboxComputerError
@@ -25,7 +25,7 @@ def tart_media(tmp_path, monkeypatch):
         (source / name).write_text("test-only-" + name)
     calls = []
 
-    class Provider:
+    class Engine:
         def __init__(self, root):
             pass
 
@@ -36,7 +36,7 @@ def tart_media(tmp_path, monkeypatch):
         def artifacts(self, identity):
             return {p.name: p for p in (images / identity).iterdir()}
 
-    monkeypatch.setattr(lifecycle, "TartProvider", Provider)
+    monkeypatch.setattr(lifecycle, "TartEngine", Engine)
     media = tmp_path / "input.iso"
     media.write_bytes(b"test-only-installer-input")
     spec = BootSpec(
@@ -45,8 +45,8 @@ def tart_media(tmp_path, monkeypatch):
         release="fixture",
         fidelity="minimally-onboarded",
         source_url="test-only",
-        provider="tart",
-        provider_image="source",
+        engine="tart",
+        engine_image="source",
         answer_iso=media,
         desktop=True,
         accelerator="hvf",
@@ -109,7 +109,7 @@ def test_tart_capture_drops_source_installer_media(tart_media, monkeypatch):
         created_at=now(),
         updated_at=now(),
     )
-    # The test provider has no mutable guest disk; only capture's import contract matters.
+    # The test engine has no mutable guest disk; only capture's import contract matters.
     observed = []
     monkeypatch.setattr(
         lifecycle, "import_baseline", lambda name, captured_spec, *a, **k: observed.append(captured_spec) or baseline

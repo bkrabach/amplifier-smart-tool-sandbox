@@ -51,7 +51,7 @@ def policy(profile: str = "installer") -> PolicyReport:
             "Custom intelligence adapters are caller-owned host code; callers must enforce their authority boundary.",
         ],
         next_step=(
-            "Use select/launch or acquire with this explicit profile and inspect provider/runtime readiness."
+            "Use select/launch or acquire with this explicit profile and inspect engine/runtime readiness."
             if chosen != "hostile-guest"
             else "Keep this profile ineligible; use an independently reviewed environment for that threat model."
         ),
@@ -68,11 +68,11 @@ def require_profile(profile: str, spec: BootSpec, network: str) -> ThreatProfile
         )
     if network not in report.network_choices or (
         profile == "automation"
-        and (spec.provider != "qemu" or spec.guest_os != "linux" or not spec.guest_agent or spec.fidelity != "prepared")
+        and (spec.engine != "qemu" or spec.guest_os != "linux" or not spec.guest_agent or spec.fidelity != "prepared")
     ):
         raise SandboxComputerError(
             "profile-ineligible",
-            "This provider/runtime/network does not satisfy the requested profile.",
+            "This engine/runtime/network does not satisfy the requested profile.",
             "Automation requires an explicitly prepared offline Linux QEMU guest agent; inspect policy before selecting.",
         )
     return report.profile

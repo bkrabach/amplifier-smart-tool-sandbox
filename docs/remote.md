@@ -2,8 +2,8 @@
 
 `remote-call` routes the same closed deterministic adapter request to one explicitly
 configured trusted Linux/macOS SSH account. The destination must already have the
-matching installed tool, eligible providers/media and an initialized private
-inventory. Nothing discovers credentials, installs a provider or spends money.
+matching installed tool, eligible engines/media and an initialized private
+inventory. Nothing discovers credentials, installs an engine or spends money.
 The SSH account is trusted with host access; this is not untrusted tenant hosting.
 
 ## Configure trust independently
@@ -48,7 +48,7 @@ The server checks the exact tool version, then reads the existing registry host
 identity read-only before constructing a mutable Store. A wrong pin/version
 cannot create/upgrade a registry or dispatch guest effects. Once matched, only
 `adapter_call`'s existing deterministic union is available. Arbitrary host shell,
-Python API, staging, provider/media installation and model tasks are unavailable
+Python API, staging, engine/media installation and model tasks are unavailable
 through this transport. Existing constrained intelligence can remain on the caller.
 
 A timeout, disconnect, malformed output or lost acknowledgement can leave effects
@@ -56,7 +56,7 @@ uncertain. Closing SSH is not a remote rollback or guest destruction guarantee.
 Independently inspect the exact trusted host/operation/instance, then explicitly
 recover. No command is automatically replayed. An identical launch may use only
 its ordinary stable-identity retry semantics; do not generalize that to exec.
-Saved RAM remains host/provider/configuration-bound; federation is not migration.
+Saved RAM remains host/engine/configuration-bound; federation is not migration.
 
 Library: `parse_remote_profile(content)`,
 `remote_call(profile, payload, owner, timeout=180)`, and internal
@@ -64,4 +64,4 @@ Library: `parse_remote_profile(content)`,
 and remedy. Local profile validation and transport errors are named. CLI success
 is JSON stdout; named failures use stderr/exit1; invalid invocation exits2.
 See [adapter boundary](adapters.md), [qualification](live-qualification.md),
-[dated evidence](verification/remote.json) and [further providers](provider-assessment.md).
+[dated evidence](verification/remote.json) and [further engines](engine-assessment.md).

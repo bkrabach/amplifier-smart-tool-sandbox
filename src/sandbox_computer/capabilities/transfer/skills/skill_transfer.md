@@ -20,7 +20,7 @@ sandbox-computer transfer --instance-id INSTANCE --owner demo --direction upload
 
 ## Result and failures
 
-JSON on stdout. Named failures on stderr include code, message, remedy and details, with exit 1; invalid invocation exits 2. --state-root, where available, selects a private mode-0700 registry (defaults to the user state directory). No command changes the current working directory or installation. Unsupported network policy or provider behavior, missing prerequisites, ownership conflicts and uncertain effects fail explicitly.
+JSON on stdout. Named failures on stderr include code, message, remedy and details, with exit 1; invalid invocation exits 2. --state-root, where available, selects a private mode-0700 registry (defaults to the user state directory). No command changes the current working directory or installation. Unsupported network policy or engine behavior, missing prerequisites, ownership conflicts and uncertain effects fail explicitly.
 
 Version0.7 uses Linux openat2 to resolve beneath held directory descriptors without
 symlinks or mount crossings. Upload creates an anonymous guest file and atomically

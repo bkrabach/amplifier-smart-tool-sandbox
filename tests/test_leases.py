@@ -48,7 +48,7 @@ def owned(tmp_path, monkeypatch):
     store.save_instance(value, "fixture")
     store.create_directory(value.id)
 
-    class Provider:
+    class Engine:
         def status(self, identity):
             return "running"
 
@@ -56,7 +56,7 @@ def owned(tmp_path, monkeypatch):
             calls.append(argv)
             return ExecutionResult(instance_id=identity, exit_code=0, stdout="observed", stderr="")
 
-    monkeypatch.setattr(lifecycle, "_provider", lambda *args: Provider())
+    monkeypatch.setattr(lifecycle, "_engine", lambda *args: Engine())
     return root, store, current, calls
 
 
@@ -179,9 +179,9 @@ def test_active_runner_blocks_handoff_and_pending_effects_need_explicit_acceptan
     assert not calls
 
 
-def test_stale_provider_task_is_not_promoted_by_ownership_transfer(owned):
+def test_stale_engine_task_is_not_promoted_by_ownership_transfer(owned):
     root, store, _, _ = owned
-    lib.task_create("task", "guest", "alice", "old provider run", state_root=root)
+    lib.task_create("task", "guest", "alice", "old engine run", state_root=root)
     value = store.instance("guest")
     store.save_instance(value.model_copy(update={"generation": 8}))
     token = change(root, action="offer", generation=8, new_owner="bob")["instance"]["handoff"]["nonce"]

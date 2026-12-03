@@ -8,7 +8,7 @@ An agent asks for a place to try unfamiliar dependencies or experimental code. S
 
 ## Fundamental assumptions
 
-Hardware, guest OS and provider capabilities differ. Isolation is not a binary property; workspace separation, containers, VMs and emulation provide different guarantees. Model judgment can help select and prepare an environment but cannot establish a security guarantee. Provisioning and verification are different acts.
+Hardware, guest OS and engine capabilities differ. Isolation is not a binary property; workspace separation, containers, VMs and emulation provide different guarantees. Model judgment can help select and prepare an environment but cannot establish a security guarantee. Provisioning and verification are different acts.
 
 ## Choices
 
@@ -16,7 +16,7 @@ Make useful local environments available without a paid service requirement. Ada
 
 ## Bets to test
 
-Reusable prepared environments can make clean OS testing practical enough for everyday use. A common experience can span providers while making their limitations clear. Intelligent assistance can reduce the expertise and attention needed to choose an appropriate environment. These bets should earn their place through faster useful results, faithful tests, dependable recovery and less human rescue.
+Reusable prepared environments can make clean OS testing practical enough for everyday use. A common experience can span engines while making their limitations clear. Intelligent assistance can reduce the expertise and attention needed to choose an appropriate environment. These bets should earn their place through faster useful results, faithful tests, dependable recovery and less human rescue.
 
 ## Non-goals
 

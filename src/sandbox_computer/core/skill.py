@@ -113,7 +113,7 @@ CAPABILITIES = (
     ),
     Capability(
         "inventory",
-        "Observe local baseline/provider prerequisites, resources and approvals.",
+        "Observe local baseline/engine prerequisites, resources and approvals.",
         False,
         "capabilities/environments/skills/skill_inventory.md",
     ),
@@ -146,7 +146,7 @@ CAPABILITIES = (
     ),
     Capability(
         "discover",
-        "Read local host facts; provider capabilities remain unverified.",
+        "Read local host facts; engine capabilities remain unverified.",
         model_backed=False,
         skill="capabilities/discover/skills/skill_discover.md",
     ),
@@ -158,10 +158,10 @@ CAPABILITIES = (
         resources=("schemas.py",),
     ),
     Capability(
-        "providers",
-        "Discover installed providers and adapter limitations. Deterministic.",
+        "engines",
+        "Discover installed engines and adapter limitations. Deterministic.",
         model_backed=False,
-        skill="capabilities/lifecycle/skills/skill_providers.md",
+        skill="capabilities/lifecycle/skills/skill_engines.md",
     ),
     Capability(
         "baseline-import",
@@ -201,7 +201,7 @@ CAPABILITIES = (
     ),
     Capability(
         "inspect",
-        "Inspect provider observations, ownership and saved lifecycle state.",
+        "Inspect engine observations, ownership and saved lifecycle state.",
         model_backed=False,
         skill="capabilities/lifecycle/skills/skill_inspect.md",
     ),
@@ -340,6 +340,8 @@ def repository_url() -> str | None:
 
 def capability(name: str) -> Capability:
     """The capability that answers to `name`, as the skill and the CLI both present it."""
+    if name == "providers":
+        name = "engines"
     for entry in CAPABILITIES:
         if entry.name == name:
             return entry

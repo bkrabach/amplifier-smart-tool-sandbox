@@ -3,7 +3,7 @@
 Run a local stdio MCP adapter using the optional official MCP Python SDK 2.x.
 Install the matching `sandbox-computer[mcp]` release. Arguments: `--owner` and
 optional `--state-root`. The caller launches and owns the process; no daemon,
-HTTP listener, host shell tool, provider installation or model key is added.
+HTTP listener, host shell tool, engine installation or model key is added.
 
 ```sh
 sandbox-computer serve-mcp --owner me --state-root /private/tool-state
@@ -20,7 +20,7 @@ ownership, policy and recovery. Launch requires ordinary eligible approved media
 
 This is a trusted local process interface, not tenant authentication or containment
 of the host harness. It has the invoking account's state access. Guest commands
-execute only through the existing guest library. No host paths, transfer, provider
+execute only through the existing guest library. No host paths, transfer, engine
 installation, model task or arbitrary Python API dispatch is exposed. Inventory
 and responses can contain private operational details: keep the transport private.
 Tool errors retain named library errors and set MCP isError. Invalid protocol/schema

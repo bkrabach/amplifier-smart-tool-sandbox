@@ -13,7 +13,7 @@ import uuid
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.sources.sources import SourceRecord, resolve_source
 from sandbox_computer.capabilities.validate.validate import RELEASE_SELECTORS, validate_request
-from sandbox_computer.providers import network
+from sandbox_computer.engines import network
 from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
 from sandbox_computer.runtime.store import Store, now
 from sandbox_computer.schemas import (
@@ -51,11 +51,14 @@ def _spec_approval_hashes(spec) -> set[str]:
     variants = [excluded]
     if not spec.network_proxy:
         variants.append(excluded | {"network_proxy"})
-    return {hashlib.sha256(spec.model_dump_json(exclude=fields).encode()).hexdigest() for fields in [set(), *variants]}
+    return {
+        hashlib.sha256(spec.model_dump_json(exclude=fields, by_alias=True).encode()).hexdigest()
+        for fields in [set(), *variants]
+    }
 
 
 def _request_data(request: EnvironmentRequest) -> dict:
-    value = request.model_dump(mode="json")
+    value = request.model_dump(mode="json", by_alias=True)
     if request.profile == "installer":
         value.pop("profile")
     if request.clone_identity == "retained-private":
@@ -108,7 +111,7 @@ def approve_baseline(
         "no_charge": no_charge,
         "rationale": rationale,
         "recorded_at": now(),
-        "spec_sha256": hashlib.sha256(baseline.spec.model_dump_json().encode()).hexdigest(),
+        "spec_sha256": hashlib.sha256(baseline.spec.model_dump_json(by_alias=True).encode()).hexdigest(),
     }
     with store.lock("approval-" + key), store.connection() as db:
         db.execute("INSERT OR REPLACE INTO baseline_approvals VALUES (?,?,?)", (identity, revision, json.dumps(value)))
@@ -189,7 +192,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 }
             )
             continue
-        if spec.provider == "tart" and (
+        if spec.engine == "tart" and (
             host_os != "macos" or architecture != "arm64" or spec.architecture != "arm64" or spec.guest_os != "macos"
         ):
             unavailable.append(
@@ -199,7 +202,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 }
             )
             continue
-        if spec.provider == "qemu" and spec.accelerator != "tcg" and spec.architecture != architecture:
+        if spec.engine == "qemu" and spec.accelerator != "tcg" and spec.architecture != architecture:
             unavailable.append(
                 {
                     "baseline": f"{baseline.id}-r{baseline.revision}",
@@ -211,7 +214,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
         operations: list[Operation] = ["clone", "start", "suspend", "resume", "destroy"]
         if spec.desktop:
             operations.append("desktop")
-        if spec.provider == "qemu":
+        if spec.engine == "qemu":
             for binary in ["qemu-img", "qemu-system-aarch64" if spec.architecture == "arm64" else "qemu-system-x86_64"]:
                 if not shutil.which(binary):
                     missing.append(binary + " is not installed")
@@ -251,7 +254,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
             missing.append("less than 1 GiB free state storage; guest disk growth needs additional capacity")
         binary = (
             (os.environ.get("SANDBOX_COMPUTER_TART") or shutil.which("tart"))
-            if spec.provider == "tart"
+            if spec.engine == "tart"
             else shutil.which("qemu-system-aarch64" if spec.architecture == "arm64" else "qemu-system-x86_64")
         )
         if binary and binary not in versions:
@@ -270,7 +273,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
             except (OSError, subprocess.TimeoutExpired):
                 versions[binary] = None
         if binary and versions.get(binary) is None:
-            missing.append("provider version could not be observed")
+            missing.append("engine version could not be observed")
         approval = _approval(store, baseline)
         restrictions: list[Restriction] = [
             "no-host-mounts",
@@ -280,7 +283,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
             "deny-network",
         ]
         if (
-            spec.provider == "qemu"
+            spec.engine == "qemu"
             and spec.guest_os == "linux"
             and spec.guest_agent
             and spec.network_proxy
@@ -288,7 +291,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
         ):
             restrictions.append("internet-only")
         profiles: list[ThreatProfile] = ["installer"]
-        if spec.provider == "qemu" and spec.guest_os == "linux" and spec.guest_agent and spec.fidelity == "prepared":
+        if spec.engine == "qemu" and spec.guest_os == "linux" and spec.guest_agent and spec.fidelity == "prepared":
             profiles.append("automation")
         candidates.append(
             Candidate(
@@ -296,11 +299,11 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 host_id=host_id,
                 host_os=host_os,
                 host_architecture=architecture,
-                provider=spec.provider,
+                engine=spec.engine,
                 guest_os=spec.guest_os,
                 guest_architecture=spec.architecture,
                 guest_release=spec.release,
-                execution_mode="emulated" if spec.accelerator == "tcg" and spec.provider == "qemu" else "native",
+                execution_mode="emulated" if spec.accelerator == "tcg" and spec.engine == "qemu" else "native",
                 baseline=Baseline(id=baseline.id, revision=baseline.revision, fidelity=spec.fidelity),
                 isolation="vm",
                 desktop=spec.desktop,
@@ -315,7 +318,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
                 memory_mb=spec.memory_mb,
                 cpus=spec.cpus,
                 disk_size_gb=spec.disk_size_gb,
-                provider_version=versions.get(binary),
+                engine_version=versions.get(binary),
                 hourly_cost=0.0 if approval.get("no_charge") is True else None,
                 evidence=[
                     "Host prerequisites and capacity observed now; capacity is not reserved.",
@@ -361,10 +364,10 @@ def select(request: EnvironmentRequest, state_root: Path | None = None, candidat
             "The selected candidate is absent or no longer eligible.",
             "Refresh local selection; supplied candidate ids cannot bypass hard requirements.",
         )
-    preference = request.preferred_providers
+    preference = request.preferred_engines
     chosen.sort(
         key=lambda c: (
-            preference.index(c.provider) if c.provider in preference else len(preference),
+            preference.index(c.engine) if c.engine in preference else len(preference),
             c.baseline.id,
             -c.baseline.revision,
         )
@@ -455,7 +458,7 @@ def launch(
                     selection=selection, instance=lifecycle.inspect(existing.id, store.root), selection_reused=True
                 )
         # Serialize new managed launches in this registry while capacity is
-        # reobserved and the provider starts. Other applications remain outside it.
+        # reobserved and the engine starts. Other applications remain outside it.
         with store.lock("launch-capacity"):
             if row is None:
                 selection = select(request, store.root, candidate_id)
@@ -471,7 +474,7 @@ def launch(
                     with store.connection() as db:
                         db.execute(
                             "INSERT INTO launch_requests VALUES (?,?,?)",
-                            (operation_id, fingerprint, selection.model_dump_json()),
+                            (operation_id, fingerprint, selection.model_dump_json(by_alias=True)),
                         )
             fresh = inventory(store.root)
             if not any(c.id == selection.candidate.id for c in validate_request(selection.resolved, fresh).eligible):

@@ -117,7 +117,7 @@ def manifest() -> None:
 
 @app.command()
 def discover() -> None:
-    """Read local host facts as JSON. Deterministic; no provider probes."""
+    """Read local host facts as JSON. Deterministic; no engine probes."""
     typer.echo(lib.discover().model_dump_json(indent=2))
 
 
@@ -248,10 +248,11 @@ def policy(
     _emit(lib.policy(profile))
 
 
+@app.command("providers", hidden=True)
 @app.command()
-def providers(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
-    """Discover installed providers and adapter limitations. Deterministic."""
-    _emit(lib.providers(state_root))
+def engines(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
+    """Discover installed engines and adapter limitations. Deterministic."""
+    _emit(lib.engines(state_root))
 
 
 @app.command("baseline-import")
@@ -361,7 +362,7 @@ def inspect(
     instance_id: Annotated[str, typer.Option(help="Managed instance identity.")],
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
 ) -> None:
-    """Inspect provider observations, ownership and saved lifecycle state."""
+    """Inspect engine observations, ownership and saved lifecycle state."""
     _emit(lib.inspect(instance_id, state_root))
 
 
@@ -556,7 +557,7 @@ def source_onboard(
     action: Annotated[str, typer.Option(help="plan, apply, status, reconcile or unpin.")] = "plan",
     license_eligible: Annotated[bool, typer.Option(help="Explicit intended-use licensing declaration.")] = False,
     no_charge: Annotated[bool, typer.Option(help="Explicit no-charge declaration.")] = False,
-    rationale: Annotated[str, typer.Option(help="Reviewed licensing/provider/media rationale.")] = "",
+    rationale: Annotated[str, typer.Option(help="Reviewed licensing/engine/media rationale.")] = "",
     state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
 ) -> None:
     """Connect pinned official cloud media to a protected private baseline."""
@@ -720,7 +721,7 @@ def task_run(
 
 @app.command()
 def inventory(state_root: Annotated[Path | None, typer.Option(help="Private registry to observe.")] = None) -> None:
-    """Observe local baselines, provider prerequisites, capacity and approvals."""
+    """Observe local baselines, engine prerequisites, capacity and approvals."""
     _emit(lib.inventory(state_root))
 
 

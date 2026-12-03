@@ -7,7 +7,7 @@ cycles on one Windows configuration; earlier bounded failures remain retained.
 
 The repository and GitHub Pages preview are public. Codex in this continuation
 owns delivery; Brian is the decision owner. The user authorized implementation,
-provider/guest qualification and publication, then requested ongoing PR updates.
+engine/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
@@ -15,9 +15,9 @@ The provisional API and verified coverage are described in
 
 All 22 outcomes in the authorized backlog have delivered preview paths or completed
 bounded assessments, published in increments through 0.18. This includes the
-explicitly closed native Windows retry and individual unavailable-provider
+explicitly closed native Windows retry and individual unavailable-engine
 assessments. It does not claim universal OS/application compatibility, a complete
-provider interruption matrix or hostile-guest escape resistance. Those material
+engine interruption matrix or hostile-guest escape resistance. Those material
 limits stay in the platform/policy evidence.
 
 Final checks include 325 Linux tests, installed artifacts and help, Smart Tools
@@ -27,15 +27,45 @@ release/Pages verification gate each public release. Test guests were explicitly
 removed; useful private baseline/checkpoint images and historical records remain.
 Original chats, Pages and verbatim private source exports were preserved.
 
+## Increment 0.21
+
+The website and entry guides now explain test computers, starting images, setup
+and saving versus restarting in everyday language. Built-in Windows Sandbox uses
+**Desktop lifecycle verified**, scoped to the repeated 0.19 workflow on one
+configuration, with wider isolation/recovery work still visible. [All options](options.md)
+share a named-workflow completion standard and an explicit remaining-work list.
+
+VM software is called an **engine**; model services are **AI providers**. Commands,
+help, current docs/examples, modules and public fields use engine names. Legacy
+aliases and exact private serialization, approval/request identities, error codes,
+process receipts and signed network sources preserve existing work. See
+[compatibility](terminology.md), including changed public JSON output keys.
+
+An actual session saved by the installed published 0.20 wheel resumed with the
+installed 0.21 candidate: same boot/process, RAM nonce/advancing counter and disk
+proof, with the original operation resolving to the same guest. The renamed
+public harness also passed three real caller-death save/restore windows. Both new
+owned guests were destroyed; all 12 protected revisions and earlier instances
+were unchanged. Linux Python 3.13 has 334 passes and one Windows-only skip;
+installed help, formatting/types, conformance and accessible page checks passed.
+PR/main three-OS CI and independently fetched public artifacts gate publication.
+See [dated evidence](verification/engine-names.json).
+
+No Windows/Mac live retest is claimed for this increment. Reach/device access,
+other-task ownership and verified Windows ARM media remain separate dependencies.
+The next available work is broader task/interruption coverage, followed by device
+checks when access and ownership permit them. Unsupported features do not block
+a narrower verified-workflow label.
+
 ## Increment 0.20
 
 The installed Linux QEMU qualification harness now terminates real callers at
 three save/restore boundaries, observes pending effects independently and checks
 explicit recovery without replay. The same guest boot/process and advancing RAM
-counter survived; the single restored provider was retained. Fenced retries,
+counter survived; the single restored engine was retained. Fenced retries,
 scoped destruction, protected hashes and older instance records were checked.
 Raw observations remain private. This is configuration-specific recovery evidence;
-the full interruption/provider matrix stays open. See [reproduction](live-qualification.md)
+the full interruption/engine matrix stays open. See [reproduction](live-qualification.md)
 and [dated results](verification/lifecycle-interruption.json).
 
 ## Increment 0.19
@@ -47,7 +77,7 @@ Installed Windows qualification passed repeated restricted managed desktop
 cycles, narrow guest checks, stable-operation retry and foreign-owner refusal.
 Earlier failed checks and client errors remain retained; reboot recovery, full
 runtime-policy attestation and broader client coverage are not established.
-See [the provider guide](windows-sandbox.md) and
+See [the engine guide](windows-sandbox.md) and
 [the dated renewal](verification/windows-renewed.json).
 
 ## Increment 0.18
@@ -55,8 +85,8 @@ See [the provider guide](windows-sandbox.md) and
 Explicit trusted SSH profiles route the closed deterministic library boundary,
 preserving original host IDs, hard request scope and ownership/policy. Exact
 version/key/registry pins precede effects; no cloud/provisioner, host-shell API,
-failover, replay or RAM migration is added. Further providers are assessed
-individually. See [remote usage](remote.md) and [provider assessment](provider-assessment.md).
+failover, replay or RAM migration is added. Further engines are assessed
+individually. See [remote usage](remote.md) and [engine assessment](engine-assessment.md).
 
 ## Increment 0.17
 
@@ -109,11 +139,11 @@ historical agreements remain untouched. See [measurements](measurements.md),
 ## Increment 0.13
 
 Actual x86-64 CPU emulation on Linux ARM64 passed disk work, saved boot/process/RAM
-continuity, provider release, cold restart and cleanup with protected hashes unchanged.
+continuity, engine release, cold restart and cleanup with protected hashes unchanged.
 Native-execution requirements refused the emulated candidate. Fixture findings
 (inactive software tunnel and missing nohup) were retained and checked explicitly.
 Windows ARM, macOS HVF, Intel macOS and persistent Windows-host paths were assessed
-individually and remain unqualified with concrete hardware/provider/adapter/capacity
+individually and remain unqualified with concrete hardware/engine/adapter/capacity
 gaps. No Windows Sandbox retry or shared-host feature change was made. See
 [assessment](platform-assessment.md) and [evidence](verification/platforms.json).
 
@@ -122,7 +152,7 @@ gaps. No Windows Sandbox retry or shared-host feature change was made. See
 Official Ubuntu prepared cloud-source onboarding now rechecks the exact retained
 catalog/record/media and imports a protected private server baseline with explicit
 licensing, firmware/seed provenance and a cleanup pin. Import journals commit before
-provider work; the unique provenance token commits with the image revision. Explicit
+engine work; the unique provenance token commits with the image revision. Explicit
 qualification connects one direct prepared child’s scoped OS identity to requests.
 
 Installed actual importer-process death recovered the one committed revision without
@@ -149,7 +179,7 @@ machine identity and had distinct firmware identities; raw identifiers were abse
 from persisted observations. Reference/retirement/quarantine refusals, old-reader
 fencing, physical blank-fixture cleanup/source preservation, unchanged original
 image hashes and test-VM destruction passed. One storage-backend final-directory
-removal failed after provider exit; its exact empty directory was inspected and
+removal failed after engine exit; its exact empty directory was inspected and
 explicit existing recovery passed. No secret-free or unique OS guarantee is made.
 See [baseline usage](baselines.md) and [evidence](verification/baselines.json).
 
@@ -159,7 +189,7 @@ Optional coordination leases now gate new library effects with expiry and explic
 generation. Ownership changes require an offered nonce and separate receiver
 acceptance; pending effects transfer only with explicit acknowledgement and remain
 blocked until review. Active associated task runners prevent handoff. Inactive
-applicable task ownership/history moves atomically; earlier provider runs stay stale.
+applicable task ownership/history moves atomically; earlier engine runs stay stale.
 
 Installed live checks passed uncertain-write transfer with exactly one effect,
 independent review and continued verification, old owner/generation refusals,
@@ -251,7 +281,7 @@ preserved. Network sessions additionally pin the helper implementation.
 
 Explicit Tart installer files are copied and checksummed with immutable baselines
 and attached as read-only virtual disks. Captures strip input media on both
-providers. No host directory sharing or Internet allowance is introduced.
+engines. No host directory sharing or Internet allowance is introduced.
 
 Official Mozilla Firefox installed in macOS without Xcode, passed deep strict
 signature and Gatekeeper checks, and rendered a known offline page through normal
@@ -311,12 +341,12 @@ acknowledgements, rejected corrupt saved memory before start, preserved boot/PID
 RAM continuity, and recovered exactly one captured baseline whose fresh clone
 booted with independently checked disk contents. All created test instances were
 discarded. Capture lineage and recovery events remain durable. The wider recovery
-matrix, additional providers and later prioritized outcomes remain open.
+matrix, additional engines and later prioritized outcomes remain open.
 
 ## Increment 0.2
 
 The connected local request path passes 133 contract tests. A live Linux ARM64
-request observed provider prerequisites/capacity, selected an explicitly approved
+request observed engine prerequisites/capacity, selected an explicitly approved
 baseline, booted and executed a guest command. Repeating the operation reused the
 same instance; impossible resources failed before effects. The protected baseline
 was unchanged and the test instance was discarded. Graphical OS readiness,
@@ -327,7 +357,7 @@ non-Linux live request paths and the later backlog outcomes remain separate.
 - Library/CLI discovery, typed selection, immutable baselines, owned instance
   lifecycle, desktop connections, scoped staging and packaged help.
 - QEMU/KVM Linux on ARM64 and x86-64: actual boot, process/RAM continuity,
-  provider process release, cold restart, captured independent clones and discard.
+  engine process release, cold restart, captured independent clones and discard.
   These are disclosed instrumented qualification guests, not pristine desktops.
 - ARM64 Linux negative host/LAN/metadata/public-network checks, absent host
   credentials/mounts, static path/link/FIFO rejection, ownership fencing and
@@ -345,7 +375,7 @@ non-Linux live request paths and the later backlog outcomes remain separate.
 - Experimental built-in Windows Sandbox configuration/session adapter, official
   Microsoft research and installed Windows discovery/configuration/help. Renewed
   0.19 qualification adds repeated managed restricted desktop cycles on one
-  configuration, with earlier client failures retained. See [provider limits](windows-sandbox.md).
+  configuration, with earlier client failures retained. See [engine limits](windows-sandbox.md).
 - Public repository policy files, scoped Microsoft recipe audit, CI and Pages;
   independent wheel/Git installation, Smart Tools conformance and privacy checks.
 
@@ -367,7 +397,7 @@ in GitHub Actions. The limits below remain explicit preview constraints.
 
 Windows Sandbox still needs broader host/client, runtime-policy and interruption
 qualification beyond the checked configuration. Repeating the same host errors
-or weakening policy is not a substitute. Additional Internet/provider coverage, Windows ARM, broader cross-architecture
+or weakening policy is not a substitute. Additional Internet/engine coverage, Windows ARM, broader cross-architecture
 emulation/desktop guests, QEMU HVF, broader distribution/application coverage, malicious-guest escape
 resistance and the complete interruption matrix remain unqualified. Unsupported
 operations fail explicitly; there is no automatic NAT or shutdown fallback.

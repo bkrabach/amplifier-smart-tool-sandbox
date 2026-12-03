@@ -58,7 +58,7 @@ def _files(directory):
 
 
 def _resources(store, value):
-    result = {"storage": _files(store.directory(value.id)), "provider_process_absent": value.pid is None}
+    result = {"storage": _files(store.directory(value.id)), "engine_process_absent": value.pid is None}
     if value.pid is not None and lifecycle._process_alive(value.pid, value.process_identity):
         try:
             sample = subprocess.run(
@@ -69,13 +69,13 @@ def _resources(store, value):
                 check=True,
             ).stdout.split()
             if lifecycle._process_alive(value.pid, value.process_identity):
-                result["provider_sample"] = {
+                result["engine_sample"] = {
                     "rss_bytes": int(sample[0]) * 1024,
                     "cumulative_cpu_time": sample[1],
                     "scope": "One owned-process snapshot; not peak usage or a CPU allocation guarantee",
                 }
         except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-            result["provider_sample"] = {"status": "unavailable"}
+            result["engine_sample"] = {"status": "unavailable"}
     return result
 
 
@@ -175,13 +175,13 @@ def measure(
             guest_architecture=spec.architecture,
             guest_release=spec.release,
             fidelity=spec.fidelity,
-            execution_mode="emulated" if spec.provider == "qemu" and spec.accelerator == "tcg" else "native",
+            execution_mode="emulated" if spec.engine == "qemu" and spec.accelerator == "tcg" else "native",
             required_operations=required,
         )
         inputs = {
             "baseline_id": baseline.id,
             "baseline_revision": baseline.revision,
-            "spec": spec.model_dump(mode="json"),
+            "spec": spec.model_dump(mode="json", by_alias=True),
             "sha256": baseline.sha256,
             "owner": owner,
             "runs": runs,
@@ -237,9 +237,9 @@ def measure(
             "tool_version": version("sandbox-computer"),
             "host_os": platform.system(),
             "host_architecture": platform.machine(),
-            "provider": spec.provider,
-            "provider_version": selection.candidate.provider_version,
-            "accelerator": spec.accelerator if spec.provider == "qemu" else "apple-virtualization",
+            "engine": spec.engine,
+            "engine_version": selection.candidate.engine_version,
+            "accelerator": spec.accelerator if spec.engine == "qemu" else "apple-virtualization",
             "guest_os": spec.guest_os,
             "guest_release_declared": spec.release,
             "guest_architecture": spec.architecture,
@@ -298,7 +298,7 @@ def measure(
                     if value.state != "suspended" or value.pid is not None:
                         raise SandboxComputerError(
                             "measurement-resource-release-unverified",
-                            "Suspension did not establish an absent provider process.",
+                            "Suspension did not establish an absent engine process.",
                             "Inspect the retained instance; no cold-start substitute is used.",
                         )
                     began = pending("resume")

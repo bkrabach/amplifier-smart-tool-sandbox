@@ -1,5 +1,19 @@
 # Changes
 
+## 0.21.0
+
+- Built-in Windows Sandbox now reads “Desktop lifecycle verified,” scoped to its
+  repeated checked workflow on one configuration. Isolation and recovery limits
+  remain visible; historical failures stay in the evidence.
+- Website and entry guides explain setup, clean/prepared images, saving versus
+  restarting, and host/guest choices in everyday language. A comparison applies
+  the same completion standard to every implemented and assessed option.
+- VM software is now called an engine. Discovery uses `engines`; public JSON uses
+  engine names. Legacy command/import/input aliases, registry serialization,
+  approval/retry identities and signed network sources preserve saved work.
+  See docs/terminology.md for output-key changes and compatibility exceptions.
+
+
 ## 0.20.0 — reproducible saved-session recovery checks (preview)
 
 - Add an opt-in Linux QEMU qualification script that terminates its callers at three save/restore boundaries, retains a private progress journal and requires explicit reconciliation before retry.

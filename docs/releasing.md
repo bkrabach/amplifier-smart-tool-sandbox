@@ -49,10 +49,10 @@ stdin, empty working directory and deterministic operation without model keys.
 Run the current reviewed Smart Tools conformance kit and record its revision and
 every PASS/FAIL/SKIP. A mechanical conformance result is not a containment claim.
 
-For changed provider/guest behavior, qualify the installed path on an explicitly
+For changed engine/guest behavior, qualify the installed path on an explicitly
 prepared/eligible real fixture. Include relevant negative cases, interruption or
 uncertainty, independent output checks, retained useful failures, owned-resource
-cleanup and protected source hashes. Do not substitute fake-provider tests or a
+cleanup and protected source hashes. Do not substitute fake-engine tests or a
 different OS. Publish only sanitized versioned evidence and reproducible procedures.
 Use [live qualification](live-qualification.md) for current harnesses and limits.
 
@@ -78,5 +78,5 @@ workflow badge. Report pending checks as pending until they complete.
 If verification fails, preserve the evidence and fix forward with a reviewed
 change/version. Do not move an existing tag, silently replace assets, erase a
 failed trial or restore old metadata over newer guest effects. Release completion
-does not imply all optional hardware/providers are supported. See the
+does not imply all optional hardware/engines are supported. See the
 [maintenance/compatibility policy](maintenance.md) for the current support boundary.

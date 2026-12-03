@@ -28,7 +28,7 @@ checked before guest access.
 The bound is **4MiB per file**, reduced from the earlier16MiB streaming path. This
 keeps nested guest-agent encoding within its bounded control message and avoids
 unsafe multi-call pathname reopening. Larger installers can use explicit
-[read-only media](providers.md#explicit-read-only-installer-inputs). Data enters
+[read-only media](engines.md#explicit-read-only-installer-inputs). Data enters
 the helper on bounded stdin, never through shell commands or argv.
 
 ## Scope and trust

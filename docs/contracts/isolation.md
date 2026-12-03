@@ -1,6 +1,6 @@
 # Sandbox Isolation and execution
 
-**Owner:** Codex in this continuation; Brian owns direction. **Consumers:** provider owners, agent launch and interaction capabilities, callers.
+**Owner:** Codex in this continuation; Brian owns direction. **Consumers:** engine owners, agent launch and interaction capabilities, callers.
 
 Policies describe enforceable restrictions, not marketing labels. Default to no host mounts, no credential forwarding, no privileged host interfaces, no implicit access to local network, and no automatic host-side execution of guest artifacts. Network and input/output exceptions must be explicit, scoped and enforced; NAT alone does not establish LAN isolation. Workspace separation is not security isolation. Distinguish guest admin from host authority. A sandbox cannot contain host-side actions of a harness that retains unrestricted host tools.
 
@@ -12,6 +12,6 @@ Planning receives the authorized request, context and capability inventory. It m
 
 ## First supported policy
 
-Proposed initial scope: ordinary installer and dependency experiments in a VM with no host mounts or host credential forwarding, and host/LAN access denied. Internet access is a separate explicit allowance; when required, its enforcement must also prevent access to host and private network destinations. Until a provider demonstrates the required restrictions, it is ineligible for that policy. Minimum restrictions apply to clean desktop testing as well as agent execution.
+Proposed initial scope: ordinary installer and dependency experiments in a VM with no host mounts or host credential forwarding, and host/LAN access denied. Internet access is a separate explicit allowance; when required, its enforcement must also prevent access to host and private network destinations. Until an engine demonstrates the required restrictions, it is ineligible for that policy. Minimum restrictions apply to clean desktop testing as well as agent execution.
 
 The autonomous-agent slice additionally requires scoped input staging, controlled output export and an explicit credential-access design. A host-side agent retaining unrestricted host tools remains outside the guest's protection boundary. The clean-desktop milestone does not establish the autonomous-agent milestone. An already authorized policy exception may be applied within its scope without requesting approval again.
