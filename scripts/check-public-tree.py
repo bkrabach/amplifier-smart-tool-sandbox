@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 
 FORBIDDEN = {
@@ -42,6 +43,8 @@ def main() -> None:
     parser.add_argument("--history", action="store_true", help="Also audit all reachable public Git objects")
     args = parser.parse_args()
     tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+    project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+    current_source = project["name"].replace("-", "_") + "-" + project["version"]
     count = 0
     for name in filter(None, tracked):
         file = Path(name)
@@ -54,6 +57,15 @@ def main() -> None:
                     check(name, archive.read(name))
         elif artifact.name.endswith(".tar.gz"):
             with tarfile.open(artifact) as archive:
+                if artifact.name == current_source + ".tar.gz":
+                    names = set(archive.getnames())
+                    missing = [
+                        name
+                        for name in tracked
+                        if name.startswith("scripts/") and current_source + "/" + name not in names
+                    ]
+                    if missing:
+                        raise SystemExit("Public script missing from current source archive: " + ", ".join(missing))
                 for member in archive.getmembers():
                     stream = archive.extractfile(member) if member.isfile() else None
                     check(member.name, stream.read() if stream else None)

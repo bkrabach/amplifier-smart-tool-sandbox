@@ -39,6 +39,11 @@ original private exports/snapshots separately and verify their hashes where
 this delivery workspace has them; a public build must not require that archive.
 
 Install the resulting wheel in isolation and run from outside the source tree.
+Confirm the current source archive includes every tracked public script; the
+public-tree check enforces this for the current version. Install the archive
+separately and run its qualification scripts' help from outside the checkout.
+For a live-qualified harness, compare its archived bytes with the retained
+qualification source hash before publishing reproduction instructions.
 Check every installed help/resource, direct library versus CLI behavior, closed
 stdin, empty working directory and deterministic operation without model keys.
 Run the current reviewed Smart Tools conformance kit and record its revision and
