@@ -214,6 +214,30 @@ def serve_mcp(
     lib.serve_mcp(owner, state_root)
 
 
+@app.command("remote-call")
+def remote_call(
+    profile: Annotated[Path, typer.Option(help="Explicit private RemoteProfile JSON.")],
+    payload: Annotated[Path, typer.Option(help="Closed adapter operation JSON.")],
+    owner: Annotated[str, typer.Option(help="Current remote work owner.")],
+    timeout: Annotated[float, typer.Option(help="Response timeout in seconds, at most300.")] = 180,
+) -> None:
+    try:
+        value = json.loads(_read(payload))
+    except json.JSONDecodeError as error:
+        raise SandboxComputerError(
+            "invalid-input", "Invalid remote request JSON.", "Provide valid request JSON."
+        ) from error
+    _emit(lib.remote_call(lib.parse_remote_profile(_read(profile)), value, owner, timeout))
+
+
+@app.command("remote-serve")
+def remote_serve(
+    owner: Annotated[str, typer.Option(help="Owner bound for this SSH process.")],
+    state_root: Annotated[Path | None, typer.Option(help="Private state on the remote host.")] = None,
+) -> None:
+    lib.remote_serve(owner, state_root)
+
+
 @app.command()
 def policy(
     profile: Annotated[

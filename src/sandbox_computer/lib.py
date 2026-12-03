@@ -37,6 +37,25 @@ def adapter_call(payload: dict, owner: str, state_root: Path | None = None) -> d
     return adapter.call(payload, owner, state_root)
 
 
+def parse_remote_profile(content: str):
+    from sandbox_computer.capabilities.remote.remote import RemoteProfile
+    from sandbox_computer.core.parsing import parse_model
+
+    return parse_model(RemoteProfile, content, "RemoteProfile")
+
+
+def remote_call(profile, payload: dict, owner: str, timeout: float = 180) -> dict:
+    from sandbox_computer.capabilities.remote import remote
+
+    return remote.call(profile, payload, owner, timeout)
+
+
+def remote_serve(owner: str, state_root: Path | None = None) -> None:
+    from sandbox_computer.capabilities.remote import remote
+
+    remote.serve(owner, state_root)
+
+
 def serve_mcp(owner: str, state_root: Path | None = None) -> None:
     from sandbox_computer.capabilities.adapter import adapter
 

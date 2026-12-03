@@ -1,5 +1,11 @@
 # Changes
 
+## 0.18.0 — explicit trusted remote hosts (preview)
+
+- Route closed deterministic library calls through explicit SSH trust/key profiles with no inherited forwarding/proxy configuration.
+- Check exact SDK version and original persistent registry identity before state migration or guest dispatch; retain ownership, hard host scope, policy and no-replay errors.
+- Assess additional provider paths individually; add no automatic cloud spending, provider installation or cross-host RAM migration.
+
 ## 0.17.0 — diagnosis, checkpoints and one-shot schedules (preview)
 
 - Add metadata observation and explicit fixed read-only prepared Linux diagnosis, without repair or model calls.

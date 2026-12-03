@@ -4,7 +4,9 @@ A library and CLI for disposable guest computers, desktop installer checks and
 bounded agent experiments. Start from a protected baseline, use an independent
 instance, then discard it or keep a session where the provider supports it.
 
-**Early preview:** implementation and live qualification are in progress.
+**Early preview:** the [prioritized delivery](docs/backlog.md) is complete.
+Supported paths have configuration-specific evidence; broader
+platform and security qualification remain open.
 [Explore the project](https://bkrabach.github.io/amplifier-smart-tool-sandbox/)
 or read [dated evidence](docs/verification/README.md), [current work](docs/work.md) and
 [pull requests](https://github.com/bkrabach/amplifier-smart-tool-sandbox/pulls).
@@ -68,6 +70,8 @@ certification. The Linux probe is deliberately instrumented. See the dated
 - [Baseline evidence, private identity and maintenance](docs/baselines.md)
 - [Official source onboarding](docs/onboarding.md)
 - [Measurements](docs/measurements.md) and [reproducible live qualification](docs/live-qualification.md)
+- [Diagnosis, stopped checkpoints and one-shot schedules](docs/operations.md)
+- [Local MCP integration](docs/adapters.md), [trusted remote hosts](docs/remote.md) and [further provider assessment](docs/provider-assessment.md)
 - [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
 - [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
 - [Design and contracts](docs/contracts/README.md)
@@ -113,5 +117,3 @@ trademarks or logos is subject to and must follow
 [Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/legal/intellectualproperty/trademarks/usage/general).
 Use of Microsoft trademarks or logos in modified versions of this project must not cause confusion or imply Microsoft sponsorship.
 Any use of third-party trademarks or logos are subject to those third-party's policies.
-
-Optional harness integrations: [local MCP setup and trust boundary](docs/adapters.md).

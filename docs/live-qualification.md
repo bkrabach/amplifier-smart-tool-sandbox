@@ -154,3 +154,38 @@ checkpoint then reconcile the schedule without new capture. Retain useful failur
 and private images, explicitly destroy only owned test guests, and rehash protected
 originals. Ordinary production use never injects process termination. See [dated
 evidence](verification/operations.json) and [usage](operations.md).
+
+## Explicit trusted remote hosts
+
+Install matching release wheels on caller and already trusted destination. Set up
+an independently verified SSH key/trust file and persistent inventory host ID;
+keep real profiles, addresses and outputs private. Record original protected
+baseline hashes and confirm there is no other owned trial guest. Compare remote
+inventory/policy with the destination's ordinary installed library. A separate
+empty private registry can qualify discovery without opening an older runtime.
+
+Use a valid incorrect test host key, wrong registry pin and wrong protocol SDK
+version; each must refuse before guest dispatch. For an independent no-write
+check, hash the database bytes directly, without constructing Store in the hash
+helper itself. Preserve hard request host_ids and verify wrong-host selection
+refuses without routing elsewhere. Explicitly approve eligible/no-charge existing
+fixture media; no provider or media install is part of transport qualification.
+
+For actual lost response, a qualification-only executable on the trusted account
+can call ordinary remote.serve after wrapping lib.adapter_call: call the original
+once, then os._exit before its returned result is framed. Point a separate explicit
+profile at that owned wrapper. First launch must complete; caller receives a named
+transport failure. Independently inspect the deterministic planned instance on
+the same host. Only after finding the exact running identity, retry identical
+launch through the normal installed executable; exactly one instance must remain.
+Never generalize launch identity retry to arbitrary execute. The wrapper is not
+a product API, deployment service or automatic crash-injection path.
+
+Check wrong owner/stale generation, then a harmless fsynced guest disk proof with
+independent destination-library byte verification. Inspect actual interface types,
+flags, addresses and routes; inactive software tunnels are not physical NICs.
+Suspend/resume must retain boot/RAM-only proof while releasing the provider; an
+explicit cold restart keeps disk but loses RAM-only proof. Explicitly destroy only
+the trial guest. Rehash protected originals with durable per-image progress; large
+read-only verification must not become an invented pass when a caller times out.
+Retain failures and original receipts privately. See [dated evidence](verification/remote.json).

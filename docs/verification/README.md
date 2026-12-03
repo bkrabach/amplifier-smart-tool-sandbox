@@ -18,6 +18,7 @@ host. A successful command channel is not a rendered desktop or application test
 | [Baselines](baselines.json) | Instance-scoped identity/inventory, private comparisons and protected cleanup |
 | [Onboarding](onboarding.json) | Official prepared cloud source, importer death, identity and request connection |
 | [Platforms](platforms.json) | Actual x86-on-ARM CPU emulation and individual unavailable-path assessments |
+| [Trusted remote hosts](remote.json) | Explicit pinned SSH routing, actual lost response and original host scope; configuration-specific Linux lifecycle/macOS discovery |
 | [Prepared operations](operations.json) | Fixed diagnosis, actual lease-expired scheduling, caller-death checkpoint recovery and fresh clone proof |
 | [Adapters](adapters.json) | Optional official MCP stdio, closed request scope and installed real guest roundtrip |
 | [Measurements](measurements.json), [reproducibility](reproducibility.json) | Repeated measurement configurations, independently reviewed desktop frames and public actual-interruption/display harnesses |

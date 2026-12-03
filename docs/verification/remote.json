@@ -1,0 +1,31 @@
+{
+  "release": "0.18.0",
+  "observed_at": "2026-12-02",
+  "status": "installed-live-checked",
+  "configuration": "Linux ARM64 caller to Linux x86-64 QEMU10.2.3/KVM, prepared512MiB instrumented Linux guest; separate macOS ARM64 discovery-only destination",
+  "verified": [
+    "Pinned OpenSSH key, registry identity and exact version refusals before domain effects; direct database hash independently unchanged",
+    "Original remote host identity and hard request host scope preserved",
+    "Actual remote launch completes before qualification-only remote process exits without response; independent inspection finds same running instance; explicit stable launch retry reuses it",
+    "Guest disk write independently checked; wrong owner and stale generation refused",
+    "Guest interface observations show no physical/external device/address/route; one inactive software IPIP tunnel is disclosed",
+    "Remote suspend/resume retains boot/RAM proof and releases provider process; explicit cold restart retains disk proof and loses RAM-only proof",
+    "Explicit remote test guest cleanup",
+    "macOS installed SSH inventory and deterministic policy through an isolated empty registry; no VM or existing runtime registry access; free-space floor retained",
+    "Durable full verification of all17 protected destination baseline revisions completed in229.65seconds; no new test VMs remained",
+    "SSH trust/key paths containing environment, tilde, percent or other expansion tokens refuse before connection"
+  ],
+  "retained_findings": [
+    "The first independent hash helper itself initialized Store bookkeeping before reading. It was corrected to hash directly before Store construction; the negative handshake check then passed. No launch had been attempted.",
+    "An overly strict loopback-only assertion repeated a previously documented fixture assumption; same retained guest was checked for actual down software-tunnel type and absence of physical device, external addresses and routes. No launch/write replay.",
+    "The initial independent full-image hash helper outlasted its caller timeout. A durable per-image verifier supplies the final gate; no pass is inferred from timeout.",
+    "macOS package-network download failed; existing exact offline wheels installed the base package without changing host networking or providers."
+  ],
+  "limits": [
+    "Trusted SSH account interface; no untrusted tenant authentication, hostile-host/DoS containment or cross-host RAM migration",
+    "Transport loss is uncertain; no automatic host failover or command replay",
+    "Guest lifecycle qualification is the stated Linux fixture only; macOS destination is discovery-only",
+    "Incus/libvirt/WHPX/Hyper-V and other provider paths remain separately assessed, unimplemented or unavailable as documented"
+  ],
+  "automated_tests": 325
+}

@@ -1,7 +1,7 @@
 ---
 smart_tool_format: 1
 name: sandbox-computer
-version: 0.17.0
+version: 0.18.0
 description: Manage isolated guest computers and bounded model-driven experiments
 use_cases:
   - Test installers and guest commands in independently cloned computers
@@ -12,6 +12,10 @@ platforms:
   - macos
   - windows
 requires:
+  - name: OpenSSH client and explicit trusted host
+    purpose: Optional pinned remote library calls with matching installed releases
+    install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/remote.md
+    optional: true
   - name: Optional MCP extra
     purpose: Trusted local stdio harness integration only
     install: https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/adapters.md
