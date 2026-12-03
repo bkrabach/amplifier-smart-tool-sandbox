@@ -12,7 +12,7 @@ Delegated by the user as part of completing the repository and its GitHub Pages 
 
 ## Users
 
-The project owner's team needs an approachable early preview while implementation continues. Developers and agents need installation instructions, real examples and clear evidence of current limitations.
+Average information workers and the project owner's team need to understand which test computer fits their task, what setup involves and what has actually passed. The current command-line preview requires technical familiarity or help from a teammate. Developers and agents need separate precise references.
 
 ## Product Purpose
 
@@ -28,11 +28,11 @@ Current preview includes optional local MCP integration, explicit trusted SSH ro
 
 ## Evidence on Hand
 
-Live Linux KVM continuity/network/staging/recovery, Ubuntu desktop and prepared cloud journeys, Apple Silicon macOS Firefox GUI/signature checks, Windows x86-64 installation/7-Zip repair, x86 CPU emulation on ARM and independently checked model tasks. Native Windows Sandbox's bounded retry is complete and automatic lifecycle remains unqualified. No testimonials, broad compatibility guarantee or production security claim.
+Live Linux KVM continuity/network/staging/recovery, Ubuntu desktop and prepared cloud journeys, Apple Silicon macOS Firefox GUI/signature checks, Windows x86-64 installation/7-Zip repair, x86 CPU emulation on ARM and independently checked model tasks. Built-in Windows Sandbox has repeated managed desktop lifecycle evidence on one Windows x64 configuration; broader isolation, interruption and reboot recovery remain unverified. No testimonials, broad compatibility guarantee or production security claim.
 
 ## Product Principles
 
 - Separate declared requirements from observed behavior.
 - Preserve first-boot, minimally onboarded and prepared baseline distinctions.
-- Fail explicitly when a provider cannot enforce the requested policy.
+- Fail explicitly when a engine cannot enforce the requested policy.
 - Keep host files, credentials and privileged interfaces outside guests.

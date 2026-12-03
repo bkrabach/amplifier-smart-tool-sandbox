@@ -1,6 +1,6 @@
 # Synthetic selection example
 
-Every host, provider, release and baseline in `test-inventory.json` is synthetic.
+Every host, engine, release and baseline in `test-inventory.json` is synthetic.
 The licensing and restriction flags are test inputs, not observations about real
 software. None of these entries can be provisioned.
 

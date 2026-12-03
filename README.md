@@ -1,100 +1,74 @@
 # Sandbox Computer
 
-A library and CLI for disposable guest computers, desktop installer checks and
-bounded agent experiments. Start from a protected baseline, use an independent
-instance, then discard it or keep a session where the provider supports it.
+Try software in a separate test computer. Keep a failed install to investigate,
+reuse a useful starting image, or discard the test copy when you are done.
+Supported options can also save your open session for later.
 
-**Early preview:** the [prioritized delivery](docs/backlog.md) is complete.
-Supported paths have configuration-specific evidence; broader
-platform and security qualification remain open.
-[Explore the project](https://bkrabach.github.io/amplifier-smart-tool-sandbox/)
-or read [dated evidence](docs/verification/README.md), [current work](docs/work.md) and
-[pull requests](https://github.com/bkrabach/amplifier-smart-tool-sandbox/pulls).
+**Early command-line preview.** Setup currently needs Python and VM software;
+there is no graphical setup app yet. Work with a technical teammate if needed.
 
-## Try the preview
+[See the preview](https://bkrabach.github.io/amplifier-smart-tool-sandbox/) ·
+[Plan your first test](docs/getting-started.md) · [Compare all options](docs/options.md)
 
-Python 3.13+ and [uv](https://docs.astral.sh/uv/) are required.
+## What can I use?
+
+| Your computer | Test computer | What has passed |
+|---|---|---|
+| Eligible Windows x64 | Built-in Windows Sandbox | **Desktop lifecycle verified:** repeated open, connect, check, close and reopen on one configuration. Broader isolation and recovery checks remain open. |
+| Apple Silicon Mac | macOS through Tart | Desktop setup, Firefox, independent copies and saved sessions |
+| Linux x86-64 | Ubuntu or Windows x86-64 through QEMU/KVM | Desktop installation, real software install failure/repair and reusable prepared copies; separate session checks |
+| Linux ARM64 | Linux through QEMU/KVM | Prepared command-line work, file transfer, saved sessions and three interrupted-save recovery cases |
+| Linux ARM64 | Emulated x86-64 Linux through QEMU/TCG | Command-line CPU/disk/session checks; no emulated desktop claim |
+
+Each result applies to the recorded setup. It does not certify every application,
+computer or security threat. [The comparison](docs/options.md) includes remaining
+checks, hardware/media dependencies and options still awaiting implementation.
+[Dated records](docs/verification/README.md) retain successful and failed trials.
+
+## Inspect the preview
+
+With [Python 3.13+](https://www.python.org/downloads/) and
+[uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
 uv tool install git+https://github.com/bkrabach/amplifier-smart-tool-sandbox
 sandbox-computer discover
+sandbox-computer engines
 sandbox-computer --help
-sandbox-computer providers
 ```
 
-Discovery and deterministic validation require no model credentials. `providers`
-reports installed adapters; it does not install a provider or certify a guest.
-QEMU/Tart operations currently need Linux or macOS and separately installed
-providers. Model-backed commands require the `openai` extra and authorized API
-credentials. They may incur your provider's normal API charges.
+These commands need no AI account and create no test computer. `engines` reports
+available VM software and limits. [VM engines and OS media](docs/engines.md) are
+separate setup requirements; Windows Sandbox has its own [setup guide](docs/windows-sandbox.md).
 
-From a checkout, try the explicitly synthetic selection example:
+## Prepare, test, finish
 
-```bash
-uv sync --frozen
-uv run sandbox-computer validate --request examples/request.json --inventory examples/test-inventory.json
-```
+Choose a clean starting image for new-user installation checks, or a prepared one
+for repeat work. Commands call this protected image a **baseline**, and each test
+copy an **instance**. The [first-test guide](docs/getting-started.md) explains the choices;
+the [CLI walkthrough](docs/02-cli.md#request-to-local-environment) covers setup.
 
-## From a request to a local environment
+Keep a failed test, discard the copy, or save the open session on a supported path.
+Stopping keeps the disk and boots again later. Saving also preserves running memory
+and frees the engine's running resources. Windows Sandbox discards its session
+when closed and cannot save it for later.
 
-Local `inventory`, `baseline-approve`, `select` and `launch` now connect requests
-to owned environments: explicit eligibility and resource checks, with one durable selected
-revision per launch operation. See [the CLI walkthrough](docs/02-cli.md#request-to-local-environment)
-and [the prioritized backlog](docs/backlog.md). Graphical connection and OS
-desktop readiness remain separate observations.
+Test computers start offline. A limited [web-access path](docs/network.md) is available
+for specially prepared Linux images. Host folders and credentials are not shared
+through these connections. Read the [security limits](SECURITY.md) before experiments.
+Optional [AI-assisted tasks](docs/tasks.md) need your AI provider account and may incur
+normal API charges.
 
-## What works today
+## Go further
 
-| Path | Observed result | Remaining evidence |
-|---|---|---|
-| Linux ARM64 / KVM | Process/RAM continuity, caller-death recovery, cold restart, independent clone, bounded staging, negative network/path/ownership checks | Full interruption matrix and malicious-guest escape resistance |
-| Linux x86-64 / KVM | Probe continuity/cleanup plus official Ubuntu desktop install, real package failure/repair and captured clone | Application journeys and wider recovery |
-| Linux ARM64 host / x86-64 TCG | Actual x86 CPU, disk checks, saved process/RAM, cold restart and cleanup | Instrumented Linux fixture only; no emulated desktop/Windows claim |
-| Apple Silicon / Tart | Actual desktop, Firefox signing/GUI fixture, retained CLI failure, prepared clone, saved process/RAM and resource release | Broader applications and recovery cases |
-| Windows x86-64 / KVM | Actual installed desktop, ready TPM, 7-Zip privilege failure/repair/round trip and prepared clone; RAM continuity | Broader applications and recovery; expired evaluation watermark observed |
-| Built-in Windows Sandbox | Repeated managed restricted desktops, guest checks, stable retries and close/reopen on one host | Broader policy/interruption coverage; earlier client failures retained. [Experimental provider and manual path](docs/windows-sandbox.md) |
-| Model planning and guest agent | Real validated plan, independently checked guest task, cancellation/steering and adversarial-plan tests | Broader tasks and recovery coverage |
+[All guides](docs/README.md) · [Python library](docs/01-library.md) ·
+[CLI reference](docs/02-cli.md) · [Current work](docs/work.md) ·
+[Maintenance](docs/maintenance.md) · [Terminology compatibility](docs/terminology.md)
 
-These are narrow observations, not a general compatibility or containment
-certification. The Linux probe is deliberately instrumented. See the dated
-[initial evidence](docs/verification/preview.json) and
-[desktop/readiness results](docs/verification/desktop-native.json) and
-[real application journeys](docs/verification/applications.json).
-
-## How to use it
-
-- [Library reference](docs/01-library.md) and [CLI reference](docs/02-cli.md)
-- [Providers and prerequisites](docs/providers.md) and [platform assessment](docs/platform-assessment.md)
-- [Built-in Windows Sandbox](docs/windows-sandbox.md)
-- [Ownership leases and accepted handoff](docs/ownership.md)
-- [Baseline evidence, private identity and maintenance](docs/baselines.md)
-- [Official source onboarding](docs/onboarding.md)
-- [Measurements](docs/measurements.md) and [reproducible live qualification](docs/live-qualification.md)
-- [Diagnosis, stopped checkpoints and one-shot schedules](docs/operations.md)
-- [Local MCP integration](docs/adapters.md), [trusted remote hosts](docs/remote.md) and [further provider assessment](docs/provider-assessment.md)
-- [Durable tasks and cancellation](docs/tasks.md), [prepared guest worker](docs/guest-worker.md)
-- [Task profiles and authority](docs/profiles.md) and [atomic file staging](docs/staging.md)
-- [Design and contracts](docs/contracts/README.md)
-- [Development and verification](CONTRIBUTING.md), [maintenance policy](docs/maintenance.md) and [release procedure](docs/releasing.md)
-
-The library owns every capability. `sandbox-computer COMMAND --help` prints its
-packaged instructions; `-h` prints terse arguments. Results are JSON. Failures
-carry a named code, explanation and remedy. No command silently substitutes a
-weaker provider, translated architecture or ordinary NAT for a hard requirement.
-
-Offline networking is the default. An explicit [restricted Internet path](docs/network.md)
-is available for prepared Linux QEMU guests through a checked SOCKS5 web proxy.
-Guests get no host workspace mounts,
-forwarded credentials, clipboard integration or privileged host devices through
-these adapters. Exported data goes to private staging and is never automatically
-run or applied on the host by this tool. These are implementation boundaries under active
-verification; read [SECURITY.md](SECURITY.md) before experimenting.
-
-Explicit installer and automation profiles are available; stronger hostile-guest
-containment remains unavailable. Atomic staging now requires a declared prepared
-Linux Python3/QGA runtime, accepts files up to 4 MiB and never overwrites a guest
-target. Other guests fail explicitly. Existing private registries upgrade to
-format 8 after backup; do not open upgraded state with 0.11 or earlier.
+The library owns behavior and help; the CLI and optional integrations delegate to
+it. Results are JSON, and failures include an explanation and remedy. Current APIs
+may change between previews. Legacy names and saved-work identities remain supported
+as described in the compatibility guide.
 
 ## Contributing
 

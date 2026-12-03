@@ -96,7 +96,7 @@ def _record(store, record):
 
 def _spec(record, spec):
     if (
-        spec.provider != "qemu"
+        spec.engine != "qemu"
         or spec.guest_os != "linux"
         or spec.architecture != record.architecture
         or spec.release != record.release
@@ -111,7 +111,7 @@ def _spec(record, spec):
         or spec.cdrom
         or spec.tpm
         or spec.tpm_state
-        or spec.provider_image
+        or spec.engine_image
         or spec.desktop
         or spec.network_proxy
     ):
@@ -124,7 +124,7 @@ def _spec(record, spec):
         _error(
             "source-preparation-required",
             "Guest helper declarations need explicit private preparation media and disclosure.",
-            "Supply your reviewed read-only seed and deviations, or leave guest helpers false. Onboarding never installs providers or prepares a guest implicitly.",
+            "Supply your reviewed read-only seed and deviations, or leave guest helpers false. Onboarding never installs engines or prepares a guest implicitly.",
         )
     hashes = {}
     for name in ("firmware", "firmware_vars", "answer_iso"):
@@ -215,7 +215,7 @@ def onboard(
                 {
                     "record": record.model_dump(mode="json"),
                     "name": name,
-                    "spec": spec.model_dump(mode="json"),
+                    "spec": spec.model_dump(mode="json", by_alias=True),
                     "input_hashes": inputs,
                     "license_eligible": license_eligible,
                     "no_charge": no_charge,
@@ -259,13 +259,13 @@ def onboard(
                     "Reviewed optional seed/configuration; no host credentials",
                     "Explicit clone boot and guest identity qualification before observed-instance requests",
                 ],
-                "effects": "Apply downloads verified official media and imports a protected private prepared server disk. It does not boot a VM, install host providers or imply desktop readiness.",
+                "effects": "Apply downloads verified official media and imports a protected private prepared server disk. It does not boot a VM, install host engines or imply desktop readiness.",
             }
         if license_eligible is not True or no_charge is not True or not rationale.strip() or len(rationale) > 4096:
             _error(
                 "onboarding-license-required",
                 "Explicit eligible intended use, no-charge and a bounded rationale are required before download/import.",
-                "Review provider/guest/media terms; no license or provider cost is inferred.",
+                "Review engine/guest/media terms; no license or engine cost is inferred.",
             )
         if previous:
             data = previous[1]

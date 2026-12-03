@@ -8,6 +8,6 @@ Arguments: OBJECTIVE (1-16384 characters), --task-id (lowercase managed identity
 sandbox-computer task-create "Inspect the prepared guest" --task-id check-001 --instance-id INSTANCE --owner me
 ```
 
-Returns the saved task as JSON. Creation requires no model credentials. It pins current owner/generation; an ownership or provider-generation change fences subsequent execution. History and model content remain private. Creating a task never runs it: use task-run explicitly. Named errors on stderr exit 1, invocation errors exit 2. Read task-control and task-run help before continuation.
+Returns the saved task as JSON. Creation requires no model credentials. It pins current owner/generation; an ownership or engine-generation change fences subsequent execution. History and model content remain private. Creating a task never runs it: use task-run explicitly. Named errors on stderr exit 1, invocation errors exit 2. Read task-control and task-run help before continuation.
 
 `--generation`: Explicit current instance generation; required for effects/task creation when a coordination lease is active. Historical reads remain available after expiry.

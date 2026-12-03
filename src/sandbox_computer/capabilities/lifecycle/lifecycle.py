@@ -13,23 +13,23 @@ import time
 import uuid
 
 from sandbox_computer.capabilities.policy.policy import require_profile
-from sandbox_computer.providers import network as network_policy
-from sandbox_computer.providers.qemu import QemuProvider, _run
-from sandbox_computer.providers.tart import TartProvider
+from sandbox_computer.engines import network as network_policy
+from sandbox_computer.engines.qemu import QemuEngine, _run
+from sandbox_computer.engines.tart import TartEngine
 from sandbox_computer.runtime import process
-from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ManagedBaseline, ManagedInstance, ProviderFacts
+from sandbox_computer.runtime.models import BootSpec, EngineFacts, ExecutionResult, ManagedBaseline, ManagedInstance
 from sandbox_computer.runtime.store import Store, checked_id, digest, identity_for, now
 from sandbox_computer.schemas import SandboxComputerError
 
 
-def provider_facts(state_root: Path | None = None) -> list[ProviderFacts]:
-    from sandbox_computer.capabilities.windows_sandbox.windows_sandbox import WindowsSandboxProvider
+def engine_facts(state_root: Path | None = None) -> list[EngineFacts]:
+    from sandbox_computer.capabilities.windows_sandbox.windows_sandbox import WindowsSandboxEngine
 
-    native = WindowsSandboxProvider().facts()
+    native = WindowsSandboxEngine().facts()
     if platform.system() == "Windows":
         return [native]
     store = Store(state_root)
-    return [QemuProvider(store.root).facts(), TartProvider(store.root).facts(), native]
+    return [QemuEngine(store.root).facts(), TartEngine(store.root).facts(), native]
 
 
 def import_baseline(
@@ -56,7 +56,7 @@ def import_baseline(
         path.mkdir(mode=0o700)
         copied: dict[str, object] = {}
         try:
-            if spec.provider == "qemu":
+            if spec.engine == "qemu":
                 if spec.disk is not None:
                     _regular(spec.disk)
                     try:
@@ -71,7 +71,7 @@ def import_baseline(
                         raise SandboxComputerError(
                             "invalid-image-information",
                             "Image information is malformed.",
-                            "Inspect the retained import and provider version before retrying.",
+                            "Inspect the retained import and engine version before retrying.",
                         ) from error
                     if details.get("backing-filename") or "data-file" in json.dumps(details.get("format-specific", {})):
                         raise SandboxComputerError(
@@ -124,7 +124,7 @@ def import_baseline(
                     shutil.copytree(spec.tpm_state, path / "tpm")
                     copied["tpm_state"] = path / "tpm"
             else:
-                if not spec.provider_image:
+                if not spec.engine_image:
                     raise SandboxComputerError(
                         "missing-provider-image",
                         "Tart import needs an explicit image identity.",
@@ -144,13 +144,13 @@ def import_baseline(
                         shutil.copyfile(source, destination)
                         copied[name] = destination
                 image = f"base-{identity}-r{revision}"
-                TartProvider(store.root).clone_image(spec.provider_image, image)
-                copied["provider_image"] = image
+                TartEngine(store.root).clone_image(spec.engine_image, image)
+                copied["engine_image"] = image
             updated = spec.model_copy(update=copied)
             hashes = {}
-            if updated.provider == "tart":
-                assert updated.provider_image is not None
-                for name, file in TartProvider(store.root).artifacts(updated.provider_image).items():
+            if updated.engine == "tart":
+                assert updated.engine_image is not None
+                for name, file in TartEngine(store.root).artifacts(updated.engine_image).items():
                     hashes["tart/" + name] = digest(file)
                     # Tart copies file modes before rewriting the destination's
                     # identity. Read-only source modes therefore break cloning.
@@ -177,7 +177,7 @@ def import_baseline(
             store.save_baseline(baseline)
             return baseline
         except Exception:
-            # Retain uncertain provider effects and input provenance for inspection rather than retrying effects.
+            # Retain uncertain engine effects and input provenance for inspection rather than retrying effects.
             (path / "failed-import.json").write_text(spec.model_dump_json(indent=2))
             raise
 
@@ -192,9 +192,9 @@ def create_macos(identity: str, ipsw: str = "latest", state_root: Path | None = 
                 "At least 40 GiB of free space is required for a fresh macOS restore.",
                 "Use a larger private state volume; no existing images or other files are removed.",
             )
-        TartProvider(store.root).create_macos("source-" + identity, ipsw)
+        TartEngine(store.root).create_macos("source-" + identity, ipsw)
         return {
-            "provider_image": "source-" + identity,
+            "engine_image": "source-" + identity,
             "fidelity": "first-boot",
             "source": ipsw,
             "verification": "restored-image-only; onboard and verify before a minimally-onboarded capture",
@@ -216,14 +216,14 @@ def _verify_baseline(store: Store, baseline: ManagedBaseline) -> None:
             "Restore the recorded immutable baseline revision.",
         )
     tart_artifacts = {}
-    if baseline.spec.provider == "tart":
-        if not baseline.sha256 or baseline.spec.provider_image is None:
+    if baseline.spec.engine == "tart":
+        if not baseline.sha256 or baseline.spec.engine_image is None:
             raise SandboxComputerError(
                 "unsealed-baseline",
                 "This older Tart baseline has no protected artifact hashes.",
                 "Import a new revision before booting or cloning it.",
             )
-        tart_artifacts = TartProvider(store.root).artifacts(baseline.spec.provider_image)
+        tart_artifacts = TartEngine(store.root).artifacts(baseline.spec.engine_image)
     for name, expected in baseline.sha256.items():
         file = tart_artifacts[name.removeprefix("tart/")] if name.startswith("tart/") else root / name
         if file.is_symlink() or not file.is_file() or digest(file) != expected:
@@ -312,7 +312,7 @@ def _clone_instance(
             )
         chosen_profile = require_profile(profile, baseline.spec, network)
         if network == "internet-only" and (
-            baseline.spec.provider != "qemu"
+            baseline.spec.engine != "qemu"
             or baseline.spec.guest_os != "linux"
             or not baseline.spec.guest_agent
             or not baseline.spec.network_proxy
@@ -321,7 +321,7 @@ def _clone_instance(
             raise SandboxComputerError(
                 "unsupported-policy",
                 "Restricted Internet requires a disclosed prepared Linux Python3/QGA proxy baseline on Linux QEMU.",
-                "Use that supported path or explicitly request offline networking; no provider or policy fallback occurs.",
+                "Use that supported path or explicitly request offline networking; no engine or policy fallback occurs.",
             )
         _verify_baseline(store, baseline)
         value = ManagedInstance(
@@ -340,8 +340,8 @@ def _clone_instance(
         store.save_instance(value, fingerprint)
         try:
             directory = store.create_directory(identity)
-            if baseline.spec.provider == "qemu":
-                QemuProvider(store.root).clone(baseline.spec.disk, directory / "disk.qcow2", baseline.spec.disk_size_gb)
+            if baseline.spec.engine == "qemu":
+                QemuEngine(store.root).clone(baseline.spec.disk, directory / "disk.qcow2", baseline.spec.disk_size_gb)
                 if baseline.spec.firmware_vars:
                     shutil.copyfile(baseline.spec.firmware_vars, directory / "firmware-vars")
                 if baseline.spec.tpm_state:
@@ -350,15 +350,15 @@ def _clone_instance(
                         if artifact.is_file():
                             artifact.chmod(0o600)
             else:
-                source_image = baseline.spec.provider_image
+                source_image = baseline.spec.engine_image
                 if source_image is None:
                     raise SandboxComputerError(
                         "invalid-baseline",
                         "The Tart baseline has no image identity.",
                         "Import a valid baseline revision.",
                     )
-                TartProvider(store.root).clone_image(source_image, identity)
-                for artifact in TartProvider(store.root).artifacts(identity).values():
+                TartEngine(store.root).clone_image(source_image, identity)
+                for artifact in TartEngine(store.root).artifacts(identity).values():
                     artifact.chmod(0o600)
             value = value.model_copy(update={"state": "stopped", "updated_at": now()})
             store.save_instance(value)
@@ -390,8 +390,8 @@ def _inspect(store: Store, value: ManagedInstance) -> ManagedInstance:
         )
     store.directory(value.id)
     baseline = store.baseline(value.baseline_id, value.baseline_revision)
-    provider = _provider(store, baseline.spec)
-    actual = provider.status(value.id)
+    engine = _engine(store, baseline.spec)
+    actual = engine.status(value.id)
     directory = store.directory(value.id)
     if (directory / "session.partial").exists():
         return value.model_copy(
@@ -399,7 +399,7 @@ def _inspect(store: Store, value: ManagedInstance) -> ManagedInstance:
         )
     if actual == "unreachable" and value.pid is not None and _process_alive(value.pid, value.process_identity):
         return value.model_copy(
-            update={"state": "unknown", "error": "Recorded provider is alive without a reliable control channel"}
+            update={"state": "unknown", "error": "Recorded engine is alive without a reliable control channel"}
         )
     if actual == "unreachable" and (directory / "session.bin").exists():
         return value.model_copy(update={"state": "suspended"})
@@ -447,7 +447,7 @@ def mutate(
         directory = store.directory(identity)
 
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
-        provider = _provider(store, baseline.spec)
+        engine = _engine(store, baseline.spec)
         actual = _inspect(store, value)
         try:
             if action in ("start", "resume"):
@@ -462,19 +462,19 @@ def mutate(
                 value = _begin(store, value, action, actual.state)
                 store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
                 options = {"policy": value.network} if value.network != "none" else {}
-                pid = provider.start(identity, directory, baseline.spec, resume=action == "resume", **options)
+                pid = engine.start(identity, directory, baseline.spec, resume=action == "resume", **options)
                 value = value.model_copy(
                     update={"pid": pid, "process_identity": _process_identity(pid), "state": "running", "error": None}
                 )
                 store.save_instance(value)
-                if baseline.spec.guest_agent and baseline.spec.provider == "qemu":
-                    QemuProvider(store.root).wait_agent(identity)
+                if baseline.spec.guest_agent and baseline.spec.engine == "qemu":
+                    QemuEngine(store.root).wait_agent(identity)
                     value = value.model_copy(update={"connection": {"readiness": "guest-agent-ready"}})
                 if baseline.spec.desktop:
                     connection = (
-                        provider.desktop(identity, directory)
-                        if baseline.spec.provider == "tart"
-                        else provider.desktop(identity)
+                        engine.desktop(identity, directory)
+                        if baseline.spec.engine == "tart"
+                        else engine.desktop(identity)
                     )
                     value = value.model_copy(update={"connection": connection})
                 if value.network == "internet-only":
@@ -482,11 +482,11 @@ def mutate(
                         update={
                             "connection": {
                                 **value.connection,
-                                **network_policy.prepare_guest(provider, identity),
+                                **network_policy.prepare_guest(engine, identity),
                             }
                         }
                     )
-                if action == "resume" and baseline.spec.provider == "qemu":
+                if action == "resume" and baseline.spec.engine == "qemu":
                     (directory / "session.bin").unlink(missing_ok=True)
                     (directory / "session.json").unlink(missing_ok=True)
             elif action == "suspend":
@@ -498,8 +498,8 @@ def mutate(
                     )
                 value = _begin(store, value, action, actual.state)
                 if value.network == "internet-only":
-                    network_policy.quiesce_guest(provider, identity, value.connection)
-                provider.suspend(identity, directory, baseline.spec)
+                    network_policy.quiesce_guest(engine, identity, value.connection)
+                engine.suspend(identity, directory, baseline.spec)
                 _wait_released(value)
                 network_policy.stop(directory, identity)
                 value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
@@ -510,14 +510,14 @@ def mutate(
                         f"Stop requires running, observed {actual.state}.",
                         "Inspect the instance; saved running state is never discarded implicitly.",
                     )
-                if baseline.spec.provider == "tart" and not force:
+                if baseline.spec.engine == "tart" and not force:
                     raise SandboxComputerError(
                         "unsupported-operation",
                         "Uninstrumented Tart guests require shutdown inside the guest.",
                         "Use the desktop or an explicit force stop.",
                     )
                 value = _begin(store, value, action, actual.state)
-                provider.stop(identity, force=force)
+                engine.stop(identity, force=force)
                 _wait_released(value)
                 network_policy.stop(directory, identity)
                 value = value.model_copy(update={"state": "stopped", "pid": None, "process_identity": None})
@@ -527,8 +527,8 @@ def mutate(
                 elif value.retention == "park" and actual.state == "running":
                     value = _begin(store, value, "suspend", actual.state)
                     if value.network == "internet-only":
-                        network_policy.quiesce_guest(provider, identity, value.connection)
-                    provider.suspend(identity, directory, baseline.spec)
+                        network_policy.quiesce_guest(engine, identity, value.connection)
+                    engine.suspend(identity, directory, baseline.spec)
                     _wait_released(value)
                     network_policy.stop(directory, identity)
                     value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
@@ -570,24 +570,24 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
     if value.state == "destroyed":
         return value
     directory = store.directory(value.id)
-    provider = _provider(store, baseline.spec)
-    state = provider.status(value.id)
+    engine = _engine(store, baseline.spec)
+    state = engine.status(value.id)
     value = _begin(store, value, "destroy", value.state)
     if state in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
         if value.pid is None or value.process_identity is None or not _process_alive(value.pid, value.process_identity):
             raise SandboxComputerError(
                 "operation-recovery-required",
-                "A provider is reachable but its process identity was not committed.",
+                "An engine is reachable but its process identity was not committed.",
                 "Reconcile the retained process before deletion; resource release cannot yet be verified.",
             )
         recorded = process.verified(directory, "provider-process.json", value.id)
         if recorded is not None and (recorded["pid"] != value.pid or recorded["identity"] != value.process_identity):
             raise SandboxComputerError(
                 "operation-recovery-required",
-                "The reachable provider differs from the committed process.",
+                "The reachable engine differs from the committed process.",
                 "Reconcile its identity before deletion; no stopped-process receipt is accepted for a live VM.",
             )
-        provider.stop(value.id, force=True)
+        engine.stop(value.id, force=True)
         _wait_released(value)
     elif value.pid is not None and _process_alive(value.pid, value.process_identity):
         raise SandboxComputerError(
@@ -595,8 +595,8 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
             "The recorded process is alive but its control channel is unavailable.",
             "Reconcile it before destroy; no process is killed by an unverified PID.",
         )
-    if baseline.spec.provider == "tart":
-        TartProvider(store.root).destroy(value.id)
+    if baseline.spec.engine == "tart":
+        TartEngine(store.root).destroy(value.id)
     else:
         process.stop_verified(directory, "tpm-process.json", value.id)
         network_policy.stop(directory, value.id)
@@ -616,7 +616,7 @@ def _destroy(store: Store, value: ManagedInstance, baseline: ManagedBaseline) ->
     except OSError as error:
         raise SandboxComputerError(
             "destroy-incomplete",
-            "Provider resources stopped but owned storage removal did not complete.",
+            "Engine resources stopped but owned storage removal did not complete.",
             "Inspect recovery and explicitly discard the remaining instance; deletion is not replayed automatically.",
         ) from error
     if directory.exists():
@@ -677,7 +677,7 @@ def execute(
                 "Guest execution requires a running instance.",
                 "Inspect and explicitly start or resume it.",
             )
-        return _provider(store, baseline.spec).execute(identity, argv, timeout)
+        return _engine(store, baseline.spec).execute(identity, argv, timeout)
 
 
 def desktop(identity: str, state_root: Path | None = None) -> dict[str, str]:
@@ -690,11 +690,11 @@ def desktop(identity: str, state_root: Path | None = None) -> dict[str, str]:
             "This baseline does not declare a desktop.",
             "Use a graphical baseline; an unverified display is not substituted.",
         )
-    provider = _provider(store, baseline.spec)
+    engine = _engine(store, baseline.spec)
     return (
-        provider.desktop(identity, store.directory(identity))
-        if baseline.spec.provider == "tart"
-        else provider.desktop(identity)
+        engine.desktop(identity, store.directory(identity))
+        if baseline.spec.engine == "tart"
+        else engine.desktop(identity)
     )
 
 
@@ -762,10 +762,10 @@ def _capture_baseline(
             ],
         }
     )
-    if previous.spec.provider == "tart":
+    if previous.spec.engine == "tart":
         return import_baseline(
             baseline_id,
-            captured_spec.model_copy(update={"provider_image": value.id}),
+            captured_spec.model_copy(update={"engine_image": value.id}),
             store.root,
             source_instance_id=value.id,
             capture_id=token,
@@ -837,8 +837,8 @@ def _owned(
     return value
 
 
-def _provider(store: Store, spec: BootSpec):
-    return QemuProvider(store.root) if spec.provider == "qemu" else TartProvider(store.root)
+def _engine(store: Store, spec: BootSpec):
+    return QemuEngine(store.root) if spec.engine == "qemu" else TartEngine(store.root)
 
 
 def _regular(path: Path) -> None:
@@ -883,7 +883,7 @@ def _wait_released(value: ManagedInstance) -> None:
         if time.monotonic() >= deadline:
             raise SandboxComputerError(
                 "resource-release-unverified",
-                "The provider process has not exited.",
+                "The engine process has not exited.",
                 "Inspect it before claiming CPU/RAM release.",
             )
         time.sleep(0.1)
@@ -906,7 +906,7 @@ def prepare_macos(
             )
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
         if (
-            baseline.spec.provider != "tart"
+            baseline.spec.engine != "tart"
             or baseline.spec.fidelity != "first-boot"
             or _inspect(store, value).state != "stopped"
         ):
@@ -918,7 +918,7 @@ def prepare_macos(
         directory = store.directory(identity)
         value = _begin(store, value, "prepare", "stopped")
         store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
-        pid = TartProvider(store.root).start(identity, directory, baseline.spec, provision=True)
+        pid = TartEngine(store.root).start(identity, directory, baseline.spec, provision=True)
         value = value.model_copy(
             update={
                 "state": "running",
@@ -933,3 +933,7 @@ def prepare_macos(
         )
         store.save_instance(value)
         return value
+
+
+# Legacy Python alias; new integrations use engine_facts.
+provider_facts = engine_facts

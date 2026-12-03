@@ -46,13 +46,13 @@ one-step `claim` operation is retired in 0.10** and now returns
 `handoff-acceptance-required` without changing ownership.
 
 Transfer holds the instance lock and all associated task-run locks. A busy
-provider or active task runner refuses transfer. No process is killed to obtain
+engine or active task runner refuses transfer. No process is killed to obtain
 ownership. Task creation also holds the instance lock, preventing a new task from
 being inserted under an owner while transfer commits.
 
 Inactive task ownership, applicable generation and a transfer event move in the
 same database transaction as instance ownership. History/results remain intact.
-Tasks from an earlier provider generation remain stale; a handoff cannot promote
+Tasks from an earlier engine generation remain stale; a handoff cannot promote
 them into execution on a later run. Historical records remain readable by the
 current owner. Normal task generation/freshness rules still apply after restart.
 
@@ -103,4 +103,4 @@ commands or model charges. Task schema remains 2. Do not mix/downgrade writers.
 The installed [live checks](verification/leases.json) cover receiving acceptance,
 uncertain task transfer/review, saved-RAM handoff, actual wall-clock expiry,
 owner-process death and explicit recovery of the same guest, plus cleanup/hashes.
-Live qualification is Linux ARM64/KVM; other provider paths remain separately scoped.
+Live qualification is Linux ARM64/KVM; other engine paths remain separately scoped.

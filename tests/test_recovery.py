@@ -9,7 +9,7 @@ import pytest
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.recovery import recovery
-from sandbox_computer.providers import saved_state
+from sandbox_computer.engines import saved_state
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store
 from sandbox_computer.schemas import SandboxComputerError
@@ -26,7 +26,7 @@ def managed_recovery(tmp_path, monkeypatch):
     binary = tmp_path / "qemu-test"
     binary.write_bytes(b"fake binary signature")
 
-    class Provider:
+    class Engine:
         def __init__(self, root):
             pass
 
@@ -54,7 +54,7 @@ def managed_recovery(tmp_path, monkeypatch):
         def binary(self, spec):
             return str(binary)
 
-    monkeypatch.setattr(lifecycle, "QemuProvider", Provider)
+    monkeypatch.setattr(lifecycle, "QemuEngine", Engine)
     monkeypatch.setattr(lifecycle, "_process_identity", lambda pid: "test-process")
     monkeypatch.setattr(lifecycle, "_process_alive", lambda *args: any(v == "running" for v in statuses.values()))
     monkeypatch.setattr(lifecycle, "_wait_released", lambda value: None)
@@ -89,7 +89,7 @@ def test_interrupted_start_is_observed_then_reconciled_without_second_start(mana
     v = Store(state).instances()[0]
     assert v.pending_action == "start"
     report = lib.recover(v.id, "owner", state_root=state)
-    assert report.provider_state == "running"
+    assert report.engine_state == "running"
     assert Store(state).instance(v.id) == v
     reconciled = lib.recover(v.id, "owner", v.generation, "reconcile", state).instance
     assert reconciled.pending_action is None
@@ -344,7 +344,7 @@ def test_new_offline_spec_default_preserves_pre_network_saved_signature(managed_
 
     state, _, _, _, binary = managed_recovery
     spec = Store(state).baseline("test").spec
-    old_spec = spec.model_dump(mode="json")
+    old_spec = spec.model_dump(mode="json", by_alias=True)
     del old_spec["network_proxy"]
     del old_spec["guest_python"]
     previous = {
@@ -394,14 +394,14 @@ def test_special_process_receipt_is_rejected_without_blocking(tmp_path):
     assert failed.value.code == "process-identity-unverified"
 
 
-def test_provider_binary_replacement_invalidates_saved_session(managed_recovery):
+def test_engine_binary_replacement_invalidates_saved_session(managed_recovery):
     state, _, calls, _, binary = managed_recovery
     v = lib.acquire("test", "binary-upgrade", "owner", state_root=state, start=False)
     directory = Store(state).directory(v.id)
     spec = Store(state).baseline("test").spec
-    (directory / "session.partial").write_bytes(b"complete memory for old provider")
+    (directory / "session.partial").write_bytes(b"complete memory for old engine")
     saved_state.seal(directory, str(binary), spec)
-    binary.write_bytes(b"new incompatible provider executable")
+    binary.write_bytes(b"new incompatible engine executable")
     with pytest.raises(SandboxComputerError) as failed:
         lib.recover(v.id, "owner", v.generation, "finalize-suspend", state)
     assert failed.value.code == "saved-state-incompatible"
@@ -441,7 +441,7 @@ def test_rejected_finalization_does_not_promote_manifest(managed_recovery):
     assert not (directory / "session.json").exists()
 
 
-def test_stale_pid_does_not_authorize_destroy_of_reachable_provider(managed_recovery, monkeypatch):
+def test_stale_pid_does_not_authorize_destroy_of_reachable_engine(managed_recovery, monkeypatch):
     state, _, calls, _, _ = managed_recovery
     v = lib.acquire("test", "stale-pid", "owner", state_root=state)
     monkeypatch.setattr(lifecycle, "_process_alive", lambda *args: False)

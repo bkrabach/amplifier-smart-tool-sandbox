@@ -1,6 +1,6 @@
 # instances
 
-Read-only observations from this private registry. Unknown or interrupted provider effects are reported rather than adopted or replayed.
+Read-only observations from this private registry. Unknown or interrupted engine effects are reported rather than adopted or replayed.
 
 ## Arguments
 
@@ -14,4 +14,4 @@ sandbox-computer instances
 
 ## Result and failures
 
-JSON on stdout. Named failures on stderr include code, message, remedy and details, with exit 1; invalid invocation exits 2. --state-root, where available, selects a private mode-0700 registry (defaults to the user state directory). No command changes the current working directory or installation. Unsupported network policy or provider behavior, missing prerequisites, ownership conflicts and uncertain effects fail explicitly.
+JSON on stdout. Named failures on stderr include code, message, remedy and details, with exit 1; invalid invocation exits 2. --state-root, where available, selects a private mode-0700 registry (defaults to the user state directory). No command changes the current working directory or installation. Unsupported network policy or engine behavior, missing prerequisites, ownership conflicts and uncertain effects fail explicitly.

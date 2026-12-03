@@ -21,4 +21,4 @@ containment is unavailable and cannot become eligible through inventory claims.
 Reading an unavailable profile is a successful description with available=false;
 requesting it for an environment fails. Unknown names fail with unknown-profile.
 Named failures use JSON stderr/exit1; invalid invocation exits2. No model or
-provider is required to read profiles. This command writes no files.
+engine is required to read profiles. This command writes no files.

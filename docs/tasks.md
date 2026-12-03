@@ -19,11 +19,11 @@ sandbox-computer task-control --task-id experiment-001 --owner me
 ```
 
 Creation and control need no model credentials. Run needs the `openai` extra and
-authorized API access; normal provider charges may apply. Create saves a stable
-identity, objective/context, verification and owner/provider generation. Matching
+authorized API access; normal AI provider charges may apply. Create saves a stable
+identity, objective/context, verification and owner/engine generation. Matching
 creation retries return the same record; changed inputs conflict. A lifecycle
 change or handoff that advances generation fences the prior task rather than
-silently resuming it on a different provider run.
+silently resuming it on a different engine run.
 
 Use `lib.task_create`, asynchronous `lib.task_run` and `lib.task_control` for the
 same behavior. Read each command's packaged `--help` for all arguments.
@@ -54,7 +54,7 @@ sandbox-computer task-control --task-id experiment-001 --owner me --action cance
 
 The initial budget is 1-10 calls. Each continuation adds at most 10, with at most
 100 lifetime model calls. Interrupted model requests consume a call; an interrupted
-response can also leave provider billing uncertain. There is no automatic model
+response can also leave AI provider billing uncertain. There is no automatic model
 or command retry. Steering is bounded data for the next request, not an immediate
 restart or a change in authority. The journal retains all accepted steering;
 the current prompt includes its latest five messages and discloses earlier counts.

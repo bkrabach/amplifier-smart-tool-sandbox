@@ -7,6 +7,7 @@ host. A successful command channel is not a rendered desktop or application test
 
 | Record | Scope |
 |---|---|
+| [Engine names and clearer preview](engine-names.json) | Installed 0.20-to-0.21 saved-session continuity, legacy identities, renamed-engine caller-death checks and page review |
 | [Initial preview](preview.json), [distribution](delivery.json) | Original narrow runtime/model/package observations |
 | [Desktop/native Windows](desktop-native.json) | Ubuntu install/readiness and bounded native Windows retry |
 | [Renewed Windows Sandbox](windows-renewed.json) | Installed 0.19 native lifecycle, retained failures, narrow guest checks and cleanup |

@@ -1,9 +1,13 @@
 # Repeatable lifecycle and readiness measurements
 
+Use these advanced checks to measure a known setup repeatedly. Startup time
+depends on your computer, starting image and what counts as ready. A connection
+opening is different from a desktop you can use.
+
 `measure` uses normal local selection/launch and an approved exact baseline. The
 default is a plan. Explicit run creates sequential offline owned clones, records
 each phase durably and destroys each successful trial. No model credentials,
-provider installation or guest preparation are implicit.
+engine installation or guest preparation are implicit.
 
 ```sh
 sandbox-computer measure --baseline-id IMAGE --operation-id measurement-001 --owner me
@@ -12,7 +16,7 @@ sandbox-computer measure --baseline-id IMAGE --operation-id measurement-001 --ow
 ```
 
 Use an explicitly private `--state-root` consistently. One to five trials are
-accepted; the default is three. Licensing, cost, architecture, provider prerequisites
+accepted; the default is three. Licensing, cost, architecture, engine prerequisites
 and capacity use the existing authoritative selection path. The exact revision is
 pinned for the series. Every mutation fences ownership/generation. Failures retain
 work and stop the series.
@@ -20,15 +24,15 @@ work and stop the series.
 ## What the numbers mean
 
 - Creation-to-channel includes integrity checks, independent clone creation and
-  boot. It is not a provider-only startup benchmark.
+  boot. It is not an engine-only startup benchmark.
 - Desktop-check timing requires a responding display plus successful caller boot, login
   and application checks from the same observed run. A display or command channel
   alone never creates a desktop-check timing. Actual rendered desktop qualification
   requires independent visual evidence; session/process presence can precede first paint.
 - Suspend/resume and cold-start timings describe those explicit operations.
-  Successful suspension verifies the provider process was released. Timings alone
+  Successful suspension verifies the engine process was released. Timings alone
   do not establish application continuity; use independent state/process checks.
-- RSS and cumulative CPU time are snapshots of the owned verified provider
+- RSS and cumulative CPU time are snapshots of the owned verified engine
   process. They are not peak usage or measurements of the entire host.
 - Logical bytes and allocated storage are separate. Sparse/copy-on-write disks
   and saved memory can differ substantially. Allocated blocks are per-file
@@ -39,7 +43,7 @@ work and stop the series.
   may retain accounts/secrets and are never automatically published or purged.
 
 Min/median/max describe these samples on this configuration. Baseline preparation,
-host caches/load, provider version, declared resources and storage can materially
+host caches/load, engine version, declared resources and storage can materially
 change results. Integrity checks remain enabled. Zero interactive prompts within
 the workflow does not mean zero setup effort; failed trials explicitly require
 operator intervention.
@@ -104,7 +108,7 @@ file caches were not forcibly cleared.
 The capture/lifecycle batch also had three trials, at its recorded programmatic
 conditions. Its early visual startup fields were rejected, not merged into the
 verified frame series. Each retained capture accounted for about 6.49 GiB of file
-blocks; provider RSS at the accepted desktop frames was about 2.14-2.21 GiB, not
+blocks; engine RSS at the accepted desktop frames was about 2.14-2.21 GiB, not
 peak host memory. Captures remain protected/private. All created test guests were
 destroyed and protected source hashes stayed unchanged.
 

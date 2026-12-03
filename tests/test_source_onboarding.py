@@ -1,4 +1,4 @@
-"""Source binding, durable imports and explicit historical identity; fake provider."""
+"""Source binding, durable imports and explicit historical identity; fake engine."""
 
 import hashlib
 import json
@@ -114,7 +114,7 @@ def run(source, action="apply", **changes):
     return lib.source_onboard(record, "cloud", "source-op", spec, **args)
 
 
-def test_plan_and_license_refusal_precede_media_and_provider_effects(source):
+def test_plan_and_license_refusal_precede_media_and_engine_effects(source):
     assert run(source, "plan")["effects"]
     assert source[-1] == []
     with pytest.raises(SandboxComputerError) as denied:
@@ -172,7 +172,7 @@ def test_uncommitted_import_does_not_replay_or_delete_partial_effects(source, mo
         directory = root / "baselines/cloud-r1"
         directory.mkdir(mode=0o700)
         (directory / "preserve").write_text("partial owned effect")
-        raise RuntimeError("Injected provider interruption")
+        raise RuntimeError("Injected engine interruption")
 
     monkeypatch.setattr(onboarding.lifecycle, "import_baseline", interrupted)
     with pytest.raises(RuntimeError):
@@ -265,7 +265,7 @@ def test_observed_source_requirement_rejects_plain_operator_declaration():
         host_id="host",
         host_os="linux",
         host_architecture="arm64",
-        provider="qemu",
+        engine="qemu",
         guest_os="linux",
         guest_architecture="arm64",
         guest_release="26.04",

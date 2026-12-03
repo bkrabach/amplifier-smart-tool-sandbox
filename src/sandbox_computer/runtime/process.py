@@ -84,7 +84,7 @@ def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dic
         if time.monotonic() >= deadline:
             raise SandboxComputerError(
                 "uncertain-provider-effect",
-                "Provider started but its process identity could not be committed.",
+                "Engine started but its process identity could not be committed.",
                 "Inspect the retained instance; no replacement process is started automatically.",
             )
         # procfs can transiently hide cmdline during exec. Observe the same child;
@@ -102,7 +102,7 @@ def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dic
     destination = directory / name
     if destination.is_symlink():
         raise SandboxComputerError(
-            "unsafe-process-receipt", "Provider process receipt is linked.", "Inspect private state before recovery."
+            "unsafe-process-receipt", "Engine process receipt is linked.", "Inspect private state before recovery."
         )
     temporary = directory / (name + ".new")
     try:
@@ -116,7 +116,7 @@ def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dic
     except OSError as error:
         raise SandboxComputerError(
             "uncertain-provider-effect",
-            "Provider identity receipt was not committed.",
+            "Engine identity receipt was not committed.",
             "Retain the started process and temporary receipt for explicit recovery; no replacement is launched.",
         ) from error
 
@@ -153,7 +153,7 @@ def verified(directory: Path, name: str, instance_id: str) -> dict | None:
     except (OSError, ValueError, AttributeError) as error:
         raise SandboxComputerError(
             "process-identity-unverified",
-            "Cannot establish the recorded provider process identity.",
+            "Cannot establish the recorded engine process identity.",
             "No process is adopted or killed; inspect retained state.",
         ) from error
 
@@ -202,7 +202,7 @@ def stop_verified(directory: Path, name: str, instance_id: str) -> None:
         raise SandboxComputerError(
             "resource-release-unverified",
             "A verified helper remains alive without an atomic process handle.",
-            "Keep its owned state and stop it through the provider; no numeric PID is killed.",
+            "Keep its owned state and stop it through the engine; no numeric PID is killed.",
         )
     try:
         fd = api[0](value["pid"])

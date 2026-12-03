@@ -16,6 +16,6 @@ and [current work](../work.md). Contract wording alone never establishes deliver
 
 - [Restricted Internet connection](network.md)
 
-- [Provider and consumer connections](connections.md)
+- [Engine and consumer connections](connections.md)
 
 - [Verification and recovery](verification.md)

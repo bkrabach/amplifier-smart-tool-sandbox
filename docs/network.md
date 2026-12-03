@@ -90,7 +90,7 @@ Version 0.6 upgrades the private registry to format 4 after consistent backup.
 Do not open upgraded state with 0.5 or earlier. Metadata backup does not restore
 guest disks. Existing offline saved-state signatures remain compatible. Network
 saved-state receipts additionally pin the helper implementation; incompatibility
-retains the save and fails before starting another provider.
+retains the save and fails before starting another engine.
 
 ## Reproduce the narrow qualification
 

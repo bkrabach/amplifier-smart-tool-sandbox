@@ -1,15 +1,15 @@
 # Reproduce live qualification
 
-Contract tests exercise library policy and synthetic providers. Live qualification
-uses an installed distribution, real provider/guest and independently observed
+Contract tests exercise library policy and synthetic engines. Live qualification
+uses an installed distribution, real engine/guest and independently observed
 effects. Neither automatically certifies another OS, preparation or isolation
 boundary. Keep exact private receipts; publish only reviewed summaries.
 
 ## Prepare an explicit test configuration
 
 1. Install a pinned released wheel or Git tag outside the source checkout. Read
-   every command's installed help and record tool/provider/host/guest versions.
-2. Obtain providers and eligible official media separately. Review licensing and
+   every command's installed help and record tool/engine/host/guest versions.
+2. Obtain engines and eligible official media separately. Review licensing and
    no-charge intended use. No test procedure enables host features, reboots a
    shared host or silently installs a guest helper.
 3. Use a private state root, protected pinned baseline and distinct owner/operation
@@ -83,7 +83,7 @@ normal selection, appends a generated constant to a scoped guest `/tmp` file, an
 exits its caller process after that effect but before the phase acknowledgement.
 It then reads the actual guest independently, verifies retry is refused, verifies
 the effect remains exactly once, explicitly discards only that test instance and
-rechecks the protected baseline. No model, provider installation, media download
+rechecks the protected baseline. No model, engine installation, media download
 or host credential enters the guest.
 
 A successful receipt is created with mode 0600 and refuses overwrite. The
@@ -98,7 +98,7 @@ path, not a repeated full harness run.
 The opt-in [lifecycle interruption harness](../scripts/qualify-lifecycle-interruption.py)
 uses one new owned offline Linux QEMU guest with explicitly prepared Python3/QGA
 and at most 1024 MiB RAM. Use an existing eligible baseline; the script installs
-no provider, media, guest helper or model access. Run the matching release's
+no engine, media, guest helper or model access. Run the matching release's
 installed Python from outside its source tree:
 
 ```sh
@@ -106,7 +106,7 @@ installed Python from outside its source tree:
 ```
 
 This deliberately terminates qualification callers after a sealed memory save
-but before its publication, after completed save publication, and after provider
+but before its publication, after completed save publication, and after engine
 restore but before its registry acknowledgement. These are version-pinned,
 test-only patches, not production fault-injection APIs. Each pending action
 must refuse retry. Unpublished saved memory needs explicit finalize-suspend;
@@ -115,9 +115,9 @@ Stale generations and a foreign owner must remain fenced.
 
 Independent guest reads compare boot identity, a process's birth identity, an
 advancing in-memory counter and an fsynced disk proof. The restore window is
-also observed directly through the exact verified provider before library
-reconciliation. Check the original saved provider process is released and the
-same single restored provider remains. No cold boot or guest write substitutes
+also observed directly through the exact verified engine before library
+reconciliation. Check the original saved engine process is released and the
+same single restored engine remains. No cold boot or guest write substitutes
 for restoring RAM.
 
 The mode-0600 journal is reserved before guest creation and updated durably with
@@ -129,7 +129,7 @@ checks prior instance records are unchanged. Raw journals contain private
 identifiers and belong outside publication. See [dated results](verification/lifecycle-interruption.json).
 
 This covers three prepared Linux QEMU acknowledgement windows. It does not
-establish host-crash recovery, all mid-transfer failures, another provider or
+establish host-crash recovery, all mid-transfer failures, another engine or
 guest, desktop readiness or malicious-guest containment.
 
 ## Instrumented Linux appliance
@@ -143,10 +143,10 @@ can be moved to an ARM host for explicit TCG testing; do not publish the generat
 kernel, VM disk or third-party media here.
 
 For saved-state qualification, independently compare boot identity, a process's
-birth identity and advancing RAM state across suspend/resume; observe provider
+birth identity and advancing RAM state across suspend/resume; observe engine
 process release. Separately cold boot and check disk persistence/RAM loss. Reject
 native execution requirements when using emulation. Test failures and unsupported
-provider operations stay visible. See [the platform assessment](platform-assessment.md).
+engine operations stay visible. See [the platform assessment](platform-assessment.md).
 
 ## Optional local MCP adapter
 
@@ -208,7 +208,7 @@ version; each must refuse before guest dispatch. For an independent no-write
 check, hash the database bytes directly, without constructing Store in the hash
 helper itself. Preserve hard request host_ids and verify wrong-host selection
 refuses without routing elsewhere. Explicitly approve eligible/no-charge existing
-fixture media; no provider or media install is part of transport qualification.
+fixture media; no engine or media install is part of transport qualification.
 
 For actual lost response, a qualification-only executable on the trusted account
 can call ordinary remote.serve after wrapping lib.adapter_call: call the original
@@ -223,7 +223,7 @@ a product API, deployment service or automatic crash-injection path.
 Check wrong owner/stale generation, then a harmless fsynced guest disk proof with
 independent destination-library byte verification. Inspect actual interface types,
 flags, addresses and routes; inactive software tunnels are not physical NICs.
-Suspend/resume must retain boot/RAM-only proof while releasing the provider; an
+Suspend/resume must retain boot/RAM-only proof while releasing the engine; an
 explicit cold restart keeps disk but loses RAM-only proof. Explicitly destroy only
 the trial guest. Rehash protected originals with durable per-image progress; large
 read-only verification must not become an invented pass when a caller times out.

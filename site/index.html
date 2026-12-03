@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Sandbox Computer: an early preview of disposable guest computers, desktop installer testing and bounded agent experiments. See real verification coverage and get started."
+      content="Try software in a separate test computer. See which Windows, Mac and Linux workflows have been checked and how to try the early preview."
     />
     <meta name="theme-color" content="#17374a" />
     <title>Sandbox Computer · Amplifier Smart Tool</title>
@@ -39,8 +39,7 @@
       <div class="preview-note">
         <strong>Early preview</strong
         ><span
-          >Work is underway. Follow the evidence as capabilities take
-          shape.</span
+          >Working paths are available. Setup currently uses a command line.</span
         ><a
           href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/pulls"
           >View ongoing work</a
@@ -54,14 +53,14 @@
             session, or throw the experiment away.
           </p>
           <p>
-            Sandbox Computer is a Python library and command-line tool for
-            managing isolated guest computers from protected baselines.
+            Sandbox Computer creates separate test computers on supported
+            hardware. Try software without installing it on your everyday computer.
           </p>
           <a class="primary" href="#start">Try the preview</a>
           <a
             class="text-action"
-            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/00-vision.md"
-            >Read the design</a
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/getting-started.md"
+            >Find your starting point</a
           >
         </div>
         <figure class="desktop-evidence">
@@ -72,9 +71,8 @@
             alt="A real macOS guest desktop reached during the Apple Silicon qualification test, with the default wallpaper and applications."
           />
           <figcaption>
-            <strong>From the actual test.</strong> A macOS desktop after
-            explicit local-account setup. No developer tools or hidden command
-            helper installed.
+            <strong>From the actual test.</strong> A Mac test desktop after
+            local-account setup. This image has no developer tools or command helper added.
           </figcaption>
         </figure>
       </section>
@@ -82,40 +80,39 @@
         <h2 id="workflow-title">Start clean. Work independently.</h2>
         <ol>
           <li>
-            <h3>Choose a baseline</h3>
+            <h3>Choose a starting image</h3>
             <p>
-              Pin the OS, architecture and preparation level. A first-boot image
-              stays distinct from a prepared one.
+              Choose Windows, macOS or Linux where supported. Start with a
+              clean image or one with your test tools already installed.
             </p>
           </li>
           <li>
             <h3>Run the experiment</h3>
             <p>
-              Use an independent clone through its desktop or an explicitly
-              installed guest command agent.
+              Open the test desktop and try your software. Each copy has its own
+              changes; the starting image is kept separate.
             </p>
           </li>
           <li>
             <h3>Keep or discard</h3>
             <p>
-              Retain a failure, discard the clone, or save a running session
-              where continuity is qualified.
+              Keep a failed test to investigate, or discard the copy. Supported
+              options can also save your open session for later.
             </p>
           </li>
         </ol>
         <p class="boundary">
-          Offline is the default. Prepared Linux guests can explicitly use a checked web proxy.
-          No host workspace mounts,
-          forwarded credentials or automatic adoption of guest output. Broader
-          security qualification is still in progress.
+          Test computers start offline. Limited web access is available for
+          specially prepared Linux images. Host folders and credentials are not
+          shared by these connections. Broader isolation checks remain open.
         </p>
       </section>
       <section class="coverage" id="coverage" aria-labelledby="coverage-title">
         <div class="section-heading">
           <h2 id="coverage-title">What has actually been checked</h2>
           <p>
-            Observed on December 2, 2026. A working adapter and a verified user
-            journey are different milestones.
+            Each result describes a tested task on a particular setup. Green
+            means that task passed; it does not promise every app or computer will work.
           </p>
         </div>
         <div
@@ -126,35 +123,35 @@
         >
           <table role="table">
             <caption class="visually-hidden">
-              Current verification coverage by guest path
+              Verified tasks and remaining checks by test computer
             </caption>
             <thead>
               <tr>
-                <th scope="col">Guest path</th>
+                <th scope="col">Test computer</th>
                 <th scope="col">Observed</th>
                 <th scope="col">Still being checked</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <th scope="row">Linux ARM64 <span>QEMU / KVM</span></th>
+                <th scope="row">Linux ARM64 <span>On Linux ARM64 · QEMU / KVM</span></th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
-                  ><span class="status observed">Live checks passed</span>Shell,
-                  atomic staging, saved state, cold restart and caller-death recovery.
+                  ><span class="status observed">Live checks passed</span>Commands,
+                  file transfer, saved sessions, restart and recovery after an interrupted save.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Full hostile-guest and interruption-recovery matrix.
+                  >More recovery cases and protection against deliberately malicious guests. This row uses a prepared command-line image.
                 </td>
               </tr>
               <tr>
-                <th scope="row">Linux x86-64 <span>QEMU / KVM</span></th>
+                <th scope="row">Linux x86-64 <span>On Linux x86-64 · QEMU / KVM</span></th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
                   ><span class="status observed">Desktop and lifecycle checked</span
-                  >Ubuntu install, package failure/repair, prepared clone and lifecycle checks.
+                  >Ubuntu install, failed software install and repair, reusable image and session checks.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
@@ -163,29 +160,29 @@
                 </td>
               </tr>
               <tr>
-                <th scope="row">macOS on Apple Silicon <span>Tart</span></th>
+                <th scope="row">macOS <span>On an Apple Silicon Mac · Tart</span></th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
-                  ><span class="status observed">Desktop verified</span>Signed
-                  restore, Firefox signing/GUI check, retained CLI failure and prepared clone.
+                  ><span class="status observed">Desktop and session verified</span>Mac
+                  setup, Firefox install and display, reusable image and saved session.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Broader applications and recovery cases. Saved-session and independent-clone checks passed.
+                  >More apps and recovery cases. Requires eligible Apple hardware and media.
                 </td>
               </tr>
               <tr>
-                <th scope="row">Windows x86-64 <span>QEMU / KVM</span></th>
+                <th scope="row">Windows x86-64 <span>On Linux x86-64 · QEMU / KVM</span></th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
                   ><span class="status observed">Desktop and session verified</span
-                  >7-Zip privilege failure/repair, archive round trip, prepared clone and ready private TPM.
+                  >Windows install, 7-Zip install and repair, archive check, reusable image and saved session.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Broader applications and recovery; expired evaluation watermark observed.
+                  >More apps and recovery cases. The tested Windows evaluation had expired; supply eligible media for your use.
                 </td>
               </tr>
               <tr>
@@ -194,71 +191,53 @@
                 </th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
-                  ><span class="status pending">Experimental; lifecycle checked</span
-                  >Repeated restricted desktops, guest checks and managed close/reopen passed on one configuration.
+                  ><span class="status observed">Desktop lifecycle verified</span
+                  >Open, connect, check, close and reopen a fresh desktop. Repeated cycles passed.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Broader policy and interruption checks remain open. Earlier client failures are retained.
+                  >Tested on one configuration; broader isolation and recovery checks remain open. Closing discards the session.
                 </td>
               </tr>
               <tr>
                 <th scope="row">
-                  Model-backed work <span>Tool-free model calls</span>
+                  AI-assisted tasks <span>Optional · prepared Linux test computers</span>
                 </th>
                 <td data-label="Observed">
                   <span class="mobile-label" aria-hidden="true">Observed</span
                   ><span class="status observed">Bounded tasks verified</span
-                  >Typed planning and guest-only commands with a caller-owned
-                  content check.
+                  >AI plans and test-computer commands, checked against an
+                  expected result supplied for the test.
                 </td>
                 <td data-label="Still being checked">
                   <span class="mobile-label" aria-hidden="true"
                     >Still being checked</span
-                  >Broader tasks and guest runtimes. Prepared guest worker and scoped model access checked; broader runtimes remain in progress.
+                  >More tasks and operating systems. Requires your AI provider account; normal API charges may apply.
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
         <p class="evidence-links">
-          The Linux probe is deliberately instrumented; these results do not
-          certify a pristine Linux desktop or general escape resistance.
-          <a
-            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/verification/preview.json"
-            >Read the evidence and limits</a
-          >.
-          Explicit task profiles and the 4 MiB atomic staging path are available
-          for prepared Linux guests.
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/profiles.md">Read task boundaries</a>
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/staging.md">file staging limits</a>
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/tasks.md">durable task control</a>
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/guest-worker.md">prepared guest workers</a>
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/ownership.md">ownership and handoff</a>,
-          and <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/baselines.md">baseline evidence and maintenance</a>,
-          plus <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/onboarding.md">official source onboarding</a>
-          and <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/platform-assessment.md">platform assessment and CPU emulation</a>.
-          Follow <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/measurements.md">repeatable measurements</a>
-          and <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/live-qualification.md">live qualification procedures</a>
-          with the <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/maintenance.md">preview maintenance policy</a>.
-          Connect a trusted local harness with the optional <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/adapters.md">MCP integration</a>.
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/operations.md">Diagnose prepared guests, capture stopped checkpoints and queue one-shot checks</a>.
-          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/remote.md">Use an explicitly trusted remote host</a>.
-          The <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/backlog.md">prioritized preview delivery</a> is complete; broader platform and security limits remain explicit.
+          Looking for CPU emulation, Windows on ARM or another setup?
+          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/options.md">Compare all options and remaining checks</a>.
+          For technical detail, read the
+          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/verification/README.md">dated test records</a>.
+          Earlier failed tests remain in those records.
         </p>
       </section>
       <section class="getting-started" id="start" aria-labelledby="start-title">
         <div>
-          <h2 id="start-title">Meet the tool</h2>
+          <h2 id="start-title">Try the command-line preview</h2>
           <p>
-            Start with discovery and packaged help. They work without model
-            credentials or a running guest.
+            Installation and the commands below inspect the tool and your computer.
+            They do not create a test computer or need an AI account.
           </p>
           <p>
             Requires Python 3.13+ and
-            <a href="https://docs.astral.sh/uv/">uv</a>. Guest providers and
-            authorized OS media are separate prerequisites.
+            <a href="https://docs.astral.sh/uv/">uv</a>. A VM engine (the software that runs the test computer) and eligible
+            operating-system images are separate requirements.
           </p>
         </div>
         <div class="installation">
@@ -269,25 +248,26 @@
           <pre><code id="install-command">uv tool install git+https://github.com/bkrabach/amplifier-smart-tool-sandbox</code></pre>
           <pre class="next-commands"><code>sandbox-computer discover
 sandbox-computer --help
-sandbox-computer providers</code></pre>
+sandbox-computer engines</code></pre>
           <p id="copy-status" role="status" aria-live="polite"></p>
         </div>
         <p class="install-note">
-          This preview API can change. Model-backed features require an optional
-          dependency and your authorized API access. Provider installation or a
-          successful inventory check does not establish live containment.
+          There is no graphical setup app yet. If you are unfamiliar with the
+          command line, start with a technical teammate and the
+          <a href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/getting-started.md">setup guide</a>.
+          This early preview can change between releases.
         </p>
       </section>
       <section class="read-next" aria-labelledby="read-next-title">
-        <h2 id="read-next-title">Look a little closer</h2>
+        <h2 id="read-next-title">Choose your next step</h2>
         <div class="reading-links">
           <a
-            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/01-library.md"
-            ><strong>Build with the library</strong
-            ><span>Compose typed capabilities in Python.</span></a
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/getting-started.md"
+            ><strong>Plan your first test</strong
+            ><span>Choose a task and see what setup involves.</span></a
           ><a
-            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/providers.md"
-            ><strong>Choose a provider</strong
+            href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/engines.md"
+            ><strong>Choose a VM engine</strong
             ><span>Check requirements and current limits.</span></a
           ><a
             href="https://github.com/bkrabach/amplifier-smart-tool-sandbox/blob/main/docs/work.md"
@@ -312,7 +292,7 @@ sandbox-computer providers</code></pre>
         >
       </div>
       <small
-        >An independent community project. Operating-system and provider names
+        >An independent community project. Operating-system and VM engine names
         belong to their respective owners.</small
       >
     </footer>

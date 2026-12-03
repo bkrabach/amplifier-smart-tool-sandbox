@@ -11,7 +11,7 @@ Use an owned, running, **offline automation** instance from a disclosed prepared
 Linux QEMU baseline with QGA and `/usr/bin/python3`. BootSpec must declare
 `guest_python=true` or `network_proxy=true` (which also declares Python). The latter
 flag describes a runtime capability; the instance must still have network `none`.
-The tool installs no Python, agent package, provider or guest network implicitly.
+The tool installs no Python, agent package, engine or guest network implicitly.
 
 ```sh
 sandbox-computer task-create "Perform the bounded guest experiment" --task-id guest-experiment-001 --instance-id INSTANCE --owner me --executor guest --max-turns 3 --verification verification.json
@@ -35,7 +35,7 @@ credential file. Guest commands run inside that one owned guest. The broker call
 a tool-free host model and accepts only the typed command-step schema; it cannot
 be used as arbitrary host API, filesystem or network access.
 
-Host ownership/provider generation, profile, network, task/session, helper hash,
+Host ownership/engine generation, profile, network, task/session, helper hash,
 input size, proposal shape, response identity/sequence and call budget are checked
 independently of guest declarations. Guest output/context is untrusted data.
 The same caller-owned custom-intelligence trust boundary applies as for other
@@ -45,7 +45,7 @@ This is scoped model mediation for an explicit task, not raw credentials in a
 VM. The guest can influence model context through its reported observations, but
 cannot increase the host's model-call budget or enable host tools. The initial
 budget is 1-10, explicit additions are 0-10 and the lifetime maximum is 100 calls.
-No provider operation is inferred from a guest/model request.
+No engine operation is inferred from a guest/model request.
 
 ## Journals and bounds
 

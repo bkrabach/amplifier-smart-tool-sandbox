@@ -19,7 +19,7 @@ Sixteen simultaneous streams, 32 KiB frames, parser timeouts and bounded relays
 limit this interface. Invalid framing closes the transport. The host gateway
 checks destinations independently of the helper; a hostile guest can replace its
 helper but cannot select a host command or bypass destination checks that way.
-No provider command is spawned for each guest connection.
+No engine command is spawned for each guest connection.
 
 The gateway rejects non-global, reserved, multicast, link-local, carrier-grade,
 loopback, known metadata/service and actual host-interface IPv4 addresses. All DNS
@@ -44,6 +44,6 @@ service may itself forward traffic elsewhere; this boundary controls the direct
 destination reached by this host, not the behavior of arbitrary remote services.
 
 Owner: Codex implements/integrates within the authorized backlog; Brian owns
-product direction. Primary provider reference:
+product direction. Primary engine reference:
 https://www.qemu.org/docs/master/system/invocation.html
-The prepared Linux path has narrow live evidence in [network checks](../verification/network.json). This does not qualify other providers or stronger containment.
+The prepared Linux path has narrow live evidence in [network checks](../verification/network.json). This does not qualify other engines or stronger containment.

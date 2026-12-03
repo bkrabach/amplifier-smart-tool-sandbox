@@ -19,14 +19,14 @@ Python 3.13 is the tested runtime; the package requires Python 3.13 or later.
 Other Python versions are not automatically qualified by that version range.
 Deterministic discovery/validation/help run without model credentials. Managed
 QEMU/Tart operations currently require Linux/macOS and separately installed
-providers, eligible media and an appropriate private state root. Windows-host
+engines, eligible media and an appropriate private state root. Windows-host
 deterministic/package checks do not establish native managed VM support.
 
-Supported evidence is configuration-specific: provider/version, host/guest
+Supported evidence is configuration-specific: engine/version, host/guest
 architecture, accelerator, preparation, networking and operation each matter.
 Use [the platform assessment](platform-assessment.md) and
 [dated evidence index](verification/README.md). An upstream capability table or
-passing CI runner is not a guest qualification. No implicit paid provider,
+passing CI runner is not a guest qualification. No implicit paid engine,
 feature installation, host reboot or media redistribution is part of an upgrade.
 
 ## API and artifact policy
@@ -41,7 +41,7 @@ state or replay an unacknowledged effect after an upgrade.
 Pin a matching Git tag or release wheel for repeatable work. `main` is a moving
 preview. Public qualification harnesses that inject a private library boundary
 must match the installed release; those private symbols are not stable APIs.
-Model-backed operations additionally depend on an optional constrained provider
+Model-backed operations additionally depend on an optional constrained engine
 and authorized access; a full-host model harness is not a compatible substitute.
 
 Published tags and release assets should remain immutable. Correct a bad release
@@ -72,7 +72,7 @@ Core/task upgrades make a consistent private metadata backup first. A SQLite
 backup does not restore deleted image bytes, undo guest commands or revert a VM.
 Retain source disks, UEFI/TPM state, saved RAM receipts and the private identity
 comparison key with private backups as appropriate. Never publish any of them.
-Saved RAM remains tied to its recorded provider executable, host/configuration
+Saved RAM remains tied to its recorded engine executable, host/configuration
 and helper compatibility; a package rollback is not a cross-host migration path.
 
 ## Governance and support

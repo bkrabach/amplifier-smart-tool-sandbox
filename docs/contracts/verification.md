@@ -2,7 +2,7 @@
 
 **Owner:** Codex in this continuation; Brian owns direction. **Consumers:** all contributors and users relying on claims.
 
-Record promised behavior, delivered revision, host/guest/provider versions, conditions, checker, observed result and limitations. Independently inspect or rerun meaningful checks and exercise the combined delivered workflow. Missing evidence is unverified, not pass. Spec conformance and model review do not establish actual isolation or OS compatibility. Check recovery after interruption and lost acknowledgements before repeating effects. Track environment ownership separately from agent sessions; preserve useful work and prevent stale owners from mutating after reassignment.
+Record promised behavior, delivered revision, host/guest/engine versions, conditions, checker, observed result and limitations. Independently inspect or rerun meaningful checks and exercise the combined delivered workflow. Missing evidence is unverified, not pass. Spec conformance and model review do not establish actual isolation or OS compatibility. Check recovery after interruption and lost acknowledgements before repeating effects. Track environment ownership separately from agent sessions; preserve useful work and prevent stale owners from mutating after reassignment.
 
 Report verified, contradicted, not delivered, deliberately unresolved and unverified claims separately. Capture feedback with its source, link it to existing work or a proposed direction change, preserve rationale, repeat relevant checks and return the result. Release authority is separate from passing checks. Record time to desktop, clone storage overhead, resource release, and human effort as measured outcomes rather than vendor-derived promises.
 

@@ -111,7 +111,10 @@ def test_help_prints_the_skill_and_short_help_the_terse_summary_for_the_tool_and
 def test_the_cli_exposes_exactly_the_capabilities_and_each_skill_documents_every_argument() -> None:
     commands = typer.main.get_group(app).commands
 
-    assert set(commands) == {capability.name for capability in CAPABILITIES}
+    assert {name for name, command in commands.items() if not command.hidden} == {
+        capability.name for capability in CAPABILITIES
+    }
+    assert {name for name, command in commands.items() if command.hidden} == {"providers"}
     for capability in CAPABILITIES:
         document = lib.skill(capability.name)
         for parameter in commands[capability.name].get_params(typer.Context(commands[capability.name])):

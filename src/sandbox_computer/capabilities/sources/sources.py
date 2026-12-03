@@ -258,7 +258,7 @@ def fetch_source(
         raise SandboxComputerError(
             "source-verification-required",
             "Automatic fetch requires official media with a published SHA256.",
-            "Use provider-verified signed Apple restore media or obtain licensed Microsoft media and its published hash explicitly.",
+            "Use engine-verified signed Apple restore media or obtain licensed Microsoft media and its published hash explicitly.",
         )
     parsed = urlparse(record.media_url)
     if parsed.scheme != "https" or parsed.hostname not in ALLOWED_MEDIA or parsed.username or parsed.password:

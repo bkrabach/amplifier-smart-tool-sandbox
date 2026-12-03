@@ -10,7 +10,7 @@ import stat
 import uuid
 
 from sandbox_computer.capabilities.lifecycle.lifecycle import _owned
-from sandbox_computer.providers.qemu import QemuProvider
+from sandbox_computer.engines.qemu import QemuEngine
 from sandbox_computer.runtime.store import Store, digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
@@ -162,7 +162,7 @@ def transfer(
         baseline = store.baseline(value.baseline_id, value.baseline_revision)
         spec = baseline.spec
         if (
-            spec.provider != "qemu"
+            spec.engine != "qemu"
             or spec.guest_os != "linux"
             or not spec.guest_agent
             or not (spec.guest_python or spec.network_proxy)
@@ -173,8 +173,8 @@ def transfer(
                 "Use a disclosed prepared runtime; clean or Windows guests never fall back to a check-then-open file transfer.",
             )
         path = _guest_path(guest_path, False)
-        provider = QemuProvider(store.root)
-        if provider.status(identity) != "running":
+        engine = QemuEngine(store.root)
+        if engine.status(identity) != "running":
             raise SandboxComputerError(
                 "invalid-state", "Transfers require a running guest.", "Inspect and explicitly start or resume it."
             )
@@ -188,7 +188,7 @@ def transfer(
         payload = json.dumps(header).encode() + b"\n" + content
         helper = Path(__file__).with_name("guest_transfer.py").read_text()
         try:
-            result = provider.execute(identity, ["/usr/bin/python3", "-I", "-c", helper], 60, input_data=payload)
+            result = engine.execute(identity, ["/usr/bin/python3", "-I", "-c", helper], 60, input_data=payload)
             observed, data = _guest_result(result, direction, content)
         except SandboxComputerError as error:
             if direction == "upload" and error.code in {

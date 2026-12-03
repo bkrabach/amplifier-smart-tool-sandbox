@@ -53,7 +53,7 @@ class Store:
         if sys.platform not in ("linux", "darwin"):
             raise SandboxComputerError(
                 "unsupported-host",
-                "Managed providers currently require Linux or macOS.",
+                "Managed engines currently require Linux or macOS.",
                 "Use deterministic validation here and a supported host for VM operations.",
             )
         self.root = (root or default_state_root()).absolute()
@@ -61,7 +61,7 @@ class Store:
             raise SandboxComputerError(
                 "unsafe-state-root",
                 "State paths cannot contain commas, newlines or NUL bytes.",
-                "Choose a private path that is safe for provider argument syntax.",
+                "Choose a private path that is safe for engine argument syntax.",
             )
         if self.root.is_symlink():
             raise SandboxComputerError(
@@ -158,7 +158,7 @@ class Store:
             raise SandboxComputerError(
                 "registry-unavailable",
                 "The private registry could not complete a reliable transaction.",
-                "Retain the registry and backups for recovery; no provider effect should be replayed from this failure.",
+                "Retain the registry and backups for recovery; no engine effect should be replayed from this failure.",
             ) from error
         finally:
             db.close()
@@ -170,7 +170,7 @@ class Store:
             raise SandboxComputerError(
                 "unsupported-host",
                 "POSIX mutation locks are unavailable.",
-                "Use a supported Linux or macOS provider host.",
+                "Use a supported Linux or macOS engine host.",
             )
         fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
@@ -210,7 +210,9 @@ class Store:
 
     def save_baseline(self, value: ManagedBaseline) -> None:
         with self.connection() as db:
-            db.execute("INSERT INTO baselines VALUES (?,?,?)", (value.id, value.revision, value.model_dump_json()))
+            db.execute(
+                "INSERT INTO baselines VALUES (?,?,?)", (value.id, value.revision, value.model_dump_json(by_alias=True))
+            )
 
     def instance(self, identity: str) -> ManagedInstance:
         checked_id(identity)
@@ -249,10 +251,10 @@ class Store:
             if fingerprint is not None:
                 db.execute(
                     "INSERT INTO instances VALUES (?,?,?,?)",
-                    (value.id, value.operation_id, fingerprint, value.model_dump_json()),
+                    (value.id, value.operation_id, fingerprint, value.model_dump_json(by_alias=True)),
                 )
             else:
-                db.execute("UPDATE instances SET data=? WHERE id=?", (value.model_dump_json(), value.id))
+                db.execute("UPDATE instances SET data=? WHERE id=?", (value.model_dump_json(by_alias=True), value.id))
 
     def directory(self, identity: str, verify: bool = True) -> Path:
         path = self.root / "instances" / checked_id(identity)

@@ -1,11 +1,15 @@
 # CLI reference
 
+This is the command-line reference. New to the project? Start with
+[Plan your first test](getting-started.md) and [compare options](options.md).
+Commands return JSON; they do not provide a graphical setup app.
+
 The CLI reads inputs, calls [the library](01-library.md) and prints JSON. Use
 `-h` for terse arguments and `--help` for complete packaged capability instructions.
 
 ```bash
 sandbox-computer discover
-sandbox-computer providers
+sandbox-computer engines
 sandbox-computer validate --request request.json --inventory inventory.json
 sandbox-computer baseline-import probe --spec boot.json
 sandbox-computer acquire --baseline probe --operation-id test-001 --owner demo --retention persistent
@@ -42,7 +46,7 @@ After importing appropriate authorized media, record the exact revision's
 intended-use licensing and cost determination, then select or launch:
 
 ```bash
-sandbox-computer baseline-approve --baseline-id example --revision 1 --license-eligible --no-charge --rationale "Eligible intended use and no provider/media charge"
+sandbox-computer baseline-approve --baseline-id example --revision 1 --license-eligible --no-charge --rationale "Eligible intended use and no engine/media charge"
 sandbox-computer inventory
 sandbox-computer select --request examples/local-request.json
 sandbox-computer launch --request examples/local-request.json --operation-id my-first-experiment --owner me
@@ -80,7 +84,7 @@ sandbox-computer readiness --instance-id INSTANCE --owner me --history
 Checks JSON accepts separate `boot`, `login`, `application` objects, each with
 `argv`, optional `timeout` (at most 60 seconds) and optional `stdout_contains`.
 Use caller-owned probes for the conditions you need; arbitrary commands are not
-assumed read-only. Omitting checks observes only the provider's display channel.
+assumed read-only. Omitting checks observes only the engine's display channel.
 Inspect each stage status in the JSON. A historical pass is not fresh readiness.
 Use `--state-root` for a separate private registry.
 

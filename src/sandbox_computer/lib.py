@@ -12,7 +12,7 @@ from sandbox_computer.capabilities.validate import validate as validation
 from sandbox_computer.core import manifest
 from sandbox_computer.core import skill as skill_module
 from sandbox_computer.intelligence.interface import Intelligence
-from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ManagedBaseline, ManagedInstance, ProviderFacts
+from sandbox_computer.runtime.models import BootSpec, EngineFacts, ExecutionResult, ManagedBaseline, ManagedInstance
 from sandbox_computer.schemas import EnvironmentRequest, HostFacts, Inventory, Manifest, ValidationReport
 
 
@@ -100,7 +100,7 @@ def schedule(
 
 
 def discover() -> HostFacts:
-    """Read local OS, architecture and runtime facts; provider support remains unverified."""
+    """Read local OS, architecture and runtime facts; engine support remains unverified."""
     return discovery.discover(version())
 
 
@@ -120,11 +120,11 @@ def validate_request(request: EnvironmentRequest, inventory: Inventory) -> Valid
 
 
 # Managed capabilities are imported lazily so manifest/validation do not depend on
-# provider binaries, POSIX state or optional model packages at import time.
-def providers(state_root: Path | None = None) -> list[ProviderFacts]:
+# engine binaries, POSIX state or optional model packages at import time.
+def engines(state_root: Path | None = None) -> list[EngineFacts]:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 
-    return lifecycle.provider_facts(state_root)
+    return lifecycle.engine_facts(state_root)
 
 
 def inventory(state_root: Path | None = None) -> Inventory:
@@ -539,3 +539,7 @@ async def task_run(
     from sandbox_computer.capabilities.tasks import tasks
 
     return await tasks.run(task_id, owner, state_root, intelligence, model, additional_turns)
+
+
+# Legacy discovery alias; kept out of normal capability listings.
+providers = engines

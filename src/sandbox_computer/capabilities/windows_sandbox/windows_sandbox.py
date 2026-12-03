@@ -14,11 +14,11 @@ import tempfile
 import uuid
 from xml.etree import ElementTree as ET
 
-from sandbox_computer.runtime.models import ProviderFacts
+from sandbox_computer.runtime.models import EngineFacts
 from sandbox_computer.schemas import SandboxComputerError
 
 
-class WindowsSandboxProvider:
+class WindowsSandboxEngine:
     def __init__(self) -> None:
         windows = platform.system() == "Windows"
         self.binary = shutil.which("wsb.exe") if windows else None
@@ -138,10 +138,10 @@ class WindowsSandboxProvider:
                 "Inspect this client version before any session mutation.",
             ) from error
 
-    def facts(self) -> ProviderFacts:
+    def facts(self) -> EngineFacts:
         compatible = platform.system() == "Windows"
         legacy = bool(shutil.which("WindowsSandbox.exe")) if compatible else False
-        return ProviderFacts(
+        return EngineFacts(
             name="windows-sandbox",
             installed=bool(self.binary) or legacy,
             host_compatible=compatible and self._eligible_edition(),
@@ -303,11 +303,11 @@ def native_session(
         raise SandboxComputerError(
             "unsupported-operation",
             "Windows Sandbox offers disposable sessions, without capture or durable suspend/resume.",
-            "Use start, inspect, connect or destroy; choose another provider for session continuity.",
+            "Use start, inspect, connect or destroy; choose another engine for session continuity.",
         )
     xml = configuration(memory_mb)
     root = _root(state_root)
-    provider = WindowsSandboxProvider()
+    engine = WindowsSandboxEngine()
     if action == "start":
         if not operation_id:
             raise SandboxComputerError(
@@ -327,7 +327,7 @@ def native_session(
             ) from error
     record = root / (identity + ".json")
     with _lock(root):
-        actual = provider.sessions()
+        actual = engine.sessions()
         fingerprint = hashlib.sha256(json.dumps([operation_id, owner, memory_mb]).encode()).hexdigest()
         if action == "start" and not record.exists():
             if actual:
@@ -348,8 +348,8 @@ def native_session(
             }
             with record.open("x") as output:
                 json.dump(value, output)
-            provider.command(["start", "--id", identity, "--config", xml], timeout=120)
-            if identity not in provider.sessions():
+            engine.command(["start", "--id", identity, "--config", xml], timeout=120)
+            if identity not in engine.sessions():
                 raise SandboxComputerError(
                     "native-start-unconfirmed",
                     "The requested native session is not present after start.",
@@ -381,11 +381,11 @@ def native_session(
                     "The native session is absent.",
                     "A closed Windows Sandbox cannot be resumed; start a new operation.",
                 )
-            provider.command(["connect", "--id", identity])
+            engine.command(["connect", "--id", identity])
         elif action == "destroy":
             if identity in actual:
-                provider.command(["stop", "--id", identity])
-            if identity in provider.sessions():
+                engine.command(["stop", "--id", identity])
+            if identity in engine.sessions():
                 raise SandboxComputerError(
                     "destroy-incomplete",
                     "The native session remains present.",
@@ -412,12 +412,16 @@ def run(
             "lifecycle": "disposable; closing discards state; no durable suspend or captured baseline",
         }
     if action == "discover":
-        provider = WindowsSandboxProvider()
+        engine = WindowsSandboxEngine()
         result = {
-            "provider": provider.facts().model_dump(mode="json"),
+            "engine": engine.facts().model_dump(mode="json"),
             "feature_state": "not-established; client presence is not feature readiness",
         }
-        if provider.binary:
-            result["existing_session_count"] = len(provider.sessions())
+        if engine.binary:
+            result["existing_session_count"] = len(engine.sessions())
         return result
     return native_session(action, owner, operation_id, session_id, memory_mb, state_root)
+
+
+# Legacy Python import alias; new integrations use WindowsSandboxEngine.
+WindowsSandboxProvider = WindowsSandboxEngine

@@ -25,7 +25,7 @@ uv run -- uv run --no-project reference/amplifier-smart-tools/conformance/run.py
 
 Skip the clone when that checkout already exists. Record the actual revision for
 future refreshed checks. A conformance PASS is a mechanical result; it does not
-verify model capability, provider behavior or containment. Record every SKIP.
+verify model capability, engine behavior or containment. Record every SKIP.
 
 Build with `uv build`. Inspect both artifacts for private paths and exercise a
 wheel installed into an isolated environment from outside the source directory.

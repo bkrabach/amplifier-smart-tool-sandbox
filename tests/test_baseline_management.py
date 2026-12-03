@@ -190,7 +190,7 @@ def test_observations_are_scoped_and_raw_identifiers_never_persist(baseline, mon
     raw_firmware = "11111111-2222-3333-4444-555555555555"
     captured = []
 
-    class Provider:
+    class Engine:
         def __init__(self, root):
             pass
 
@@ -211,7 +211,7 @@ def test_observations_are_scoped_and_raw_identifiers_never_persist(baseline, mon
             }
             return ExecutionResult(instance_id=identity, exit_code=0, stdout=json.dumps(result), stderr="")
 
-    monkeypatch.setattr(observe, "QemuProvider", Provider)
+    monkeypatch.setattr(observe, "QemuEngine", Engine)
     result = lib.baseline_observe(instance.id, "alice", state_root=root)
     assert result["status"] == "matched-instance"
     assert result["declared_identity_checks"]["release"] == "matched"

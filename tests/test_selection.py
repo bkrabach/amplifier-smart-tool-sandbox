@@ -1,4 +1,4 @@
-"""Exercise requirements that a convenient provider must never silently weaken."""
+"""Exercise requirements that a convenient engine must never silently weaken."""
 
 import json
 from pathlib import Path
@@ -42,7 +42,7 @@ def test_complete_selection_preserves_identity_and_all_exclusions(
         "test-prepared": {"fidelity-mismatch"},
         "test-no-policy": {"policy-ineligible"},
         "test-no-suspend": {"unsupported-operation"},
-        "test-missing-provider": {"missing-prerequisite"},
+        "test-missing-engine": {"missing-prerequisite"},
     }
 
 
@@ -164,7 +164,7 @@ def test_missing_prerequisite_names_the_dependency_and_preserves_recovery_detail
         evaluate(request_data, inventory_data)
     reason = ValidationReport.model_validate(failure.value.details).excluded[0].reasons[0]
     assert reason.code == "missing-prerequisite"
-    assert "test-provider executable" in reason.message
+    assert "test-engine executable" in reason.message
     assert "authorized assignment" in reason.remedy
 
 

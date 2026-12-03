@@ -123,7 +123,7 @@ def schedule(
                 "checkpoint_operation": "scheduled-" + label,
                 "notes": [
                     "One-shot, opt-in; nothing runs without explicit run-due invocation.",
-                    "No daemon, implicit shutdown, model calls, VM creation or paid provider.",
+                    "No daemon, implicit shutdown, model calls, VM creation or paid engine.",
                     "Generation/owner/lease are checked again at dispatch. Unacknowledged jobs never replay.",
                 ],
             }

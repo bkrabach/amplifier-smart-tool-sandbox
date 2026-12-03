@@ -1,6 +1,6 @@
 # Public preview
 
-Mode: Read. Audience: the project owner's team evaluating an early preview.
+Mode: Read. Audience: average information workers and the project owner's team evaluating an early preview. Command-line setup currently needs technical familiarity or a teammate.
 The user delegated routine choices and requested prompt publication during work.
 
 Direction seed d6eeaa84e5be9f43d15e2caf0ce45427 assigned candidate 6. Grounded
@@ -9,7 +9,7 @@ walkthrough; capability atlas; qualification field notes; package quickstart.
 Build candidate 6: qualification field notes. Real desktop evidence leads beside
 a short product explanation; readable status rows and worked installation follow.
 Avoid an all-green support grid, fake terminal activity, testimonial metrics and
-promises inferred from provider marketing. A calm daylight reading surface uses
+promises inferred from engine marketing. A calm daylight reading surface uses
 Atkinson Hyperlegible Next, blue ink and a muted teal link color. The screenshot
 is documentary evidence, not a decorative terminal. Use actual status words.
 

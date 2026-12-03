@@ -14,7 +14,7 @@ sandbox-computer schedule --schedule-id check-once --owner me --action run-due
 
 Nothing executes without an explicit run-due invocation after due time. No daemon,
 cron/service installation, periodic polling, model call, VM creation, shutdown,
-provider installation or paid cloud action. An external trusted scheduler may
+engine installation or paid cloud action. An external trusted scheduler may
 invoke this command, but setting one up is separate. One invocation handles one
 job. Jobs pin exact owner/instance/generation; effects recheck current ownership,
 lease, pending state, policy and preparation. A generation change makes the queued

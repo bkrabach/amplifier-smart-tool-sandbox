@@ -1,4 +1,4 @@
-"""MCP framing only. No policy, provider operations, retry or model calls."""
+"""MCP framing only. No policy, engine operations, retry or model calls."""
 
 import json
 from pathlib import Path
@@ -24,7 +24,7 @@ def server(owner: str, state_root: Path | None = None) -> MCPServer:
 
     @app.tool()
     def help(capability: str | None = None) -> str:
-        """Read canonical installed capability help without provider/model setup."""
+        """Read canonical installed capability help without engine/model setup."""
         return lib.skill(capability)
 
     @app.tool(structured_output=True)

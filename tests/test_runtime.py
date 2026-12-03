@@ -21,7 +21,7 @@ def managed(tmp_path, monkeypatch):
     statuses = {}
     calls = []
 
-    class Provider:
+    class Engine:
         def __init__(self, root):
             pass
 
@@ -53,7 +53,7 @@ def managed(tmp_path, monkeypatch):
 
             return ExecutionResult(instance_id=identity, exit_code=0, stdout="guest", stderr="")
 
-    monkeypatch.setattr(lifecycle, "QemuProvider", Provider)
+    monkeypatch.setattr(lifecycle, "QemuEngine", Engine)
     monkeypatch.setattr(lifecycle, "_process_identity", lambda pid: "fake-process")
     monkeypatch.setattr(lifecycle, "_wait_released", lambda value: None)
     monkeypatch.setattr(
@@ -311,7 +311,7 @@ def test_completed_save_is_discovered_after_registry_commit_interruption(managed
     assert lib.lifecycle(value.id, "resume", "alice", state_root=root).state == "running"
 
 
-def test_uncommitted_provider_identity_blocks_deletion(managed):
+def test_uncommitted_engine_identity_blocks_deletion(managed):
     root, _, _, statuses, calls = managed
     value = lib.acquire("probe", "unknown-process", "alice", state_root=root, start=False)
     statuses[value.id] = "running"

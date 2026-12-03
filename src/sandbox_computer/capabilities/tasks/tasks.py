@@ -136,7 +136,7 @@ def _ready(store: Store, identity: str, owner: str, generation: int | None = Non
     if (
         value.profile != "automation"
         or value.network != "none"
-        or spec.provider != "qemu"
+        or spec.engine != "qemu"
         or spec.guest_os != "linux"
         or not spec.guest_agent
         or spec.fidelity != "prepared"

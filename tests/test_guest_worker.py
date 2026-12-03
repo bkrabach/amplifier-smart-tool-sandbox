@@ -128,7 +128,7 @@ def test_host_refuses_untrusted_guest_protocol_before_use(journal, monkeypatch, 
     else:
         reply["history"][0]["argv"] = [True]
 
-    class Provider:
+    class Engine:
         def __init__(self, root):
             pass
 
@@ -157,7 +157,7 @@ def test_host_refuses_untrusted_guest_protocol_before_use(journal, monkeypatch, 
         created_at="test",
         updated_at="test",
     )
-    monkeypatch.setattr(guest_bridge, "QemuProvider", Provider)
+    monkeypatch.setattr(guest_bridge, "QemuEngine", Engine)
     monkeypatch.setattr(tasks, "_ready", lambda *args, **kwargs: None)
     with pytest.raises(SandboxComputerError) as rejected:
         guest_bridge.exchange(Store(), task, "init")

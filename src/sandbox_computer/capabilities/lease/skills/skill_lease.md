@@ -10,7 +10,7 @@ sandbox-computer lease --instance-id INSTANCE --owner me --action offer --new-ow
 sandbox-computer lease --instance-id INSTANCE --owner next --action accept --generation 1 --token OFFER_NONCE
 ```
 
-An offer leaves current ownership unchanged. The receiver separately accepts its nonce, deadline and generation. Acceptance fences old callers with a new generation. Active associated task runners or a busy instance prevent transfer; no shared-host process is killed. Inactive applicable task history transfers atomically with ownership. Prior provider generations stay stale. Unknown effects remain pending and require explicit acceptance plus later independent review/recovery before task continuation.
+An offer leaves current ownership unchanged. The receiver separately accepts its nonce, deadline and generation. Acceptance fences old callers with a new generation. Active associated task runners or a busy instance prevent transfer; no shared-host process is killed. Inactive applicable task history transfers atomically with ownership. Prior engine generations stay stale. Unknown effects remain pending and require explicit acceptance plus later independent review/recovery before task continuation.
 
 Renew before expiry. Expired dead-owner work can be explicitly recovered with the exact generation and --reason; it is never cloned, reaped or replaced automatically. Recovery of an unbounded/live lease is refused. An active task lock must first be released through cancellation, normal completion or owner-process exit. Leased guest mutations require explicit generations; missing fences cannot authorize effects. History and cooperative task cancellation remain available after expiry. Trusted host UTC clock is required; clock predating issuance fails closed.
 

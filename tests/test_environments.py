@@ -30,7 +30,7 @@ def local(tmp_path, monkeypatch):
     statuses = {}
     calls = []
 
-    class Provider:
+    class Engine:
         def __init__(self, root):
             pass
 
@@ -49,7 +49,7 @@ def local(tmp_path, monkeypatch):
         def wait_agent(self, identity):
             pass
 
-    monkeypatch.setattr(lifecycle, "QemuProvider", Provider)
+    monkeypatch.setattr(lifecycle, "QemuEngine", Engine)
     kernel = tmp_path / "kernel"
     kernel.write_bytes(b"qualification only")
     spec = BootSpec(
@@ -111,12 +111,12 @@ def test_legacy_default_request_fingerprints_and_approval_remain_usable(local):
     approval = approve(state)
     # Simulate the exact spec JSON approved by0.6 before guest_python existed.
     approval["spec_sha256"] = hashlib.sha256(
-        Store(state).baseline("probe").spec.model_dump_json(exclude={"guest_python"}).encode()
+        Store(state).baseline("probe").spec.model_dump_json(exclude={"guest_python"}, by_alias=True).encode()
     ).hexdigest()
     with Store(state).connection() as db:
         db.execute("UPDATE baseline_approvals SET data=?", (json.dumps(approval),))
     first = lib.launch(request, "legacy-compatible", "owner", state)
-    old_request = request.model_dump(mode="json")
+    old_request = request.model_dump(mode="json", by_alias=True)
     del old_request["profile"]
     del old_request["clone_identity"]
     del old_request["source_identity"]

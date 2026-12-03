@@ -201,7 +201,7 @@ def _purge(store, value):
             "A retained instance or reserved operation references this revision.",
             "Preserve the revision until explicit dependent work is released; there is no force-delete option.",
         )
-    if value.spec.provider != "qemu" or not set(value.sha256) <= ARTIFACTS:
+    if value.spec.engine != "qemu" or not set(value.sha256) <= ARTIFACTS:
         raise SandboxComputerError(
             "baseline-purge-unavailable",
             "Physical purge currently supports simple QEMU artifact sets.",

@@ -13,7 +13,7 @@ from sandbox_computer.runtime.models import BootSpec, ExecutionResult, ManagedIn
 from sandbox_computer.runtime.store import Store, now
 from sandbox_computer.schemas import SandboxComputerError
 
-pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX private provider registry")
+pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX private engine registry")
 
 
 @pytest.fixture

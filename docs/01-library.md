@@ -1,12 +1,16 @@
 # Library reference
 
+This is the developer reference. For a task-based introduction, start with
+[Plan your first test](getting-started.md). VM software is called an **engine**;
+model services are **AI providers**. See [compatibility](terminology.md) for renamed inputs.
+
 `from sandbox_computer import lib` is the primary interface. The CLI delegates
 all domain behavior to it. Read `lib.skill()` or `lib.skill("capability")` for
 installed help; every exposed command has its own packaged instructions.
 
 ## Deterministic discovery and selection
 
-`discover()` reads host facts without probing virtualization. `providers()`
+`discover()` reads host facts without probing virtualization. `engines()`
 reports installed adapter prerequisites and limitations. `parse_request`,
 `parse_inventory` and `validate_request` strictly validate requirements against
 an explicitly labelled test or reported inventory. Successful selection is
@@ -59,7 +63,7 @@ The provisional API and current live limits are tracked in [current work](work.m
 
 ## Connected local requests
 
-`inventory(state_root)` observes local provider prerequisites/versions, capacity
+`inventory(state_root)` observes local engine prerequisites/versions, capacity
 and imported baselines. Its declarations are separated from observed host facts;
 it does not certify guest identity or hostile-guest protection.
 `baseline_approve(id, revision, license_eligible, no_charge, rationale, state_root)`
@@ -72,7 +76,7 @@ state_root, retention="destroy")` pins that selection before creating one owned
 guest. Reusing the same operation id preserves its exact revision and observes
 existing work; changed inputs or ownership conflicts fail. Requests may specify
 minimum memory, CPU and disk configuration, allowed host identities, explicit
-hourly budget (zero by default), distribution and preferred providers. Existing
+hourly budget (zero by default), distribution and preferred engines. Existing
 baselines are not resized or relabelled silently. Capacity observations cannot
 reserve resources against other applications.
 
@@ -85,7 +89,7 @@ Graphical startup still reports a display channel, not automatic OS readiness.
 
 `recover(instance_id, owner, generation=None, resolution="observe", state_root=None)`
 observes pending effects without replay. Changing resolutions require the current
-generation. Reconciliation can retain an existing verified provider, confirm a
+generation. Reconciliation can retain an existing verified engine, confirm a
 stopped guest, recover an exact committed capture, or validate a saved session.
 Explicit resolutions can finalize a complete QEMU suspension, retain incomplete
 save/capture artifacts privately, or discard an owned instance. Ambiguous state
@@ -93,7 +97,7 @@ remains retained with a named remedy. Reports include the latest 20 recovery
 events; outcome and event commit atomically.
 
 QEMU saved memory now binds its checksum to the exact executable, host kernel,
-architecture and BootSpec. A mismatch fails before another provider starts.
+architecture and BootSpec. A mismatch fails before another engine starts.
 This deliberately conservative compatibility check does not promise cross-host
 migration. Original saved sessions without a receipt are not silently trusted.
 
@@ -109,12 +113,12 @@ handshake passes only the display stage. Caller-supplied `ReadinessChecks` use
 bounded guest argv and optional expected output; they require a disclosed guest
 agent. No helper is installed for an uninstrumented desktop. Inspect that desktop
 externally instead. `desktop_ready` requires all four explicit stages to pass
-on the same running provider generation; the caller determines what each probe
+on the same running engine generation; the caller determines what each probe
 actually establishes. Guest output remains untrusted data.
 
-Each observation is durable and names the exact baseline, instance and provider
-run. History returns the latest 20 with provider-generation applicability, not a
-new readiness assertion. Even matching provider identity cannot detect a guest-
+Each observation is durable and names the exact baseline, instance and engine
+run. History returns the latest 20 with engine-generation applicability, not a
+new readiness assertion. Even matching engine identity cannot detect a guest-
 initiated reboot or later app failure. Recheck before relying on readiness.
 
 ## Restricted guest web access
@@ -155,7 +159,7 @@ state_root=None, after=0)` reads cursor-based progress or requests cancel, steer
 or an explicit uncertainty review. `await task_run(task_id, owner,
 state_root=None, intelligence=None, model=None, additional_turns=0)` runs or
 explicitly continues it. All work remains on the prepared offline automation
-instance and pinned provider generation. See [durable tasks](tasks.md) for limits,
+instance and pinned engine generation. See [durable tasks](tasks.md) for limits,
 known/uncertain effects, excerpted outputs and cancellation semantics.
 
 `task_create(..., executor="guest")` opts into the disclosed prepared guest worker

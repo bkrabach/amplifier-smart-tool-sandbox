@@ -5,7 +5,7 @@ Arguments: --instance-id, --owner, --action observe/probe(default observe),
 generation=None, state_root=None). Deterministic; no model credentials.
 
 `sandbox-computer diagnose --instance-id INSTANCE --owner me` observes private
-owned metadata/provider status and pending effects. Expired work remains readable.
+owned metadata/engine status and pending effects. Expired work remains readable.
 No guest command, repair, resume, installation or readiness assertion occurs.
 Explicit --action probe requires current generation, live lease, running prepared
 Linux Python3/QGA. Fixed bounded read-only observations cover OS/kernel/architecture,

@@ -1,6 +1,6 @@
 # measure
 
-Measure sequential owned offline clones of an approved exact baseline. Arguments: --baseline-id, --operation-id, --owner, --runs(1-5,default3), --checks(caller-owned readiness JSON), --continuity/--no-continuity(default on), --capture(default off), --force-stop(default off), --action plan/run/report(default plan), --state-root. No model credentials. Explicit licensing/no-charge/provider/resource eligibility comes from normal local selection/launch; no implicit provider install, cloud spending or guest preparation.
+Measure sequential owned offline clones of an approved exact baseline. Arguments: --baseline-id, --operation-id, --owner, --runs(1-5,default3), --checks(caller-owned readiness JSON), --continuity/--no-continuity(default on), --capture(default off), --force-stop(default off), --action plan/run/report(default plan), --state-root. No model credentials. Explicit licensing/no-charge/engine/resource eligibility comes from normal local selection/launch; no implicit engine install, cloud spending or guest preparation.
 
 ```sh
 sandbox-computer measure --baseline-id IMAGE --operation-id measure-001 --owner me

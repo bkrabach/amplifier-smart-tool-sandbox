@@ -1,0 +1,90 @@
+{
+  "review_date": "2026-12-03",
+  "tool_version": "0.21.0",
+  "scope": "Installed Linux ARM64/QEMU KVM engine terminology compatibility; consumer documentation review. Other engine live records retain their own versions and dates.",
+  "cross_version_session": {
+    "saved_by": "installed published 0.20.0 wheel",
+    "restored_by": "installed 0.21.0 candidate wheel",
+    "configuration": "existing private prepared offline Linux ARM64 Python3/QGA image, 512 MiB; QEMU 8.2.2/KVM",
+    "checks": {
+      "old_installed_save": true,
+      "new_installed_restore": true,
+      "same_operation_same_guest": true,
+      "same_boot_and_process": true,
+      "same_ram_nonce_and_advancing_counter": true,
+      "disk_proof": true,
+      "owned_guest_destroyed": true,
+      "all_protected_baselines_unchanged": true,
+      "all_prior_instances_unchanged": true
+    },
+    "protected_revisions_unchanged": 12
+  },
+  "renamed_engine_interruption": {
+    "script_sha256": "25130ee202472942faa37502fc2923b69ee7bd1e6fc58ed08de21bdfbbc94b7f",
+    "checks": {
+      "suspend-unpublished": true,
+      "suspend-sealed": true,
+      "resume_original_engine_and_ram_continuity": true,
+      "protected_baseline_hashes": true,
+      "prior_instance_records_unchanged": true,
+      "owned_guest_destroyed": true
+    },
+    "caller_exits": [
+      {
+        "phase": "suspend-unpublished",
+        "exit": 75,
+        "replay_refused": true
+      },
+      {
+        "phase": "suspend-sealed",
+        "exit": 75,
+        "replay_refused": true
+      },
+      {
+        "phase": "resume",
+        "exit": 75,
+        "replay_refused": true
+      }
+    ]
+  },
+  "compatibility_checks": [
+    "legacy field inputs accepted; canonical engine keys in output/schema",
+    "duplicate old/new fields rejected",
+    "legacy command hidden from discovery but callable, including help",
+    "legacy import aliases resolve to the same implementation modules/classes",
+    "previous-release synthetic fixture preserves compact approval serialization and request identity",
+    "offline and restricted-network saved-session signatures match the published 0.20 wheel fixture",
+    "three signed network sources retain their exact prior bytes",
+    "registry format remains 8 and established persistence field names remain unchanged"
+  ],
+  "package_tests": {
+    "linux_python": "3.13",
+    "passed": 334,
+    "skipped": 1,
+    "skip_reason": "Windows-only ACL check; three-OS CI is a separate release gate"
+  },
+  "page_checks": [
+    "desktop/tablet/mobile/320px layout and assets",
+    "keyboard navigation, visible focus and live copy feedback",
+    "200% text and 200% equivalent viewport reflow",
+    "reading and installation text available without JavaScript",
+    "relative guide links resolve"
+  ],
+  "windows_status": {
+    "label": "Desktop lifecycle verified",
+    "basis": "0.19 repeated managed desktop workflow, not a new Windows test",
+    "limit": "Tested on one configuration; broader isolation and recovery checks remain open."
+  },
+  "preservation": [
+    "both new owned Linux test guests destroyed",
+    "all 12 protected baseline revisions and all earlier instance records unchanged",
+    "no Windows/Mac device calls, Reach changes or other-lane interference",
+    "private exact receipts, original exports and Page snapshots excluded from publication"
+  ],
+  "limits": [
+    "No new Windows/macOS live qualification is claimed.",
+    "Caller death is not host crash, reboot or every recovery boundary.",
+    "Public JSON output names changed; read the terminology compatibility guide.",
+    "No universal OS/app compatibility or malicious-guest isolation claim."
+  ]
+}

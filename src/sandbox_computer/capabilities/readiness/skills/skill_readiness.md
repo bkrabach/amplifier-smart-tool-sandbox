@@ -1,5 +1,5 @@
 Observe display, boot, login and application readiness separately for one owned
-instance. A running provider or successful display handshake never implies login
+instance. A running engine or successful display handshake never implies login
 or a working application. No model credentials are needed.
 
 Library: `lib.readiness(instance_id, owner, checks=None, state_root=None, history=False)`.
@@ -23,7 +23,7 @@ and run identity, and a durable observation. `desktop_ready` requires all four
 checks to pass on a still-running instance. `--history` returns the latest 20
 observations with their current-run applicability; historical success is not
 fresh evidence after lifecycle/ownership changes. No control endpoint is recorded.
-Failures include ownership conflict, invalid checks, pending recovery and provider
+Failures include ownership conflict, invalid checks, pending recovery and engine
 channel errors. Probe failures are recorded per stage; inspect the JSON statuses.
 
 `--generation`: Explicit current instance generation; required for effects/task creation when a coordination lease is active. Historical reads remain available after expiry.
