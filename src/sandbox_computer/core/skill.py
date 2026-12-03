@@ -14,6 +14,18 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "adapter-call",
+        "Dispatch a closed deterministic operation with startup-bound owner and state.",
+        False,
+        "capabilities/adapter/skills/skill_adapter_call.md",
+    ),
+    Capability(
+        "serve-mcp",
+        "Serve optional local stdio MCP tools using the existing library boundary.",
+        False,
+        "capabilities/adapter/skills/skill_serve_mcp.md",
+    ),
+    Capability(
         "baseline-manage",
         "Inspect evidence and protect, retire, quarantine or explicitly purge unreferenced revisions.",
         False,

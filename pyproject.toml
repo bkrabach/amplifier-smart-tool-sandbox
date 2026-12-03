@@ -1,6 +1,6 @@
 [project]
 name = "sandbox-computer"
-version = "0.15.0"
+version = "0.16.0"
 description = "Manage isolated guest computers and bounded model-driven experiments"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
@@ -19,12 +19,13 @@ Repository = "https://github.com/bkrabach/amplifier-smart-tool-sandbox"
 sandbox-computer = "sandbox_computer.cli:main"
 
 [project.optional-dependencies]
+mcp = ["mcp>=2.3,<3"]
 openai = [
     "openai>=2,<3",
 ]
 
 [build-system]
-requires = ["uv_build>=0.12.5,<0.15.0"]
+requires = ["uv_build>=0.12.5,<0.16.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
@@ -41,6 +42,7 @@ dev = [
     "prek>=0.5.11,<0.10.0",
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
+    "mcp>=2.3,<3",
     "ruff>=0.16",
     "ty>=0.0.79",
 ]

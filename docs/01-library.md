@@ -200,3 +200,7 @@ replay. Report stays readable while a runner is active. Capture is optional and
 retains protected private images. Caller desktop-check timing requires independent
 visual qualification before treating it as a rendered desktop. See [measurement
 contracts](measurements.md) and [live procedures](live-qualification.md).
+
+## Optional process adapter
+
+`adapter_call(payload, owner, state_root=None)` validates a closed deterministic request and delegates to existing capabilities. `serve_mcp(owner, state_root=None)` runs only the optional official SDK stdio transport. See [scope and setup](adapters.md).

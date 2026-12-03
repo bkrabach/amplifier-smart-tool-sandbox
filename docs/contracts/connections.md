@@ -17,3 +17,11 @@ The resolver owns eligible selection and provenance; lifecycle owns baseline and
 A provider receives a validated request and explicit policy. Its result identifies the host, instance, operation, observed state, capability version and limitations. Errors distinguish an unsupported operation, unmet prerequisite, rejected policy, incompatible saved state, ownership conflict, timeout and uncertain effect, with a safe next action. CLI and library return the same domain outcome. Exact field names and transport are implementation choices until a consumer requires a versioned schema.
 
 Lifecycle semantics are owned by the baseline and lifecycle contract; restriction semantics by isolation and execution; selection rules by environment selection and sources. Adapters must not weaken them. A capability change identifies affected consumers and invalidates evidence that no longer applies.
+
+## Local MCP implementation
+
+The optional stdio adapter uses the official Python SDK2.x with process-bound
+owner/state and a closed deterministic `adapter_call` union. It adds no host tools,
+model execution or network listener. Local OS account access remains authority;
+labels are coordination. Lost responses do not authorize automatic replay. See
+[adapter scope](../adapters.md) and [dated checks](../verification/adapters.json).

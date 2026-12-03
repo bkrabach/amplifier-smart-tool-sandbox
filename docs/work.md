@@ -11,6 +11,13 @@ provider/guest qualification and publication, then requested ongoing PR updates.
 The provisional API and verified coverage are described in
 [the dated record](verification/preview.json).
 
+## Increment 0.16
+
+Optional local stdio MCP now exposes installed help, discovery and a closed
+deterministic library boundary with startup-bound owner/state. Guest operations
+retain library policy, generation/lease checks and named failures. No host tools,
+network listener or model calls are added. See [adapter setup](adapters.md).
+
 ## Increment 0.15
 
 Preview maintenance now states the supported configuration/evidence boundary,
