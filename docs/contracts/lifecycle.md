@@ -27,3 +27,14 @@ trusted owner label, expiry and explicit generation. Transfer requires receiving
 acceptance, excludes active task runners and retains unresolved state. Expiry
 never implies stop/destruction or revocation of external desktop access. Strong
 multiuser authentication is outside this local private-registry contract.
+
+## Implemented stopped checkpoints and one-shot schedules
+
+Checkpoint wraps exactly one ordinary stopped capture per durable identity. It
+never stops a running guest. Consistency is explicitly stopped-disk with prior
+graceful shutdown unattested; no RAM or in-place rollback is implied. New
+protected private baselines preserve lineage and ordinary cleanup restrictions.
+Unacknowledged capture is inspected/reconciled, never repeated. Opt-in schedules
+only dispatch fixed diagnosis or stopped checkpoint after explicit run-due, with
+current owner/generation/lease checks and no daemon/model/provisioning. See
+[operation contracts](../operations.md) and [dated evidence](../verification/operations.json).

@@ -126,3 +126,31 @@ generation; independently confirm unchanged bytes. Close stdio and verify the
 guest remains; use a fresh server to explicitly destroy that exact owned instance
 with its current generation. Rehash protected sources. Retain failed/uncertain
 identities for inspection rather than replay. See [dated result](verification/adapters.json).
+
+## Diagnosis, checkpoints and one-shot jobs
+
+Use an installed matching release and eligible offline prepared Linux Python/QGA
+guest. Compare fixed diagnose probe facts with independent guest reads; missing
+distribution files on an instrumented fixture must be reported as unavailable.
+Queue a due diagnosis, run explicitly, then confirm identical retry returns saved
+result. Check a future queued job has no effects and can be cancelled. Start a
+real bounded lease, queue a job, allow actual wall-clock expiry and verify due
+dispatch refuses while observation still works. Explicitly recover ownership.
+Queue another job then change instance generation; dispatch must refuse it.
+
+Write/fsync a unique harmless disk proof in the owned guest, then explicitly stop
+it. Plan a checkpoint and inspect its stopped-disk/no-RAM/prior-shutdown limits.
+In a qualification-only child process, wrap the existing capture boundary to
+terminate with os._exit after capture returns but before checkpoint acknowledgement.
+Read the pending checkpoint; repeated apply must refuse. Independently inspect/
+recover any exact pending lifecycle effect, then reconcile with the current
+generation. Exactly one generated protected capture must exist and its hashes
+must match. Boot an independent fresh clone and read the expected disk bytes.
+Never relabel forced shutdown as guest-consistent.
+
+Repeat caller termination at the scheduler acknowledgement boundary after its
+checkpoint returns. Run-due must refuse replay; inspect the exact completed
+checkpoint then reconcile the schedule without new capture. Retain useful failures
+and private images, explicitly destroy only owned test guests, and rehash protected
+originals. Ordinary production use never injects process termination. See [dated
+evidence](verification/operations.json) and [usage](operations.md).

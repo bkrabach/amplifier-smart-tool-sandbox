@@ -14,6 +14,24 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "diagnose",
+        "Observe owned metadata or explicitly probe prepared Linux without repair.",
+        False,
+        "capabilities/maintenance/skills/skill_diagnose.md",
+    ),
+    Capability(
+        "checkpoint",
+        "Plan or journal one protected stopped-disk checkpoint without replay.",
+        False,
+        "capabilities/maintenance/skills/skill_checkpoint.md",
+    ),
+    Capability(
+        "schedule",
+        "Queue and explicitly run one-shot fenced diagnosis or stopped checkpoints.",
+        False,
+        "capabilities/maintenance/skills/skill_schedule.md",
+    ),
+    Capability(
         "adapter-call",
         "Dispatch a closed deterministic operation with startup-bound owner and state.",
         False,

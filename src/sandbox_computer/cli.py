@@ -168,6 +168,44 @@ def adapter_call(
     _emit(lib.adapter_call(value, owner, state_root))
 
 
+@app.command()
+def diagnose(
+    instance_id: Annotated[str, typer.Option(help="Exact owned instance.")],
+    owner: Annotated[str, typer.Option(help="Current owner.")],
+    action: Annotated[str, typer.Option(help="observe or explicit prepared Linux probe.")] = "observe",
+    generation: Annotated[int | None, typer.Option(help="Current generation; required for probe.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state.")] = None,
+) -> None:
+    _emit(lib.diagnose(instance_id, owner, action, generation, state_root))
+
+
+@app.command()
+def checkpoint(
+    instance_id: Annotated[str, typer.Option(help="Exact stopped instance.")],
+    operation_id: Annotated[str, typer.Option(help="Stable checkpoint identity.")],
+    owner: Annotated[str, typer.Option(help="Current owner.")],
+    generation: Annotated[int | None, typer.Option(help="Current explicit generation.")] = None,
+    action: Annotated[str, typer.Option(help="plan, apply, report or reconcile.")] = "plan",
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state.")] = None,
+) -> None:
+    _emit(lib.checkpoint(instance_id, operation_id, owner, generation, action, state_root))
+
+
+@app.command()
+def schedule(
+    owner: Annotated[str, typer.Option(help="Schedule owner.")],
+    schedule_id: Annotated[str, typer.Option(help="Stable schedule identity; omit only for list.")] = "",
+    action: Annotated[str, typer.Option(help="create/show/list/cancel/run-due/reconcile/review.")] = "show",
+    instance_id: Annotated[str | None, typer.Option(help="Owned instance for creation.")] = None,
+    generation: Annotated[int | None, typer.Option(help="Pinned current generation for creation.")] = None,
+    job: Annotated[str, typer.Option(help="diagnose or checkpoint.")] = "diagnose",
+    due_at: Annotated[str | None, typer.Option(help="Timezone-aware ISO8601 due time.")] = None,
+    reason: Annotated[str | None, typer.Option(help="Independent findings for uncertainty review.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state.")] = None,
+) -> None:
+    _emit(lib.schedule(schedule_id, owner, action, instance_id, generation, job, due_at, reason, state_root))
+
+
 @app.command("serve-mcp")
 def serve_mcp(
     owner: Annotated[str, typer.Option(help="Owner bound for this process.")],
