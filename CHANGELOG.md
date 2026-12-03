@@ -1,5 +1,11 @@
 # Changes
 
+## 0.15.0 — maintenance and release policy (preview)
+
+- Define provisional API/artifact compatibility, tested configuration boundaries, latest-preview fixes and private state format/backup requirements.
+- Make maintainer governance, contribution/support limits and reproducible release gates explicit; preserve published tags/assets and fix forward.
+- Preserve runtime behavior and core8/task2/measurement1. No new provider, model cost or support promise.
+
 ## 0.14.0 — repeated measurements and live qualification (preview)
 
 - Add plan/run/report for sequential owned offline lifecycle/readiness/storage measurements, durable no-replay journals and read-only progress during an active runner.
