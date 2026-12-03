@@ -1,0 +1,99 @@
+{
+  "schema": "sandbox-computer-lifecycle-interruption/v1",
+  "date": "2026-12-02",
+  "tool_version": "0.20.0",
+  "configuration": {
+    "host": "Linux ARM64",
+    "provider": "QEMU 8.2.2",
+    "accelerator": "kvm",
+    "guest": "explicitly prepared instrumented Linux Python3/QGA appliance",
+    "guest_uname_release": "7.0.0-1024-nvidia",
+    "guest_architecture": "aarch64",
+    "memory_mib": 512,
+    "network": "none"
+  },
+  "final_harness_sha256": "d5ba2555f5c40b203575138ad450f912b5ccf0124e73d87f0f58df95e04fb935",
+  "trials": [
+    {
+      "label": "initial-smoke",
+      "boundaries": [
+        {
+          "phase": "suspend-unpublished",
+          "caller_exit": 75,
+          "seconds": 2.138227476272732,
+          "replay_refused": true
+        },
+        {
+          "phase": "suspend-sealed",
+          "caller_exit": 75,
+          "seconds": 2.137640228960663,
+          "replay_refused": true
+        },
+        {
+          "phase": "resume",
+          "caller_exit": 75,
+          "seconds": 1.244220384862274,
+          "replay_refused": true
+        }
+      ],
+      "checks": {
+        "suspend-unpublished": true,
+        "suspend-sealed": true,
+        "resume_original_provider_and_ram_continuity": true,
+        "protected_baseline_hashes": true,
+        "prior_instance_records_unchanged": true,
+        "owned_guest_destroyed": true
+      }
+    },
+    {
+      "label": "final-harness",
+      "boundaries": [
+        {
+          "phase": "suspend-unpublished",
+          "caller_exit": 75,
+          "seconds": 2.1052387501113117,
+          "replay_refused": true
+        },
+        {
+          "phase": "suspend-sealed",
+          "caller_exit": 75,
+          "seconds": 2.114921145606786,
+          "replay_refused": true
+        },
+        {
+          "phase": "resume",
+          "caller_exit": 75,
+          "seconds": 1.3147813170216978,
+          "replay_refused": true
+        }
+      ],
+      "checks": {
+        "suspend-unpublished": true,
+        "suspend-sealed": true,
+        "resume_original_provider_and_ram_continuity": true,
+        "protected_baseline_hashes": true,
+        "prior_instance_records_unchanged": true,
+        "owned_guest_destroyed": true
+      }
+    }
+  ],
+  "checks": [
+    "Actual caller processes exited 75 at each intended provider boundary; effects were not simulated",
+    "Sealed unpublished memory required explicit finalize-suspend; generic reconcile refused",
+    "Repeated pending lifecycle operations refused with operation-recovery-required",
+    "Stale generation resume refused after each changing recovery",
+    "Guest boot/process birth, RAM nonce and advancing counter survived; fsynced disk proof retained",
+    "Restored guest independently read through the exact verified provider before reconciliation",
+    "Foreign owner recovery refused; reconciliation retained the original single restored provider",
+    "Both new owned guests destroyed; all 12 original protected baseline revisions and older instance records verified unchanged",
+    "Final source journal retained private exact observations, script hash and recovery reports"
+  ],
+  "limits": [
+    "The initial smoke preceded adding exact observation journaling; final harness was separately exercised with its matching source hash",
+    "Three acknowledgement windows on one prepared Linux QEMU/KVM configuration; no full interruption matrix or other-provider qualification",
+    "No host-crash/power-loss, arbitrary mid-transfer, guest desktop, malware containment or general OS compatibility claim",
+    "Harness uses version-pinned test-only internal patches; ordinary library runtime behavior and core8/task2/measurement1 formats are unchanged",
+    "No provider/media/helper/model installation or other-device access; failed attempts retain exact owned work",
+    "Raw guest/host identities, journals, media and original archives remain private"
+  ]
+}
