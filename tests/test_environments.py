@@ -118,6 +118,7 @@ def test_legacy_default_request_fingerprints_and_approval_remain_usable(local):
     first = lib.launch(request, "legacy-compatible", "owner", state)
     old_request = request.model_dump(mode="json")
     del old_request["profile"]
+    del old_request["clone_identity"]
     old_fingerprint = hashlib.sha256(
         json.dumps([old_request, "owner", "destroy", None], sort_keys=True).encode()
     ).hexdigest()

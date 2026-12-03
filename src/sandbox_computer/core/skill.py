@@ -14,6 +14,18 @@ DISTRIBUTION = "sandbox-computer"
 # the Markdown in the `skills/` folder beside its code, at `capabilities/<name>/skills/skill_<capability>.md`.
 CAPABILITIES = (
     Capability(
+        "baseline-manage",
+        "Inspect evidence and protect, retire, quarantine or explicitly purge unreferenced revisions.",
+        False,
+        "capabilities/baselines/skills/skill_baseline_manage.md",
+    ),
+    Capability(
+        "baseline-observe",
+        "Record scoped live guest identity and preparation inventory without raw machine identifiers.",
+        False,
+        "capabilities/baselines/skills/skill_baseline_observe.md",
+    ),
+    Capability(
         "lease",
         "Coordinate expiry/renewal, receiving-owner handoff and abandoned-owner recovery.",
         False,

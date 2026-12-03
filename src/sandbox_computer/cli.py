@@ -179,6 +179,37 @@ def baseline_import(
     _emit(lib.baseline_import(name, lib.parse_boot_spec(_read(spec)), state_root))
 
 
+@app.command("baseline-manage")
+def baseline_manage(
+    baseline_id: Annotated[str, typer.Option(help="Exact baseline identity.")],
+    revision: Annotated[int, typer.Option(help="Exact immutable revision.")],
+    action: Annotated[
+        str,
+        typer.Option(
+            help="show, check-files, protect, unprotect, retire, restore, quarantine, unquarantine, retained-private or purge."
+        ),
+    ] = "show",
+    reason: Annotated[str | None, typer.Option(help="Explicit maintenance findings.")] = None,
+    expected_token: Annotated[str | None, typer.Option(help="Fresh state token required for physical purge.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Inspect baseline evidence and perform bounded reference-aware maintenance."""
+    _emit(lib.baseline_manage(baseline_id, revision, action, reason, expected_token, state_root))
+
+
+@app.command("baseline-observe")
+def baseline_observe(
+    instance_id: Annotated[str, typer.Option(help="Owned running prepared Linux Python3/QGA instance.")],
+    owner: Annotated[str, typer.Option(help="Current work owner.")],
+    program: Annotated[list[str] | None, typer.Option(help="Explicit guest program path; repeat up to32.")] = None,
+    package: Annotated[list[str] | None, typer.Option(help="Explicit Debian package name; repeat up to32.")] = None,
+    generation: Annotated[int | None, typer.Option(help="Expected generation; required when leased.")] = None,
+    state_root: Annotated[Path | None, typer.Option(help="Private registry.")] = None,
+) -> None:
+    """Persist field-scoped OS/program observations with private keyed identity comparisons."""
+    _emit(lib.baseline_observe(instance_id, owner, program, package, generation, state_root))
+
+
 @app.command()
 def baselines(state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None) -> None:
     """List recorded baseline revisions."""

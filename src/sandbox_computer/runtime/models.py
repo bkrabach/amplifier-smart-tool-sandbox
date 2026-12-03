@@ -50,6 +50,14 @@ class ManagedBaseline(DataModel):
     verification: Literal["unverified", "observed"] = "unverified"
     source_instance_id: str | None = None
     capture_id: str | None = None
+    protected: bool = True
+    retired: bool = False
+    purged: bool = False
+    quarantine: str | None = None
+    identity_policy: Literal["unknown-private", "retained-private"] = "unknown-private"
+    provenance: dict[str, str] = Field(default_factory=dict)
+    last_observation_id: str | None = None
+    purge_pending: dict[str, str] = Field(default_factory=dict)
 
 
 class ManagedInstance(DataModel):

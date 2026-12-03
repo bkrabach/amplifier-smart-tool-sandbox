@@ -1,5 +1,13 @@
 # Changes
 
+## 0.11.0 — baseline evidence and maintenance (preview)
+
+- Add protected revision maintenance, explicit retirement/quarantine, reference-aware token-fenced cleanup and retained provenance tombstones. Clone/import/selection share the baseline lock.
+- Add bounded prepared Linux instance identity/program/package observations, private keyed identifier comparisons and explicit retained-private identity policy. Refuse unsupported unique OS identity guarantees.
+- Upgrade core metadata to format 7 after private backup; older writers refuse it. Preserve default request/launch fingerprints and task schema 2.
+
+Validation: 266 automated checks; installed artifact/help and live qualification recorded in docs/verification/baselines.json. Two installed Ubuntu clones passed scoped identity/inventory, retained OS identity/distinct firmware, reference/retirement/quarantine refusals, physical cleanup/tombstone, original hashes and cleanup. One retained storage-backend interruption recovered explicitly.
+
 ## 0.10.0 — coordination leases and accepted ownership (preview)
 
 - Add explicit optional lease renewal/expiry, offers, separate receiving-owner acceptance, withdrawal and expired abandoned-owner recovery. Preserve one instance and retained known/unknown work; no automatic reaping or replacement.

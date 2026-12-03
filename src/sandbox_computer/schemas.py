@@ -93,6 +93,7 @@ class EnvironmentRequest(DataModel):
     desktop: bool = False
     network: Literal["none", "internet-only"] = "none"
     profile: ThreatProfile = "installer"
+    clone_identity: Literal["retained-private", "unique-os"] = "retained-private"
     required_operations: list[Operation] = Field(default_factory=list)
     distribution: str | None = Field(default=None, min_length=1)
     memory_mb: int | None = Field(default=None, ge=256, le=65536)

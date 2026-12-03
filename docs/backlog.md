@@ -24,7 +24,7 @@ stop independent work. Avoid paid services or redistribution of OS media.
 | B5 | Durable agent tasks and control | 0.8 preview: durable history/control and installed live interruption checks | Persist task/run history; progress, cancellation and continuation return known/uncertain effects without replay |
 | B6 | In-guest agents | 0.9 preview: explicit prepared guest worker and scoped host model broker | Explicit prepared guest runtime with scoped credentials/network and independently checked outputs |
 | C1 | Ownership and leases | 0.10 preview: installed expiry/renewal/accepted handoff and abandoned-owner recovery checked | Expiration, renewal, abandoned-owner recovery and accepted fenced handoff |
-| C2 | Baseline verification and management | Queued | Durable observed identity/provenance, preparation inventory, secret/clone identity handling, referenced revisions protected from cleanup |
+| C2 | Baseline verification and management | 0.11 preview: installed baseline inventory/private identity/maintenance checked | Durable observed identity/provenance, preparation inventory, secret/clone identity handling, referenced revisions protected from cleanup |
 | C3 | Source-to-baseline onboarding | Queued | License-aware official media, compatible boot settings and verified installed identity connected to requests |
 | C4 | Broader platform coverage | Queued | Windows ARM, emulation, HVF/TCG, Intel macOS and persistent Windows-host paths assessed individually; unavailable hardware recorded honestly |
 | C5 | Performance and usability | Queued | Repeated time-to-desktop, storage, capture/continuity/resource and human-intervention measurements; improve demonstrated bottlenecks |
