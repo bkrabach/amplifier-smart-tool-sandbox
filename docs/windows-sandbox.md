@@ -47,8 +47,10 @@ Source: [Microsoft installation guide](https://learn.microsoft.com/en-us/windows
 The engine must generate its own restricted configuration instead of accepting
 Windows Sandbox defaults: disable networking, host clipboard, audio/video input,
 printers and vGPU; request Protected Client; map no host folders. A configuration
-file records requested policy, not independent runtime attestation. Do not enable
-folder sharing to simulate a safe file-transfer channel.
+file records requested policy, not independent runtime attestation. Arbitrary
+folder sharing is unavailable. The explicit installer exception below maps only
+tool-owned copied inputs and an optionally created empty result directory; it
+does not claim an isolated transport or hostile-guest protection.
 
 Source: [Microsoft configuration options](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file).
 
@@ -175,3 +177,48 @@ The private native registry now recognizes the standard OWNER RIGHTS entry only
 when its actual owner is independently the current user, SYSTEM or Administrators.
 Broader permission entries and foreign owners are rejected. This follows the
 [Microsoft SID definition](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-identifiers).
+
+
+## Explicit offline installer files
+
+An explicitly authorized installer check can provide up to 32 named regular files,
+8 GiB combined, enough for prepared offline applications and their prerequisites.
+This is a flat file list: the tool does not traverse or expose user directories,
+unpack archives, download dependencies, or execute supplied code on the host.
+The original files are copied and hashed into a new private operation directory
+mapped read-only at `C:\sandbox\input`. Original parent folders are never mapped.
+
+```powershell
+sandbox-computer windows-sandbox --action start --owner installer-check --operation-id installer-001 --input-file C:\task\prepared.zip --allow-output
+sandbox-computer windows-sandbox --action connect --owner installer-check --session-id YOUR_SESSION_ID
+```
+
+`--allow-output` separately creates an empty private operation directory mapped
+writable at `C:\sandbox\output`. The guest may write results there; nothing in
+that directory is adopted or executed by the host. There is no automatic logon
+command. Use the ordinary connected desktop to copy/unpack the prepared input
+inside the guest and launch the installer. Existing desktop observation can
+capture the visible result; client-session presence alone is not application
+readiness. Networking, clipboard, audio/video, printers and vGPU remain disabled
+and Protected Client remains requested. No guest command/stdout transport or AI
+credential forwarding is added.
+
+After the guest has written its finite results and observation is complete:
+
+```powershell
+sandbox-computer windows-sandbox --action destroy --owner installer-check --session-id YOUR_SESSION_ID
+sandbox-computer windows-sandbox --action export --owner installer-check --session-id YOUR_SESSION_ID --output-name result.json
+```
+
+Export requires confirmed disposal and an idle native engine. It reads only the
+named regular file, at most 4 MiB, rejects reparse points/links/hardlinks and a
+replaced output directory, then publishes a new private `artifact` and provenance
+receipt through the existing export owner. Treat it as untrusted data. There is
+no archive extraction, recursive export or caller-selected host destination.
+The staged inputs, outputs and original operation remain for explicit inspection
+and owned cleanup; a failed preparation/start is never automatically replayed.
+Changing input bytes, paths, memory or output permission conflicts with the
+original operation. Default no-input sessions retain their no-mount behavior.
+
+This source path still needs its actual native installer-I/O qualification;
+earlier desktop lifecycle evidence does not qualify the new exception.

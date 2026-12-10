@@ -58,7 +58,9 @@ Deterministic discovery and validation need no model credentials. Managed guests
 require separately installed QEMU or Tart, explicit authorized media and private
 state. Offline is the default; explicit restricted Internet requires a disclosed
 Linux QEMU Python3/QGA proxy baseline. Other policies fail.
-No host mounts, credential forwarding or implicit guest helper installation.
+No host mounts by default, credential forwarding or implicit guest helper installation.
+Native Windows installer trials may explicitly share copied read-only inputs
+and a new empty result directory; bounded exports require confirmed disposal.
 
 Use protected baselines and stable acquire operation IDs. Acquire starts a clone
 unless --stopped is explicit. A display handshake establishes a channel, not OS

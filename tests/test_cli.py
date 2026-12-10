@@ -10,6 +10,33 @@ from sandbox_computer import cli
 from sandbox_computer.cli import CapabilityCommand, SmartToolTyper
 from sandbox_computer.schemas import SandboxComputerError
 
+
+def test_native_installer_cli_forwards_explicit_permissions_to_the_library(monkeypatch, tmp_path):
+    from typer.testing import CliRunner
+
+    seen = []
+    monkeypatch.setattr(cli.lib, "windows_sandbox", lambda *args: seen.append(args) or {"forwarded": True})
+    source = tmp_path / "prepared.zip"
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "windows-sandbox",
+            "--action",
+            "start",
+            "--owner",
+            "fixture",
+            "--operation-id",
+            "one",
+            "--input-file",
+            str(source),
+            "--allow-output",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert seen[0][0:3] == ("start", "fixture", "one")
+    assert seen[0][6:9] == ([source], True, None)
+
+
 # A Windows console's code page, which has the accent but not the check mark.
 LEGACY_ENCODING = "cp1252"
 NON_ASCII = "caf\u00e9 \u2713"

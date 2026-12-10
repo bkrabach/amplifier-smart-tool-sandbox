@@ -1,6 +1,9 @@
 """Native-engine contracts; fake clients are not live Windows qualification."""
 
+import hashlib
+import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -13,6 +16,16 @@ import pytest
 from sandbox_computer import lib
 from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as native
 from sandbox_computer.schemas import SandboxComputerError
+
+
+def test_public_state_location_does_not_open_or_create_state(tmp_path, monkeypatch):
+    from sandbox_computer.runtime import store
+
+    location = tmp_path / "absent" / "state"
+    monkeypatch.setattr(store, "default_state_root", lambda: location)
+    monkeypatch.setattr(store, "Store", lambda *a, **kw: pytest.fail("passive location opened state"))
+    assert lib.state_location() == location.absolute()
+    assert not location.parent.exists()
 
 
 def test_generated_config_disables_every_host_integration():
@@ -127,6 +140,287 @@ def test_native_mutation_lock_blocks_two_callers(managed_native):
     with native._lock(root), pytest.raises(SandboxComputerError) as busy:
         lib.windows_sandbox("start", "alice", "one", state_root=root)
     assert busy.value.code == "operation-busy"
+
+
+def test_explicit_installer_files_are_copied_and_only_operation_directories_are_mapped(managed_native):
+    root, _sessions, calls = managed_native
+    source = root / "prepared.zip"
+    source.write_bytes(b"prepared offline application")
+    unrelated = root / "private-user-file"
+    unrelated.write_bytes(b"not shared")
+    result = lib.windows_sandbox(
+        "start", "alice", "installer", state_root=root, input_files=[source], allow_output=True
+    )
+    config = ET.fromstring(result["configuration"])
+    folders = config.findall("MappedFolders/MappedFolder")
+    assert len(folders) == 2
+    assert [(row.findtext("SandboxFolder"), row.findtext("ReadOnly")) for row in folders] == [
+        (r"C:\sandbox\input", "true"),
+        (r"C:\sandbox\output", "false"),
+    ]
+    copied_name = folders[0].findtext("HostFolder")
+    output_name = folders[1].findtext("HostFolder")
+    assert isinstance(copied_name, str)
+    assert isinstance(output_name, str)
+    copied = Path(copied_name)
+    output = Path(output_name)
+    assert copied != source.parent
+    assert list(copied.iterdir()) == [copied / source.name]
+    assert (copied / source.name).read_bytes() == source.read_bytes()
+    assert list(output.iterdir()) == []
+    assert config.find("LogonCommand") is None
+    for key in ("Networking", "ClipboardRedirection", "vGPU", "AudioInput", "VideoInput", "PrinterRedirection"):
+        assert config.findtext(key) == "Disable"
+    assert config.findtext("ProtectedClient") == "Enable"
+    assert result["installer_io"]["inputs"] == [
+        {"name": source.name, "bytes": source.stat().st_size, "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+    ]
+    source.write_bytes(b"changed source")
+    with pytest.raises(SandboxComputerError) as changed:
+        lib.windows_sandbox("start", "alice", "installer", state_root=root, input_files=[source], allow_output=True)
+    assert changed.value.code == "operation-conflict"
+    assert len(calls) == 1
+    assert (copied / source.name).read_bytes() == b"prepared offline application"
+
+
+def test_partial_staging_never_starts_or_replays(managed_native, monkeypatch):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    root, sessions, calls = managed_native
+    first, second = root / "first.zip", root / "second.zip"
+    first.write_bytes(b"1234")
+    second.write_bytes(b"5678")
+    monkeypatch.setattr(installer_io, "MAX_INPUT_BYTES", 6)
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.windows_sandbox("start", "alice", "bounded", state_root=root, input_files=[first, second])
+    assert failed.value.code == "installer-staging-failed"
+    assert not sessions
+    assert not calls
+    assert next(root.glob("*.inputs")).joinpath("first.zip").read_bytes() == b"1234"
+    retried = lib.windows_sandbox("start", "alice", "bounded", state_root=root, input_files=[first, second])
+    assert retried["replayed"] is False
+    assert retried["state"] == "absent"
+    assert not calls
+
+
+def test_output_is_staged_as_untrusted_data_only_after_confirmed_owned_disposal(managed_native):
+    root, sessions, _calls = managed_native
+    result = lib.windows_sandbox("start", "alice", "output", state_root=root, allow_output=True)
+    folder = root / (result["id"] + ".outputs")
+    content = b'{"passed":true}'
+    (folder / "result.json").write_bytes(content)
+    for active in (True, False):
+        if not active:
+            sessions.clear()
+        with pytest.raises(SandboxComputerError) as busy:
+            lib.windows_sandbox("export", "alice", session_id=result["id"], state_root=root, output_name="result.json")
+        assert busy.value.code == "guest-not-disposed"
+    lib.windows_sandbox("destroy", "alice", session_id=result["id"], state_root=root)
+    with pytest.raises(SandboxComputerError) as foreign:
+        lib.windows_sandbox("export", "bob", session_id=result["id"], state_root=root, output_name="result.json")
+    assert foreign.value.code == "ownership-conflict"
+    exported = lib.windows_sandbox(
+        "export", "alice", session_id=result["id"], state_root=root, output_name="result.json"
+    )
+    assert Path(exported["artifact"]).read_bytes() == content
+    assert exported["sha256"] == hashlib.sha256(content).hexdigest()
+    assert exported["bytes"] == len(content)
+    assert exported["authority"].startswith("untrusted staged data only")
+    assert exported["guest_scope_observation"]["guest_absent"] is True
+    assert json.loads(Path(exported["artifact"]).with_name("provenance.json").read_text()) == exported
+    sessions.add(str(uuid.uuid4()))
+    with pytest.raises(SandboxComputerError) as unrelated:
+        lib.windows_sandbox("export", "alice", session_id=result["id"], state_root=root, output_name="result.json")
+    assert unrelated.value.code == "guest-not-disposed"
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        None,
+        "../outside",
+        r"..\outside",
+        "nested/result.json",
+        "C:result",
+        "CON",
+        "nul.txt",
+        "LPT1.json",
+        "result.",
+        "result:stream",
+        "",
+    ],
+)
+def test_native_export_name_cannot_escape_or_name_a_device(filename):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    with pytest.raises(SandboxComputerError) as refused:
+        installer_io.name(filename)
+    assert refused.value.code == "unsafe-installer-name"
+
+
+@pytest.mark.parametrize("kind", ["directory", "hardlink", "large", "replaced-root"])
+def test_native_export_rejects_unsafe_output_without_creating_export(managed_native, monkeypatch, kind):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    root, _sessions, _calls = managed_native
+    result = lib.windows_sandbox("start", "alice", "unsafe", state_root=root, allow_output=True)
+    folder = root / (result["id"] + ".outputs")
+    if kind == "directory":
+        (folder / "result.json").mkdir()
+    elif kind == "hardlink":
+        outside = root / "outside"
+        outside.write_bytes(b"protected")
+        os.link(outside, folder / "result.json")
+    else:
+        (folder / "result.json").write_bytes(b"1234")
+        if kind == "large":
+            monkeypatch.setattr(installer_io, "MAX_BYTES", 3)
+        else:
+            folder.rename(folder.with_suffix(".parked"))
+            folder.mkdir()
+            (folder / "result.json").write_bytes(b"replacement")
+    lib.windows_sandbox("destroy", "alice", session_id=result["id"], state_root=root)
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.windows_sandbox("export", "alice", session_id=result["id"], state_root=root, output_name="result.json")
+    assert refused.value.code == "unsafe-output"
+    assert not (root / "staging").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Symlink creation needs a separate Windows privilege; actual reparse refusal has its own case",
+)
+def test_native_export_rejects_symlink(managed_native):
+    root, _sessions, _calls = managed_native
+    result = lib.windows_sandbox("start", "alice", "linked", state_root=root, allow_output=True)
+    outside = root / "outside"
+    outside.write_text("protected")
+    (root / (result["id"] + ".outputs") / "result.json").symlink_to(outside)
+    lib.windows_sandbox("destroy", "alice", session_id=result["id"], state_root=root)
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.windows_sandbox("export", "alice", session_id=result["id"], state_root=root, output_name="result.json")
+    assert refused.value.code == "unsafe-output"
+    assert outside.read_text() == "protected"
+
+
+def test_reparse_attribute_is_refused_even_when_mode_reports_regular(monkeypatch):
+    import stat
+
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    monkeypatch.setattr(
+        Path,
+        "lstat",
+        lambda *a: SimpleNamespace(
+            st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT, st_mode=stat.S_IFREG, st_nlink=1
+        ),
+    )
+    with pytest.raises(ValueError, match="Linked"):
+        installer_io._info(Path("result.json"))
+
+
+@pytest.mark.parametrize("handle_changes", [False, True])
+def test_installer_reader_compares_change_times_within_stat_family(tmp_path, monkeypatch, handle_changes):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    source = tmp_path / "input.zip"
+    source.write_bytes(b"prepared input")
+    original = os.fstat
+    calls = 0
+
+    def handle_stat(fd):
+        nonlocal calls
+        calls += 1
+        value = original(fd)
+        # Windows lstat can expose creation time while fstat exposes change time.
+        return SimpleNamespace(
+            st_dev=value.st_dev,
+            st_ino=value.st_ino,
+            st_size=value.st_size,
+            st_mtime_ns=value.st_mtime_ns,
+            st_ctime_ns=value.st_ctime_ns + 100 + (1 if handle_changes and calls > 1 else 0),
+        )
+
+    monkeypatch.setattr(installer_io.os, "fstat", handle_stat)
+    if handle_changes:
+        with pytest.raises(ValueError, match="Input changed during read"):
+            installer_io._input(source)
+    else:
+        assert installer_io._input(source)["sha256"] == hashlib.sha256(b"prepared input").hexdigest()
+
+
+def test_installer_reader_prevents_or_rejects_actual_change(tmp_path):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    source = tmp_path / "input.zip"
+    source.write_bytes(b"before")
+    before = source.stat()
+
+    if os.name == "nt":
+        with source.open("r+b"), pytest.raises(PermissionError):
+            installer_io._input(source)
+        with installer_io._file(source, 100) as stream:
+            assert not os.get_inheritable(stream.fileno())
+            assert stream.read() == b"before"
+            with pytest.raises(PermissionError):
+                source.write_bytes(b"after!")
+            with pytest.raises(PermissionError):
+                source.unlink()
+        # The source is released on exit, not left pinned after the operation.
+        assert source.read_bytes() == b"before"
+        source.write_bytes(b"after!")
+        source.unlink()
+        return
+
+    def read_and_change():
+        with installer_io._file(source, 100) as stream:
+            assert stream.read() == b"before"
+            source.write_bytes(b"after!")
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    with pytest.raises(ValueError, match="Input changed during read"):
+        read_and_change()
+
+
+def test_changed_copied_input_never_starts_guest(managed_native, monkeypatch):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    root, sessions, calls = managed_native
+    source = root / "prepared.zip"
+    source.write_bytes(b"original")
+    original = installer_io._input
+
+    def copy_then_change(path, destination=None, limit=installer_io.MAX_INPUT_BYTES):
+        result = original(path, destination, limit)
+        if destination is not None:
+            destination.write_bytes(b"replaced")
+        return result
+
+    monkeypatch.setattr(installer_io, "_input", copy_then_change)
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.windows_sandbox("start", "alice", "changed-copy", state_root=root, input_files=[source])
+    assert refused.value.code == "installer-staging-failed"
+    assert not sessions
+    assert not calls
+    assert source.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize("args", [{"allow_output": "false"}, {"input_files": "file.zip"}, {"allow_output": True}])
+def test_installer_permissions_are_explicit(args):
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.windows_sandbox("config", **args)
+    assert refused.value.code == "invalid-installer-io"
+
+
+def test_installer_inputs_are_flat(tmp_path):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    with pytest.raises(SandboxComputerError) as duplicate:
+        installer_io.inputs([tmp_path / "input.zip", tmp_path / "INPUT.ZIP"])
+    assert duplicate.value.code == "duplicate-input"
+    with pytest.raises(SandboxComputerError) as excessive:
+        installer_io.inputs([tmp_path / f"{i}.zip" for i in range(33)])
+    assert excessive.value.code == "too-many-inputs"
 
 
 @pytest.mark.parametrize("action", ["suspend", "resume", "capture", "share"])

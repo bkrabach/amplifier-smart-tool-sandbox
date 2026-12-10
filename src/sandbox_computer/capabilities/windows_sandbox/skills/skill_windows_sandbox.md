@@ -7,12 +7,15 @@ elevates privileges or restarts the host. Setup and any restart remain explicit.
 
 ## Arguments
 
-- `--action`: config (default), discover, start, inspect, connect or destroy.
+- `--action`: config (default), discover, start, inspect, connect, destroy or export.
 - `--owner`: Required work owner for native session operations.
 - `--operation-id`: Required caller-persisted identity for start; retries never replay start.
 - `--session-id`: Owned native UUID for inspect/connect/destroy.
 - `--memory-mb`: 2048-65536 MiB; default 4096.
 - `--state-root`: Optional private native-session registry, otherwise the user's LocalAppData.
+- `--input-file`: Repeat for explicit prepared regular files copied into this start's private read-only input directory (32 files, 8 GiB total). No original parent folder is shared.
+- `--allow-output`: On start only, explicitly create one empty operation-owned writable results directory.
+- `--output-name`: One plain result filename for export after verified disposal, at most 4 MiB.
 
 ```bash
 sandbox-computer windows-sandbox --action config
@@ -33,8 +36,20 @@ untouched. Unknown client response formats fail without adopting a session.
 Closing this engine discards its contents. It cannot capture a baseline,
 select an arbitrary guest release or satisfy durable suspend/resume requirements.
 Documented native exec lacks stdout; the bounded model agent is not offered for
-this engine. Use another engine for those requirements. File sharing is not
-enabled to work around missing I/O. See repository docs/windows-sandbox.md.
+this engine. Use another engine for those requirements. Arbitrary file sharing is unavailable. Explicit installer inputs are copied and
+hashed into `C:\sandbox\input`, mapped read-only; optional empty results map at
+`C:\sandbox\output`. No logon command is added. Use the ordinary connected desktop
+to launch prepared code inside the guest. The no-network/no-clipboard policy is
+unchanged. This is a scoped installer exception, not automation or hostile-guest
+protection. See repository docs/windows-sandbox.md.
+
+Destroy the owned guest only after it writes results and desktop observation is
+complete, then export selected data with `--action export --owner demo
+--session-id UUID --output-name result.json`. Export requires an idle engine and
+confirmed own disposal, rejects links/reparse points/hardlinks or replaced output
+roots, and uses existing private artifact/hash/provenance staging. Never execute
+the exported data automatically. Inputs, outputs and original receipts remain
+for explicit owned cleanup. A lost or failed start never recopies/replays work.
 
 Results use JSON on stdout. Named errors with code/message/remedy/details use
 stderr and exit 1; invalid invocation exits 2. An interrupted operation retains

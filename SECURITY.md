@@ -32,6 +32,13 @@ private accounts, identifiers and secrets; unique-OS/secret-free guarantees fail
 explicitly. See [profiles](docs/profiles.md), [network policy](docs/network.md) and
 [baseline identity](docs/baselines.md).
 
+The native Windows installer adapter has an explicit, separate I/O exception:
+tool-owned read-only copies of named inputs and optionally one fresh empty writable
+results directory. Arbitrary host folders, credentials, networking and clipboard
+remain unavailable. Result export waits for verified guest disposal and treats
+selected bounded regular files as untrusted data. This is not a hostile-guest
+containment claim; see [the contract](docs/contracts/isolation.md#explicit-native-installer-files).
+
 Owner labels and leases coordinate trusted callers with access to a private local
 registry. They are not multiuser authentication. Expiry fences new library effects
 but does not stop guests or revoke previously shared desktop/control access.
