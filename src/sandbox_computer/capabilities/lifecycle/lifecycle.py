@@ -14,6 +14,7 @@ import uuid
 
 from sandbox_computer.capabilities.policy.policy import require_profile
 from sandbox_computer.engines import network as network_policy
+from sandbox_computer.engines import qemu_tools
 from sandbox_computer.engines.qemu import QemuEngine, _run
 from sandbox_computer.engines.tart import TartEngine
 from sandbox_computer.runtime import process
@@ -40,6 +41,7 @@ def import_baseline(
     source_instance_id: str | None = None,
     capture_id: str | None = None,
     source_provenance: dict[str, str] | None = None,
+    engine_tools: qemu_tools.ToolSet | None = None,
 ) -> ManagedBaseline:
     store = Store(state_root)
     checked_id(identity)
@@ -59,10 +61,11 @@ def import_baseline(
             if spec.engine == "qemu":
                 if spec.disk is not None:
                     _regular(spec.disk)
+                    image_tool = str((engine_tools or qemu_tools.resolve(spec.architecture)).image)
                     try:
                         details = json.loads(
                             _run(
-                                ["qemu-img", "info", "-f", spec.disk_format, "--output=json", str(spec.disk.absolute())]
+                                [image_tool, "info", "-f", spec.disk_format, "--output=json", str(spec.disk.absolute())]
                             ).stdout
                         )
                         if not isinstance(details, dict):
@@ -81,7 +84,7 @@ def import_baseline(
                         )
                     _run(
                         [
-                            "qemu-img",
+                            image_tool,
                             "convert",
                             "-f",
                             spec.disk_format,
@@ -341,7 +344,12 @@ def _clone_instance(
         try:
             directory = store.create_directory(identity)
             if baseline.spec.engine == "qemu":
-                QemuEngine(store.root).clone(baseline.spec.disk, directory / "disk.qcow2", baseline.spec.disk_size_gb)
+                QemuEngine(store.root).clone(
+                    baseline.spec.disk,
+                    directory / "disk.qcow2",
+                    baseline.spec.disk_size_gb,
+                    architecture=baseline.spec.architecture,
+                )
                 if baseline.spec.firmware_vars:
                     shutil.copyfile(baseline.spec.firmware_vars, directory / "firmware-vars")
                 if baseline.spec.tpm_state:
@@ -370,17 +378,19 @@ def _clone_instance(
 
 def list_instances(state_root: Path | None = None) -> list[ManagedInstance]:
     store = Store(state_root)
-    return [_inspect(store, item) for item in store.instances()]
+    return [_inspect(store, item, engine_reference=True) for item in store.instances()]
 
 
 def inspect(identity: str, state_root: Path | None = None) -> ManagedInstance:
     store = Store(state_root)
-    return _inspect(store, store.instance(identity))
+    return _inspect(store, store.instance(identity), engine_reference=True)
 
 
-def _inspect(store: Store, value: ManagedInstance) -> ManagedInstance:
+def _inspect(store: Store, value: ManagedInstance, *, engine_reference: bool = False) -> ManagedInstance:
     if value.state == "destroyed":
-        return value
+        return value.model_copy(
+            update={"connection": {k: v for k, v in value.connection.items() if k != "engine_prefix"}}
+        )
     if value.state == "creating" and not store.directory(value.id, verify=False).exists():
         return value.model_copy(
             update={
@@ -390,6 +400,14 @@ def _inspect(store: Store, value: ManagedInstance) -> ManagedInstance:
         )
     store.directory(value.id)
     baseline = store.baseline(value.baseline_id, value.baseline_revision)
+    if engine_reference and baseline.spec.engine == "qemu":
+        # Public dependency projection, not a prerequisite for owned stop/discard.
+        # Retain missing/changed files without inventorying them on ordinary reads.
+        tools = qemu_tools.recorded(store.directory(value.id), value.id, baseline.spec.architecture, verify_files=False)
+        connection = {k: v for k, v in value.connection.items() if k != "engine_prefix"}
+        if tools is not None and tools.prefix is not None:
+            connection["engine_prefix"] = str(tools.prefix)
+        value = value.model_copy(update={"connection": connection})
     engine = _engine(store, baseline.spec)
     actual = engine.status(value.id)
     directory = store.directory(value.id)
@@ -786,13 +804,17 @@ def _capture_baseline(
             "An earlier capture left a temporary image.",
             "Recover the recorded capture before retrying; no temporary image is overwritten.",
         )
-    _run(["qemu-img", "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)], timeout=1800)
+    tools = qemu_tools.recorded(directory, value.id, previous.spec.architecture) or qemu_tools.resolve(
+        previous.spec.architecture
+    )
+    _run([str(tools.image), "convert", "-O", "qcow2", str(directory / "disk.qcow2"), str(flattened)], timeout=1800)
     result = import_baseline(
         baseline_id,
         captured_spec.model_copy(update={"disk": flattened}),
         store.root,
         source_instance_id=value.id,
         capture_id=token,
+        engine_tools=tools,
     )
     flattened.unlink(missing_ok=True)
     return result

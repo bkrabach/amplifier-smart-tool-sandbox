@@ -2,6 +2,12 @@
 
 Read-only observation of one managed identity, owner, generation, engine process and persisted lifecycle state. Inspection does not acquire authority or change guest state.
 
+`connection.engine_prefix` identifies a QEMU guest's recorded included-engine
+dependency, also when stopped/suspended or its files are missing. It is absent
+for destroyed guests. Unknown/conflicting receipts refuse inspection rather than
+authorize runtime cleanup. This existing entry initializes private registry/socket
+directories when needed; it is not a filesystem-passive cleanup probe.
+
 ## Arguments
 
 - `--instance-id`: Managed instance identity.

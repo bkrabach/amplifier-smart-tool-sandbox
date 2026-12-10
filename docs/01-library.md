@@ -33,6 +33,16 @@ fence. One-step `claim` is retired in 0.10.
 `prepare_macos` explicitly onboards a first-boot guest. Owner labels coordinate
 callers; local OS access to private state remains the authorization boundary.
 
+For a QEMU guest using an included engine, `inspect` and `instances` project its
+recorded absolute prefix as `connection["engine_prefix"]`, including while stopped
+or suspended. Destroyed guests have no such reference. This is a dependency
+reference, not a health claim: it remains present when referenced files disappear.
+Malformed or conflicting current receipts fail rather than imply cleanup is safe.
+Projection reads existing process/saved-state receipts without scanning engine
+files. These existing SDK entry points still initialize the private registry and
+socket directory when necessary; they are not filesystem-passive cleanup probes.
+Explicit owned stop/discard keeps its existing process and ownership fences.
+
 `execute` runs argv through a disclosed guest command agent. `desktop` returns
 private display connection data. `transfer` stages bounded regular files; host
 outputs use generated private paths, never guest-selected host destinations.
@@ -48,7 +58,8 @@ never a current-release source.
 preset="ubuntu-command", state_root=...)` plans the fixed offline Ubuntu command
 recipe without a caller-authored record or boot specification. `action="apply"`
 prepares and imports it using the existing source-operation journal; it never
-boots. ARM takes explicit `firmware` and `firmware_vars`. Plan lists prerequisites
+boots. ARM takes explicit `firmware` and `firmware_vars`, or the matched pair from
+one caller-included tool set when both are omitted. Plan lists prerequisites
 and exact inputs. The manual record/spec form remains available. Read
 [onboarding](onboarding.md) before applying or qualifying a clone.
 

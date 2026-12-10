@@ -17,6 +17,7 @@ import yaml
 from sandbox_computer import lib
 from sandbox_computer.capabilities.sources import onboarding, sources, ubuntu_command
 from sandbox_computer.cli import app
+from sandbox_computer.engines import qemu_tools
 from sandbox_computer.runtime.models import ManagedBaseline
 from sandbox_computer.runtime.store import Store, digest, now
 from sandbox_computer.schemas import SandboxComputerError
@@ -43,12 +44,20 @@ def preset(tmp_path, monkeypatch):
     monkeypatch.setattr(ubuntu_command.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(ubuntu_command.platform, "system", lambda: "Linux")
     monkeypatch.setattr(ubuntu_command.os, "access", lambda *args: True)
-    original_which = shutil.which
-    monkeypatch.setattr(
-        ubuntu_command.shutil,
-        "which",
-        lambda program: original_which(program) or "/explicit-synthetic-prerequisite/" + program,
-    )
+    system = tmp_path / "synthetic-system"
+    image = tmp_path / "synthetic-image"
+    seed = tmp_path / "synthetic-xorriso"
+    for path in (system, image, seed):
+        path.write_bytes(b"synthetic executable identity; never run")
+        path.chmod(0o755)
+
+    def select_tools(architecture, *, seed=False, firmware=False):
+        if firmware:
+            raise SandboxComputerError("missing-prerequisite", "Explicit UEFI firmware required", "Supply the pair.")
+        return qemu_tools.ToolSet(architecture, system, image, "11.1.4", xorriso=seed_tool, xorriso_version="1.5.6")
+
+    seed_tool = seed
+    monkeypatch.setattr(qemu_tools, "resolve", select_tools)
     calls = []
 
     def fetch(record, state_root):
@@ -61,7 +70,7 @@ def preset(tmp_path, monkeypatch):
         spec.answer_iso.write_bytes(b"synthetic fixed seed")
         return digest(spec.answer_iso)
 
-    def import_baseline(identity, spec, state_root, source_provenance):
+    def import_baseline(identity, spec, state_root, source_provenance, *, engine_tools=None):
         calls.append("import")
         store = Store(state_root)
         directory = store.root / "baselines" / (identity + "-r1")
@@ -93,7 +102,15 @@ def run(preset, **changes):
 
 
 def test_plan_discloses_fixed_source_and_missing_tools_without_fetch_import_or_seed(preset, monkeypatch):
-    monkeypatch.setattr(ubuntu_command.shutil, "which", lambda _program: None)
+    def missing(*_args, **_kwargs):
+        raise SandboxComputerError(
+            "missing-prerequisite",
+            "Tools absent",
+            "Supply verified tools.",
+            details={"missing": ["qemu-img", "qemu-system-x86_64", "xorriso"]},
+        )
+
+    monkeypatch.setattr(qemu_tools, "resolve", missing)
     result = run(preset)
     assert result["action"] == "plan"
     assert result["preset"]["missing_prerequisites"] == ["qemu-img", "qemu-system-x86_64", "xorriso"]
@@ -197,6 +214,84 @@ def test_changed_firmware_does_not_reuse_an_import(preset, tmp_path, monkeypatch
     assert preset[3] == ["seed", "image", "import"]
 
 
+def test_arm_included_pair_is_used_only_when_both_explicit_inputs_absent(preset, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    installed = qemu_tools.resolve("arm64", seed=True)
+    assert installed.xorriso is not None
+    prefix = tmp_path / "included"
+    data = prefix / "share/qemu"
+    data.mkdir(parents=True)
+    for name in ("edk2-aarch64-code.fd", "edk2-arm-vars.fd"):
+        (data / name).write_bytes(name.encode())
+    (prefix / "bin").mkdir()
+    for source in (installed.system, installed.image, installed.xorriso):
+        shutil.copyfile(source, prefix / "bin" / source.name)
+    included = replace(
+        installed,
+        prefix=prefix,
+        system=prefix / "bin" / installed.system.name,
+        image=prefix / "bin" / installed.image.name,
+        xorriso=prefix / "bin" / installed.xorriso.name,
+    )
+    selections = []
+
+    def selected(_architecture, *, seed, firmware):
+        assert seed
+        selections.append(firmware)
+        return included if firmware else installed
+
+    monkeypatch.setattr(qemu_tools, "resolve", selected)
+    monkeypatch.setattr(ubuntu_command.platform, "machine", lambda: "aarch64")
+    first = run(preset, architecture="arm64")
+    assert first["preset"]["missing_prerequisites"] == []
+    assert first["spec"]["firmware"] == str(data / "edk2-aarch64-code.fd")
+    assert first["spec"]["firmware_vars"] == str(data / "edk2-arm-vars.fd")
+    explicit = tmp_path / "explicit-code"
+    variables = tmp_path / "explicit-vars"
+    explicit.write_bytes(b"caller code")
+    variables.write_bytes(b"caller variable template")
+    second = run(preset, architecture="arm64", firmware=explicit, firmware_vars=variables)
+    assert second["spec"]["firmware"] == str(explicit)
+    assert second["spec"]["firmware_vars"] == str(variables)
+    assert second["preset"]["missing_prerequisites"] == []
+    partial = run(preset, architecture="arm64", firmware=explicit)
+    assert partial["spec"]["firmware_vars"] is None
+    assert any("UEFI" in item for item in partial["preset"]["missing_prerequisites"])
+    assert selections == [True, False, False]
+    assert preset[3] == []
+
+
+def test_changed_seed_tool_has_new_seed_identity_and_cannot_replay_same_operation(preset, monkeypatch):
+    tools = qemu_tools.resolve("x86_64", seed=True)
+    assert tools.xorriso is not None
+    first = run(preset)
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", preset[4])
+    run(preset, action="apply")
+    tools.xorriso.write_bytes(b"different selected seed executable")
+    _, second_spec, second = ubuntu_command.select(Store(preset[0]), None, None, None)
+    assert first["preset"]["seed_recipe_sha256"] != second["seed_recipe_sha256"]
+    assert first["spec"]["answer_iso"] != str(second_spec.answer_iso)
+    with pytest.raises(SandboxComputerError) as failed:
+        run(preset, action="apply")
+    assert failed.value.code == "operation-conflict"
+    assert preset[3] == ["seed", "image", "import"]
+
+
+@pytest.mark.parametrize("name", ["system", "xorriso"])
+def test_selected_tool_change_refuses_before_package_fetch_or_seed_write(preset, monkeypatch, name):
+    store = Store(preset[0])
+    _, spec, selection = ubuntu_command.select(store, None, None, None)
+    tool = qemu_tools.resolve("x86_64", seed=True)
+    getattr(tool, name).write_bytes(b"changed since selection")
+    monkeypatch.setattr(sources, "_fetch_verified", lambda *_a, **_k: pytest.fail("Must refuse before fetching"))
+    with pytest.raises(SandboxComputerError) as failed:
+        ubuntu_command.materialize_seed(store, spec, selection)
+    assert failed.value.code == ("source-seed-tool-changed" if name == "xorriso" else "engine-runtime-changed")
+    assert not spec.answer_iso.exists()
+    assert preset[3] == []
+
+
 def test_fixed_seed_is_offline_and_verifies_packages_before_agent_start(preset):
     recipe = preset[1]["architectures"]["x86_64"]
     files = ubuntu_command.seed_files(recipe, preset[2])
@@ -226,6 +321,13 @@ def test_fixed_seed_is_offline_and_verifies_packages_before_agent_start(preset):
 
 @pytest.mark.skipif(shutil.which("xorriso") is None, reason="Actual seed roundtrip needs existing xorriso")
 def test_actual_seed_has_only_fixed_files_is_repeatable_and_refuses_edited_cache(preset, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    synthetic = qemu_tools.resolve("x86_64", seed=True)
+    installed_seed = shutil.which("xorriso")
+    assert installed_seed is not None
+    real_seed = Path(installed_seed).resolve()
+    monkeypatch.setattr(qemu_tools, "resolve", lambda *_args, **_kwargs: replace(synthetic, xorriso=real_seed))
     store = Store(preset[0])
     _, spec, selection = ubuntu_command.select(store, None, None, None)
     paths = {}

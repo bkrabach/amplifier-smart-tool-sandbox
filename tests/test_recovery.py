@@ -9,7 +9,7 @@ import pytest
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.recovery import recovery
-from sandbox_computer.engines import saved_state
+from sandbox_computer.engines import qemu_tools, saved_state
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store
 from sandbox_computer.schemas import SandboxComputerError
@@ -30,7 +30,7 @@ def managed_recovery(tmp_path, monkeypatch):
         def __init__(self, root):
             pass
 
-        def clone(self, source, destination, size_gb):
+        def clone(self, source, destination, size_gb, *, architecture=None):
             calls.append("clone")
             destination.write_bytes(b"clone")
 
@@ -51,7 +51,7 @@ def managed_recovery(tmp_path, monkeypatch):
             statuses[identity] = "unreachable"
             calls.append("stop")
 
-        def binary(self, spec):
+        def binary(self, spec, directory=None):
             return str(binary)
 
     monkeypatch.setattr(lifecycle, "QemuEngine", Engine)
@@ -263,7 +263,7 @@ def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(
     import json
     import subprocess
 
-    state, _, calls, _, _ = managed_recovery
+    state, _, calls, _, binary = managed_recovery
     v = lib.acquire("test", "capture-lost-ack", "owner", state_root=state, start=False)
 
     def image_command(argv, timeout=120):
@@ -272,6 +272,9 @@ def test_lost_capture_ack_recovers_unique_committed_revision_without_recapture(
         return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"format": "qcow2"}), stderr="")
 
     monkeypatch.setattr(lifecycle, "_run", image_command)
+    monkeypatch.setattr(
+        qemu_tools, "resolve", lambda architecture: qemu_tools.ToolSet(architecture, binary, binary, "11.1.4")
+    )
     save = Store.save_baseline
 
     def lost_commit(self, value):

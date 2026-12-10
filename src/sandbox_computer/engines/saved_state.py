@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import stat
 
 from sandbox_computer.runtime.models import BootSpec
@@ -13,7 +14,9 @@ from sandbox_computer.runtime.store import digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
 
-def signature(binary: str, spec: BootSpec, executable_digest: str | None = None) -> str:
+def signature(
+    binary: str, spec: BootSpec, executable_digest: str | None = None, *, engine_tools: dict | None = None
+) -> str:
     boot_spec = spec.model_dump(mode="json", by_alias=True)
     if not spec.network_proxy:
         boot_spec.pop("network_proxy", None)  # Preserve offline signatures from registry v3.
@@ -29,18 +32,29 @@ def signature(binary: str, spec: BootSpec, executable_digest: str | None = None)
         value["network_runtime"] = {
             name: digest(Path(__file__).with_name(name)) for name in ("network_stream.py", "network.py", "gateway.py")
         }
+    if engine_tools is not None:
+        value["engine_tools"] = engine_tools
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def seal(directory: Path, binary: str, spec: BootSpec, runtime_signature: str | None = None) -> None:
+def seal(
+    directory: Path,
+    binary: str,
+    spec: BootSpec,
+    runtime_signature: str | None = None,
+    *,
+    engine_tools: dict | None = None,
+) -> None:
     path = directory / "session.partial"
     value = {
         "complete": True,
         "sha256": digest(path),
         "bytes": path.stat().st_size,
-        "signature": runtime_signature or signature(binary, spec),
+        "signature": runtime_signature or signature(binary, spec, engine_tools=engine_tools),
         "created_at": now(),
     }
+    if engine_tools is not None:
+        value["engine_tools"] = engine_tools
     temporary = directory / "session.json.new"
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as output:
@@ -51,14 +65,14 @@ def seal(directory: Path, binary: str, spec: BootSpec, runtime_signature: str | 
     sync_directory(directory)
 
 
-def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False) -> dict:
-    path = directory / ("session.partial" if partial else "session.bin")
+def read_receipt(directory: Path, partial: bool = False) -> dict:
+    """Bounded receipt read for validation and stopped/suspended runtime references."""
     receipt = directory / "session.json"
     if partial and not receipt.exists() and (directory / "session.json.new").exists():
         receipt = directory / "session.json.new"
     try:
-        if receipt.is_symlink() or path.is_symlink() or not stat.S_ISREG(path.stat().st_mode):
-            raise ValueError("unsafe saved state")
+        if receipt.is_symlink():
+            raise ValueError("unsafe saved receipt")
         fd = os.open(receipt, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
@@ -68,12 +82,43 @@ def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False
             raise ValueError("oversized receipt")
         value = json.loads(raw)
         if (
+            not isinstance(value, dict)
+            or value.get("complete") is not True
+            or type(value.get("bytes")) is not int
+            or value["bytes"] < 0
+            or not isinstance(value.get("sha256"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", value["sha256"])
+            or not isinstance(value.get("signature"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", value["signature"])
+        ):
+            raise ValueError("incomplete saved receipt")
+        return {**value, "receipt_file": receipt.name}
+    except (OSError, ValueError, AttributeError) as error:
+        raise SandboxComputerError(
+            "saved-state-unverified",
+            "Saved-state receipt could not be established.",
+            "Preserve the artifacts and their referenced runtime for recovery.",
+        ) from error
+
+
+def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False) -> dict:
+    path = directory / ("session.partial" if partial else "session.bin")
+    value = read_receipt(directory, partial)
+    try:
+        if path.is_symlink() or not stat.S_ISREG(path.stat().st_mode):
+            raise ValueError("unsafe saved state")
+        if (
             value.get("complete") is not True
             or value.get("bytes") != path.stat().st_size
             or path.stat().st_size > (spec.memory_mb * 2 + 1024) * 1024 * 1024
         ):
             raise ValueError("incomplete or oversized saved state")
-        if value.get("signature") != signature(binary, spec):
+        tools = value.get("engine_tools")
+        if "engine_tools" in value:
+            from sandbox_computer.engines import qemu_tools
+
+            binary = str(qemu_tools.restore(tools, spec.architecture).system)
+        if value.get("signature") != signature(binary, spec, engine_tools=tools):
             raise SandboxComputerError(
                 "saved-state-incompatible",
                 "Saved state belongs to a different engine, kernel, architecture or boot configuration.",
@@ -81,7 +126,7 @@ def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False
             )
         if value.get("sha256") != digest(path):
             raise ValueError("saved-state checksum mismatch")
-        return {**value, "receipt_file": receipt.name}
+        return value
     except (OSError, ValueError, AttributeError) as error:
         raise SandboxComputerError(
             "saved-state-unverified",

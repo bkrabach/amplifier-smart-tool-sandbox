@@ -214,7 +214,9 @@ def recover(
                     "This finalization requires a sealed QEMU saved state.",
                     "Observe engine-specific state instead.",
                 )
-            validated = saved_state.validate(directory, engine.binary(baseline.spec), baseline.spec, partial=True)
+            validated = saved_state.validate(
+                directory, engine.binary(baseline.spec, directory), baseline.spec, partial=True
+            )
             if actual == "postmigrate":
                 if receipt is None:
                     raise SandboxComputerError(
@@ -367,7 +369,7 @@ def recover(
             )
         elif "session.bin" in artifacts:
             if baseline.spec.engine == "qemu":
-                saved_state.validate(directory, engine.binary(baseline.spec), baseline.spec)
+                saved_state.validate(directory, engine.binary(baseline.spec, directory), baseline.spec)
             value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
         elif value.pending_action == "resume":
             raise SandboxComputerError(

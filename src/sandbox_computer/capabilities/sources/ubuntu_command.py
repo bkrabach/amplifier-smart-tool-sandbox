@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 from sandbox_computer.capabilities.sources import sources
+from sandbox_computer.engines import qemu_tools
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store, digest
 from sandbox_computer.schemas import SandboxComputerError
@@ -102,9 +103,36 @@ def select(store: Store, architecture: str | None, firmware: Path | None, firmwa
     assert record.media_url is not None
     lock, lock_hash = locked_inputs()
     recipe = lock["architectures"][architecture]
+    missing = []
+    tools = None
+    seed_tool = None
+    try:
+        tools = qemu_tools.resolve(
+            architecture, seed=True, firmware=architecture == "arm64" and firmware is None and firmware_vars is None
+        )
+        seed_tool = tools.seed_identity()
+        if architecture == "arm64" and firmware is None and firmware_vars is None:
+            pair = tools.firmware()
+            if pair is not None:
+                firmware, firmware_vars = pair
+    except SandboxComputerError as error:
+        needs = error.details.get("missing")
+        missing.extend(
+            needs if isinstance(needs, list) and all(isinstance(item, str) for item in needs) else [error.message]
+        )
     seed_hash = hashlib.sha256(
         json.dumps(
-            [SEED_FORMAT, lock_hash, architecture, USER_DATA, INSTALL, META_DATA, NETWORK_CONFIG, BUILD_OPTIONS],
+            [
+                SEED_FORMAT,
+                lock_hash,
+                architecture,
+                USER_DATA,
+                INSTALL,
+                META_DATA,
+                NETWORK_CONFIG,
+                BUILD_OPTIONS,
+                seed_tool,
+            ],
         ).encode()
     ).hexdigest()
     spec = BootSpec(
@@ -129,10 +157,6 @@ def select(store: Store, architecture: str | None, firmware: Path | None, firmwa
             "Locked sandbox account and private /workspace; SSH and network wait disabled. No host credentials, shared folders or NIC.",
         ],
     )
-    missing = []
-    for program in ("qemu-img", "qemu-system-aarch64" if architecture == "arm64" else "qemu-system-x86_64", "xorriso"):
-        if not shutil.which(program):
-            missing.append(program)
     if host_arch != architecture:
         missing.append("same-architecture host")
     if platform.system() not in ("Linux", "Darwin"):
@@ -151,12 +175,14 @@ def select(store: Store, architecture: str | None, firmware: Path | None, firmwa
             "preset": NAME,
             "lock_sha256": lock_hash,
             "seed_recipe_sha256": seed_hash,
+            "seed_tool": seed_tool,
+            "engine_tools": tools.identity() if tools else None,
             "image": recipe["image"],
             "packages": recipe["packages"],
             "licensing": lock["licensing"],
             "missing_prerequisites": missing,
             "minimum_import_free_bytes": minimum,
-            "prerequisite_scope": "Installed tools/paths and native architecture only; guest boot and accelerator readiness remain unverified. Clone growth needs additional storage.",
+            "prerequisite_scope": "One compatible installed or explicitly included tool set and native architecture; guest boot and accelerator readiness remain unverified. Clone growth needs additional storage.",
         },
     )
 
@@ -195,6 +221,8 @@ def materialize_seed(store: Store, spec: BootSpec, selection: dict) -> str:
             "Ubuntu command preparation needs: " + "; ".join(selection["missing_prerequisites"]),
             "Install or supply the named prerequisites explicitly, then use the same request. No engine is installed or guest booted.",
         )
+    tools = qemu_tools.restore(selection["engine_tools"], spec.architecture)
+    xorriso = qemu_tools.seed_program(selection["seed_tool"], tools)
     raw_packages = []
     for item in selection["packages"]:
         result = sources._fetch_verified(
@@ -222,7 +250,7 @@ def materialize_seed(store: Store, spec: BootSpec, selection: dict) -> str:
         output = stage / "seed.iso"
         try:
             subprocess.run(
-                ["xorriso", *BUILD_OPTIONS, "-o", str(output), str(content)],
+                [str(xorriso), *BUILD_OPTIONS, "-o", str(output), str(content)],
                 check=True,
                 capture_output=True,
                 timeout=30,

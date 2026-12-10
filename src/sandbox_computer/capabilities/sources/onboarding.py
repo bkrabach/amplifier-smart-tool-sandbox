@@ -13,6 +13,7 @@ from sandbox_computer.capabilities.baselines import baselines
 from sandbox_computer.capabilities.environments import environments
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.sources import sources, ubuntu_command
+from sandbox_computer.engines import qemu_tools
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store, checked_id, digest, now
 from sandbox_computer.schemas import SandboxComputerError
@@ -251,6 +252,9 @@ def onboard(
         inputs = _spec(record, spec, planned_seed=preparation is not None)
         if preparation:
             inputs.update(preset_lock=preparation["lock_sha256"], seed_recipe=preparation["seed_recipe_sha256"])
+            inputs["engine_tools"] = hashlib.sha256(
+                json.dumps(preparation["engine_tools"], sort_keys=True).encode()
+            ).hexdigest()
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
@@ -298,7 +302,7 @@ def onboard(
                     "Reviewed fixed recipe licensing/no-charge facts"
                     if preparation
                     else "Explicit intended-use licensing and no-charge declaration",
-                    "Installed QEMU/qemu-img and compatible host firmware/architecture",
+                    "One compatible installed or caller-included QEMU/qemu-img set and host firmware/architecture",
                     "Private disk capacity for source cache and independent imported image",
                     "Fixed offline preparation seed; no host credentials"
                     if preparation
@@ -368,6 +372,7 @@ def onboard(
                     else {}
                 ),
             },
+            engine_tools=(qemu_tools.restore(preparation["engine_tools"], spec.architecture) if preparation else None),
         )
         return _finish(store, operation_id, fingerprint, data, baseline)
 

@@ -13,7 +13,7 @@ import uuid
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.sources.sources import SourceRecord, resolve_source
 from sandbox_computer.capabilities.validate.validate import RELEASE_SELECTORS, validate_request
-from sandbox_computer.engines import network
+from sandbox_computer.engines import network, qemu_tools
 from sandbox_computer.runtime.models import ManagedBaseline, ManagedInstance
 from sandbox_computer.runtime.store import Store, now
 from sandbox_computer.schemas import (
@@ -182,6 +182,7 @@ def inventory(state_root: Path | None = None) -> Inventory:
     candidates = []
     unavailable = []
     versions = {}
+    qemu_sets: dict[str, qemu_tools.ToolSet | SandboxComputerError] = {}
     for baseline in store.baselines():
         spec = baseline.spec
         if baseline.retired or baseline.purged or baseline.quarantine:
@@ -211,13 +212,22 @@ def inventory(state_root: Path | None = None) -> Inventory:
             )
             continue
         missing = []
+        binary = None
         operations: list[Operation] = ["clone", "start", "suspend", "resume", "destroy"]
         if spec.desktop:
             operations.append("desktop")
         if spec.engine == "qemu":
-            for binary in ["qemu-img", "qemu-system-aarch64" if spec.architecture == "arm64" else "qemu-system-x86_64"]:
-                if not shutil.which(binary):
-                    missing.append(binary + " is not installed")
+            if spec.architecture not in qemu_sets:
+                try:
+                    qemu_sets[spec.architecture] = qemu_tools.resolve(spec.architecture)
+                except SandboxComputerError as error:
+                    qemu_sets[spec.architecture] = error
+            selected = qemu_sets[spec.architecture]
+            if isinstance(selected, SandboxComputerError):
+                missing.append(selected.message)
+            else:
+                binary = str(selected.system)
+                versions[binary] = selected.version
             if spec.accelerator == "kvm" and (
                 host_os != "linux" or spec.architecture != architecture or not _kvm_accessible()
             ):
@@ -252,11 +262,6 @@ def inventory(state_root: Path | None = None) -> Inventory:
             missing.append("host CPU count cannot cover the configured guest")
         if free < 1024:
             missing.append("less than 1 GiB free state storage; guest disk growth needs additional capacity")
-        binary = (
-            (os.environ.get("SANDBOX_COMPUTER_TART") or shutil.which("tart"))
-            if spec.engine == "tart"
-            else shutil.which("qemu-system-aarch64" if spec.architecture == "arm64" else "qemu-system-x86_64")
-        )
         if binary and binary not in versions:
             try:
                 result = subprocess.run(
