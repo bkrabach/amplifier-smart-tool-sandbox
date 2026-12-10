@@ -667,7 +667,9 @@ def windows_sandbox(
         str, typer.Option(help="config, discover, start, inspect, connect, destroy or export.")
     ] = "config",
     owner: Annotated[str, typer.Option(help="Work owner; required for native session operations.")] = "",
-    operation_id: Annotated[str | None, typer.Option(help="Persisted operation id for native start.")] = None,
+    operation_id: Annotated[
+        str | None, typer.Option(help="Persisted operation id for native start or inspection after a lost response.")
+    ] = None,
     session_id: Annotated[str | None, typer.Option(help="Owned native UUID for inspect/connect/destroy.")] = None,
     memory_mb: Annotated[int, typer.Option(help="Guest memory allocation, 2048-65536 MiB.")] = 4096,
     state_root: Annotated[Path | None, typer.Option(help="Private Windows native-session registry.")] = None,

@@ -152,6 +152,16 @@ Check that the desktop is usable after connecting. `destroy` discards its files
 and changes. A new test needs a new operation ID. If a command times out, inspect
 the existing session before doing anything else; do not create a replacement to
 hide an uncertain result. The tool refuses to take over an unrelated session.
+If the start response was lost before you received the session UUID, inspect the
+original operation directly:
+
+```powershell
+sandbox-computer windows-sandbox --action inspect --owner me --operation-id desktop-check-001
+```
+
+This reads the existing record and actual session without starting or recreating
+anything. A missing record remains an error. If both IDs are supplied they must
+match the same operation; connect and destroy still use the returned session UUID.
 
 ## Use the opportunistic desktop path
 

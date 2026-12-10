@@ -449,6 +449,7 @@ def windows_sandbox(
     allow_output: bool = False,
     output_name: str | None = None,
 ) -> dict:
+    """Operate an owned desktop; inspect can use its original operation id after a lost start response."""
     from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as operation
 
     return operation.run(

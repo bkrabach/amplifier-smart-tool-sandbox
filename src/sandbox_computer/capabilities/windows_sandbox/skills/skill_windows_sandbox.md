@@ -9,7 +9,7 @@ elevates privileges or restarts the host. Setup and any restart remain explicit.
 
 - `--action`: config (default), discover, start, inspect, connect, destroy or export.
 - `--owner`: Required work owner for native session operations.
-- `--operation-id`: Required caller-persisted identity for start; retries never replay start.
+- `--operation-id`: Required caller-persisted identity for start; retries never replay start. Inspect accepts this identity without a session UUID after a lost start response.
 - `--session-id`: Owned native UUID for inspect/connect/destroy.
 - `--memory-mb`: 2048-65536 MiB; default 4096.
 - `--state-root`: Optional private native-session registry, otherwise the user's LocalAppData.
@@ -21,6 +21,7 @@ elevates privileges or restarts the host. Setup and any restart remain explicit.
 sandbox-computer windows-sandbox --action config
 sandbox-computer windows-sandbox --action discover
 sandbox-computer windows-sandbox --action start --owner demo --operation-id clean-check-001
+sandbox-computer windows-sandbox --action inspect --owner demo --operation-id clean-check-001
 sandbox-computer windows-sandbox --action connect --owner demo --session-id UUID
 sandbox-computer windows-sandbox --action destroy --owner demo --session-id UUID
 ```
@@ -32,6 +33,9 @@ folders and installs no logon helper. This is requested configuration, not live
 attestation. Inspect and start distinguish client-session presence from actual
 OS desktop readiness. Existing unrelated sessions cause engine-busy and remain
 untouched. Unknown client response formats fail without adopting a session.
+Inspecting an operation reads its existing record and session only; it never
+starts or recreates a desktop. If both IDs are given, they must name the same
+recorded operation. Connect and destroy still require the returned session UUID.
 
 Closing this engine discards its contents. It cannot capture a baseline,
 select an arbitrary guest release or satisfy durable suspend/resume requirements.

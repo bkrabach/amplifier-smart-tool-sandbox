@@ -142,6 +142,73 @@ def test_native_mutation_lock_blocks_two_callers(managed_native):
     assert busy.value.code == "operation-busy"
 
 
+@pytest.mark.parametrize("still_present", [True, False])
+def test_inspect_lost_start_by_operation_reads_without_replay(managed_native, monkeypatch, still_present):
+    root, sessions, calls = managed_native
+
+    class Lost:
+        def sessions(self):
+            return set(sessions)
+
+        def command(self, args, timeout=45):
+            sessions.add(args[args.index("--id") + 1])
+            calls.append(args)
+            raise SandboxComputerError("uncertain-native-effect", "Lost acknowledgement", "Inspect")
+
+    monkeypatch.setattr(native, "WindowsSandboxEngine", Lost)
+    with pytest.raises(SandboxComputerError):
+        lib.windows_sandbox("start", "alice", "lost", state_root=root)
+    record = next(root.glob("*.json"))
+    original = record.read_bytes()
+    assert json.loads(original)["state"] == "starting"
+    if not still_present:
+        sessions.clear()
+    observed = lib.windows_sandbox("inspect", "alice", operation_id="lost", state_root=root)
+    assert observed["state"] == ("present" if still_present else "absent")
+    assert observed["id"] == record.stem
+    assert observed["operation_id"] == "lost"
+    assert record.read_bytes() == original
+    assert len(calls) == 1
+
+
+def test_inspect_missing_operation_creates_no_record_or_session(managed_native):
+    root, sessions, calls = managed_native
+    with pytest.raises(SandboxComputerError) as missing:
+        lib.windows_sandbox("inspect", "alice", operation_id="missing", state_root=root)
+    assert missing.value.code == "native-state-unreadable"
+    assert not list(root.iterdir())
+    assert not sessions
+    assert not calls
+
+
+def test_inspect_operation_requires_owner_and_matching_explicit_identity(managed_native):
+    root, sessions, calls = managed_native
+    first = lib.windows_sandbox("start", "alice", "one", state_root=root)
+    record = root / (first["id"] + ".json")
+    original = record.read_bytes()
+    with pytest.raises(SandboxComputerError) as foreign:
+        lib.windows_sandbox("inspect", "bob", operation_id="one", state_root=root)
+    assert foreign.value.code == "ownership-conflict"
+    with pytest.raises(SandboxComputerError) as mismatch:
+        lib.windows_sandbox("inspect", "alice", operation_id="two", session_id=first["id"], state_root=root)
+    assert mismatch.value.code == "operation-conflict"
+    assert lib.windows_sandbox("inspect", "alice", "one", first["id"], state_root=root)["id"] == first["id"]
+    assert sessions == {first["id"]}
+    assert len(calls) == 1
+    assert record.read_bytes() == original
+
+
+@pytest.mark.parametrize("action", ["connect", "destroy"])
+def test_effectful_operations_still_require_returned_session_identity(managed_native, action):
+    root, sessions, calls = managed_native
+    first = lib.windows_sandbox("start", "alice", "one", state_root=root)
+    with pytest.raises(SandboxComputerError) as invalid:
+        lib.windows_sandbox(action, "alice", operation_id="one", state_root=root)
+    assert invalid.value.code == "invalid-identity"
+    assert sessions == {first["id"]}
+    assert len(calls) == 1
+
+
 def test_explicit_installer_files_are_copied_and_only_operation_directories_are_mapped(managed_native):
     root, _sessions, calls = managed_native
     source = root / "prepared.zip"
