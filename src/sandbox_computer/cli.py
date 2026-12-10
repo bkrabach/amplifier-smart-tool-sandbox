@@ -550,10 +550,18 @@ def source_fetch(
 
 @app.command("source-onboard")
 def source_onboard(
-    record: Annotated[Path, typer.Option(help="Exact source-resolve JSON retained in this registry.")],
-    spec: Annotated[Path, typer.Option(help="Matching prepared cloud BootSpec JSON; disk=null.")],
     name: Annotated[str, typer.Option(help="New protected baseline name.")],
     operation_id: Annotated[str, typer.Option(help="Stable source onboarding operation identity.")],
+    record: Annotated[Path | None, typer.Option(help="Exact source-resolve JSON; omit with --preset.")] = None,
+    spec: Annotated[Path | None, typer.Option(help="Matching BootSpec JSON; omit with --preset.")] = None,
+    preset: Annotated[
+        str | None, typer.Option(help="ubuntu-command: fixed offline Ubuntu/Python/QGA preparation.")
+    ] = None,
+    architecture: Annotated[str | None, typer.Option(help="Preset native architecture; defaults to this host.")] = None,
+    firmware: Annotated[
+        Path | None, typer.Option(help="Preset ARM UEFI code file; never downloaded automatically.")
+    ] = None,
+    firmware_vars: Annotated[Path | None, typer.Option(help="Preset ARM UEFI variable template.")] = None,
     action: Annotated[str, typer.Option(help="plan, apply, status, reconcile or unpin.")] = "plan",
     license_eligible: Annotated[bool, typer.Option(help="Explicit intended-use licensing declaration.")] = False,
     no_charge: Annotated[bool, typer.Option(help="Explicit no-charge declaration.")] = False,
@@ -563,15 +571,19 @@ def source_onboard(
     """Connect pinned official cloud media to a protected private baseline."""
     _emit(
         lib.source_onboard(
-            lib.parse_source_record(_read(record)),
+            lib.parse_source_record(_read(record)) if record else None,
             name,
             operation_id,
-            lib.parse_boot_spec(_read(spec)),
+            lib.parse_boot_spec(_read(spec)) if spec else None,
             license_eligible,
             no_charge,
             rationale,
             action,
             state_root,
+            preset=preset,
+            architecture=architecture,
+            firmware=firmware,
+            firmware_vars=firmware_vars,
         )
     )
 

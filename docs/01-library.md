@@ -44,6 +44,14 @@ Timeouts leave uncertain guest effects for inspection rather than replay.
 `source_fetch` requires official media with a published SHA256. Model guesses are
 never a current-release source.
 
+`source_onboard(name="ubuntu-command", operation_id="prepare-001",
+preset="ubuntu-command", state_root=...)` plans the fixed offline Ubuntu command
+recipe without a caller-authored record or boot specification. `action="apply"`
+prepares and imports it using the existing source-operation journal; it never
+boots. ARM takes explicit `firmware` and `firmware_vars`. Plan lists prerequisites
+and exact inputs. The manual record/spec form remains available. Read
+[onboarding](onboarding.md) before applying or qualifying a clone.
+
 `await plan(intent, inventory, requirements=...)` uses a tool-free model and
 checks its typed proposal deterministically. `await agent(instance_id, owner,
 objective, verification=...)` runs a bounded model loop with guest-only commands.

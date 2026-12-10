@@ -5,19 +5,20 @@ import json
 import os
 from pathlib import Path
 import stat
+from typing import Never
 from urllib.parse import urljoin
 import uuid
 
 from sandbox_computer.capabilities.baselines import baselines
 from sandbox_computer.capabilities.environments import environments
 from sandbox_computer.capabilities.lifecycle import lifecycle
-from sandbox_computer.capabilities.sources import sources
+from sandbox_computer.capabilities.sources import sources, ubuntu_command
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store, checked_id, digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
 
-def _error(code, message, remedy):
+def _error(code, message, remedy) -> Never:
     raise SandboxComputerError(code, message, remedy)
 
 
@@ -45,6 +46,14 @@ def _bounded_file(path, limit):
 
 def _record(store, record):
     """Recheck the retained exact catalog entry, rather than trust supplied URL/hash claims."""
+    if record.selector == "ubuntu-command":
+        if record != ubuntu_command.source_record(record.architecture):
+            _error(
+                "source-provenance-invalid",
+                "Source differs from the shipped Ubuntu command recipe.",
+                "Use the exact reviewed preset; no caller-supplied image identity is accepted.",
+            )
+        return hashlib.sha256(record.model_dump_json().encode()).hexdigest()
     if record.os != "ubuntu" or record.catalog_url != sources.UBUNTU or record.architecture not in ("arm64", "x86_64"):
         _error(
             "source-onboarding-unavailable",
@@ -94,7 +103,7 @@ def _record(store, record):
     return label
 
 
-def _spec(record, spec):
+def _spec(record, spec, planned_seed=False):
     if (
         spec.engine != "qemu"
         or spec.guest_os != "linux"
@@ -129,7 +138,7 @@ def _spec(record, spec):
     hashes = {}
     for name in ("firmware", "firmware_vars", "answer_iso"):
         value = getattr(spec, name)
-        if value is not None:
+        if value is not None and not (planned_seed and name == "answer_iso"):
             lifecycle._regular(value)
             hashes[name] = digest(value)
     return hashes
@@ -169,15 +178,20 @@ def _finish(store, operation, fingerprint, data, baseline):
 
 
 def onboard(
-    record: sources.SourceRecord,
+    record: sources.SourceRecord | None,
     name: str,
     operation_id: str,
-    spec: BootSpec,
+    spec: BootSpec | None,
     license_eligible: bool = False,
     no_charge: bool = False,
     rationale: str = "",
     action: str = "plan",
     state_root: Path | None = None,
+    *,
+    preset: str | None = None,
+    architecture: str | None = None,
+    firmware: Path | None = None,
+    firmware_vars: Path | None = None,
 ) -> dict:
     checked_id(name)
     if (
@@ -208,8 +222,35 @@ def onboard(
                 **previous[1],
                 "next_step": "Import does not prove guest identity. Boot an owned clone and explicitly source-qualify; keep this record/media private.",
             }
+        preparation = None
+        if preset is not None:
+            if preset != ubuntu_command.NAME or record is not None or spec is not None:
+                _error(
+                    "invalid-onboarding-request",
+                    "Choose ubuntu-command or an explicit source record/spec, not both.",
+                    "Use the named preset without --record or --spec.",
+                )
+            record, spec, preparation = ubuntu_command.select(store, architecture, firmware, firmware_vars)
+            licensing = preparation["licensing"]
+            license_eligible, no_charge, rationale = (
+                licensing["eligible"],
+                licensing["no_charge"],
+                licensing["rationale"],
+            )
+        elif (
+            record is None
+            or spec is None
+            or any(value is not None for value in (architecture, firmware, firmware_vars))
+        ):
+            _error(
+                "invalid-onboarding-request",
+                "Explicit onboarding needs both a source record and boot specification.",
+                "Provide --record and --spec, or choose --preset ubuntu-command.",
+            )
         label = _record(store, record)
-        inputs = _spec(record, spec)
+        inputs = _spec(record, spec, planned_seed=preparation is not None)
+        if preparation:
+            inputs.update(preset_lock=preparation["lock_sha256"], seed_recipe=preparation["seed_recipe_sha256"])
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
@@ -252,14 +293,20 @@ def onboard(
                 "source_sha256": record.expected_sha256,
                 "input_hashes": inputs,
                 "eligible_declarations": license_eligible is True and no_charge is True and bool(rationale.strip()),
+                "eligibility_source": "reviewed-preset" if preparation else "caller",
                 "requirements": [
-                    "Explicit intended-use licensing and no-charge declaration",
+                    "Reviewed fixed recipe licensing/no-charge facts"
+                    if preparation
+                    else "Explicit intended-use licensing and no-charge declaration",
                     "Installed QEMU/qemu-img and compatible host firmware/architecture",
                     "Private disk capacity for source cache and independent imported image",
-                    "Reviewed optional seed/configuration; no host credentials",
+                    "Fixed offline preparation seed; no host credentials"
+                    if preparation
+                    else "Reviewed optional seed/configuration; no host credentials",
                     "Explicit clone boot and guest identity qualification before observed-instance requests",
                 ],
                 "effects": "Apply downloads verified official media and imports a protected private prepared server disk. It does not boot a VM, install host engines or imply desktop readiness.",
+                **({"preset": preparation, "spec": spec.model_dump(mode="json", by_alias=True)} if preparation else {}),
             }
         if license_eligible is not True or no_charge is not True or not rationale.strip() or len(rationale) > 4096:
             _error(
@@ -279,6 +326,8 @@ def onboard(
             return _finish(store, operation_id, fingerprint, data, found[0])
         if action == "reconcile":
             _error("onboarding-not-found", "No pending source import exists.", "Use plan/apply for a new operation.")
+        if preparation:
+            inputs["answer_iso"] = ubuntu_command.materialize_seed(store, spec, preparation)
         media = sources.fetch_source(record, store.root)
         path = Path(str(media["path"]))
         if record.media_bytes is not None and path.stat().st_size != record.media_bytes:
@@ -299,6 +348,7 @@ def onboard(
             "rationale": rationale,
             "input_hashes": inputs,
             "started_at": now(),
+            **({"preset": preparation["preset"], "preset_lock": preparation["lock_sha256"]} if preparation else {}),
         }
         _save(store, operation_id, fingerprint, data)
         baseline = lifecycle.import_baseline(
@@ -306,12 +356,17 @@ def onboard(
             spec.model_copy(update={"disk": path}),
             store.root,
             source_provenance={
-                "kind": "official-catalog-cloud-import",
+                "kind": "reviewed-ubuntu-command-import" if preparation else "official-catalog-cloud-import",
                 "onboarding_token": token,
                 "catalog_sha256": record.catalog_sha256,
                 "source_sha256": str(record.expected_sha256),
                 "source_record_id": label,
                 "source_identity": "not-observed",
+                **(
+                    {"preset_lock": preparation["lock_sha256"], "seed_sha256": inputs["answer_iso"]}
+                    if preparation
+                    else {}
+                ),
             },
         )
         return _finish(store, operation_id, fingerprint, data, baseline)

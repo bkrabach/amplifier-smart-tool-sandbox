@@ -50,6 +50,9 @@ Choose a clean starting image for new-user installation checks, or a prepared on
 for repeat work. Commands call this protected image a **baseline**, and each test
 copy an **instance**. The [first-test guide](docs/getting-started.md) explains the choices;
 the [CLI walkthrough](docs/02-cli.md#request-to-local-environment) covers setup.
+For command work, the [Ubuntu preset](docs/onboarding.md#prepare-a-command-environment)
+plans a fixed offline preparation and reports the VM software still needed.
+Import and actual guest qualification remain separate steps.
 
 Keep a failed test, discard the copy, or save the open session on a supported path.
 Stopping keeps the disk and boots again later. Saving also preserves running memory

@@ -1,6 +1,31 @@
 # source-onboard
 
-Plan or explicitly apply a pinned official Ubuntu cloud-disk import. Arguments: --record (exact source-resolve JSON retained in this registry), --spec (matching prepared BootSpec JSON with disk=null), --name, --operation-id, --action plan/apply/status/reconcile/unpin, --license-eligible, --no-charge, --rationale, --state-root.
+Plan or explicitly apply a protected Ubuntu cloud-disk import. Choose either
+`--preset ubuntu-command` or `--record` plus `--spec`. Common arguments: `--name`,
+`--operation-id`, `--action plan/apply/status/reconcile/unpin`, `--state-root`.
+
+The fixed preset pins Ubuntu 24.04 build 20261017 for native x86_64/arm64 and a
+reviewed two-package Canonical QGA/liburing2 closure. Optional `--architecture`
+defaults to this host. ARM needs `--firmware` and `--firmware-vars`. Plan shows
+missing QEMU/qemu-img/xorriso, native accelerator, firmware and storage
+prerequisites. Apply refuses missing prerequisites before downloads. It never
+installs an engine or silently uses emulation. Source-owned licensing/no-charge
+facts apply to this fixed local-use recipe; no manual declarations are needed.
+
+```sh
+sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --operation-id command-001
+sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --operation-id command-001 --action apply
+```
+
+The preset explicitly prepares a read-only NoCloud seed with locked offline
+packages, existing Python3, a password-locked account and private workspace. No
+guest NIC, SSH, shared host folder, host credential, apt/pip resolver or arbitrary
+guest script is accepted. Import does not boot or qualify a guest. Actual command
+and file checks, identity qualification and Mac HVF acceptance remain separate.
+
+For explicit mode, `--record` is the exact source-resolve JSON retained in this
+registry; `--spec` is a matching prepared BootSpec JSON with disk=null. This mode
+requires `--license-eligible`, `--no-charge` and `--rationale` for effects.
 
 The default plan does not download, import or boot. It rechecks retained record/catalog hashes and the exact official release/build/architecture/media entry. Apply requires explicit intended-use licensing/no-charge/rationale, downloads checksum/length-checked private media, imports an immutable protected prepared Linux/QEMU server disk and records catalog/media/input provenance plus a cleanup pin. No engine installation, VM boot or guest helper is implicit. This is not a desktop installer. Firmware and optional read-only seed are explicit inputs, checksummed into stable operation identity. Python/QGA declarations require a disclosed seed; actual guest identity still needs source-qualify. No model credentials.
 
