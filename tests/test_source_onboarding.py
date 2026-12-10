@@ -101,17 +101,19 @@ def source(tmp_path, monkeypatch):
     return root, store, record, spec, calls
 
 
-def run(source, action="apply", **changes):
+def run(source, action="apply", *, license_eligible=True, rationale="Explicit synthetic private-use fixture"):
     root, _store, record, spec, _calls = source
-    args = {
-        "license_eligible": True,
-        "no_charge": True,
-        "rationale": "Explicit synthetic private-use fixture",
-        "action": action,
-        "state_root": root,
-        **changes,
-    }
-    return lib.source_onboard(record, "cloud", "source-op", spec, **args)
+    return lib.source_onboard(
+        record,
+        "cloud",
+        "source-op",
+        spec,
+        license_eligible=license_eligible,
+        no_charge=True,
+        rationale=rationale,
+        action=action,
+        state_root=root,
+    )
 
 
 def test_plan_and_license_refusal_precede_media_and_engine_effects(source):

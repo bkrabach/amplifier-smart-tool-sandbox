@@ -98,6 +98,7 @@ def select(store: Store, architecture: str | None, firmware: Path | None, firmwa
     host_arch = {"aarch64": "arm64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
     architecture = architecture or host_arch
     record = source_record(architecture)
+    assert architecture in ("arm64", "x86_64")
     assert record.media_url is not None
     lock, lock_hash = locked_inputs()
     recipe = lock["architectures"][architecture]
