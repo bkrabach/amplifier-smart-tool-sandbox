@@ -315,6 +315,53 @@ def test_reparse_attribute_is_refused_even_when_mode_reports_regular(monkeypatch
         installer_io._info(Path("result.json"))
 
 
+@pytest.mark.parametrize("handle_changes", [False, True])
+def test_installer_reader_compares_change_times_within_stat_family(tmp_path, monkeypatch, handle_changes):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    source = tmp_path / "input.zip"
+    source.write_bytes(b"prepared input")
+    original = os.fstat
+    calls = 0
+
+    def handle_stat(fd):
+        nonlocal calls
+        calls += 1
+        value = original(fd)
+        # Windows lstat can expose creation time while fstat exposes change time.
+        return SimpleNamespace(
+            st_dev=value.st_dev,
+            st_ino=value.st_ino,
+            st_size=value.st_size,
+            st_mtime_ns=value.st_mtime_ns,
+            st_ctime_ns=value.st_ctime_ns + 100 + (1 if handle_changes and calls > 1 else 0),
+        )
+
+    monkeypatch.setattr(installer_io.os, "fstat", handle_stat)
+    if handle_changes:
+        with pytest.raises(ValueError, match="Input changed during read"):
+            installer_io._input(source)
+    else:
+        assert installer_io._input(source)["sha256"] == hashlib.sha256(b"prepared input").hexdigest()
+
+
+def test_installer_reader_rejects_actual_change_with_original_size_and_mtime(tmp_path):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
+    source = tmp_path / "input.zip"
+    source.write_bytes(b"before")
+    before = source.stat()
+
+    def read_and_change():
+        with installer_io._file(source, 100) as stream:
+            assert stream.read() == b"before"
+            source.write_bytes(b"after!")
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    with pytest.raises(ValueError, match="Input changed during read"):
+        read_and_change()
+
+
 def test_installer_permissions_are_explicit_and_inputs_are_flat(tmp_path):
     from sandbox_computer.capabilities.windows_sandbox import installer_io
 

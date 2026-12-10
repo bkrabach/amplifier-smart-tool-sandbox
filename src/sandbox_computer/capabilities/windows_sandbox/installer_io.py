@@ -68,13 +68,21 @@ def _file(path: Path, limit: int):
             yield stream
         after = os.fstat(fd)
         named = _info(path)
-        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+        # Windows path and handle stats can give ctime different meanings.
+        # Compare change witnesses only within the same stat family.
+        if (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns) != (
             after.st_dev,
             after.st_ino,
             after.st_size,
             after.st_mtime_ns,
             after.st_ctime_ns,
-        ) or (named.st_dev, named.st_ino) != (before.st_dev, before.st_ino):
+        ) or (named.st_dev, named.st_ino, named.st_size, named.st_mtime_ns, named.st_ctime_ns) != (
+            before.st_dev,
+            before.st_ino,
+            before.st_size,
+            before.st_mtime_ns,
+            before.st_ctime_ns,
+        ):
             raise ValueError("Input changed during read")
     finally:
         os.close(fd)
