@@ -31,7 +31,9 @@ BUILD_OPTIONS = [
     "--set_all_file_dates",
     "2026101700000000",
 ]
-META_DATA = "instance-id: sandbox-ubuntu-command-v1\nlocal-hostname: sandbox-command\n"
+# Run the fixed offline init modules before network-online: bootcmd cannot
+# disable a network wait that the default network-stage datasource already took.
+META_DATA = "instance-id: sandbox-ubuntu-command-v1\nlocal-hostname: sandbox-command\ndsmode: local\n"
 NETWORK_CONFIG = "version: 2\nethernets: {}\n"
 USER_DATA = """#cloud-config
 hostname: sandbox-command

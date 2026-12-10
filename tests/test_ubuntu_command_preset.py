@@ -296,6 +296,7 @@ def test_fixed_seed_is_offline_and_verifies_packages_before_agent_start(preset):
     recipe = preset[1]["architectures"]["x86_64"]
     files = ubuntu_command.seed_files(recipe, preset[2])
     assert set(files) == {"meta-data", "network-config", "user-data"}
+    assert yaml.safe_load(files["meta-data"])["dsmode"] == "local"
     config = yaml.safe_load(files["user-data"])
     assert config["package_update"] is False
     assert config["package_upgrade"] is False
@@ -317,6 +318,21 @@ def test_fixed_seed_is_offline_and_verifies_packages_before_agent_start(preset):
     subprocess.run(["sh", "-n"], input=command[3], text=True, check=True)
     with pytest.raises(SandboxComputerError):
         ubuntu_command.seed_files(recipe, [b"changed", preset[2][1]])
+
+
+def test_changed_init_mode_cannot_reuse_the_original_source_operation(preset, monkeypatch):
+    local_metadata = ubuntu_command.META_DATA
+    monkeypatch.setattr(ubuntu_command, "META_DATA", local_metadata.replace("dsmode: local\n", ""))
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", preset[4])
+    original = run(preset)
+    run(preset, action="apply")
+    monkeypatch.setattr(ubuntu_command, "META_DATA", local_metadata)
+    corrected = ubuntu_command.select(Store(preset[0]), "x86_64", None, None)[2]
+    assert corrected["seed_recipe_sha256"] != original["preset"]["seed_recipe_sha256"]
+    with pytest.raises(SandboxComputerError) as failed:
+        run(preset, action="apply")
+    assert failed.value.code == "operation-conflict"
+    assert preset[3] == ["seed", "image", "import"]
 
 
 @pytest.mark.skipif(shutil.which("xorriso") is None, reason="Actual seed roundtrip needs existing xorriso")
