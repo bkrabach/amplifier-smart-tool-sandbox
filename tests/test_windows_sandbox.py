@@ -158,8 +158,12 @@ def test_explicit_installer_files_are_copied_and_only_operation_directories_are_
         (r"C:\sandbox\input", "true"),
         (r"C:\sandbox\output", "false"),
     ]
-    copied = Path(folders[0].findtext("HostFolder"))
-    output = Path(folders[1].findtext("HostFolder"))
+    copied_name = folders[0].findtext("HostFolder")
+    output_name = folders[1].findtext("HostFolder")
+    assert isinstance(copied_name, str)
+    assert isinstance(output_name, str)
+    copied = Path(copied_name)
+    output = Path(output_name)
     assert copied != source.parent
     assert list(copied.iterdir()) == [copied / source.name]
     assert (copied / source.name).read_bytes() == source.read_bytes()
@@ -345,12 +349,28 @@ def test_installer_reader_compares_change_times_within_stat_family(tmp_path, mon
         assert installer_io._input(source)["sha256"] == hashlib.sha256(b"prepared input").hexdigest()
 
 
-def test_installer_reader_rejects_actual_change_with_original_size_and_mtime(tmp_path):
+def test_installer_reader_prevents_or_rejects_actual_change(tmp_path):
     from sandbox_computer.capabilities.windows_sandbox import installer_io
 
     source = tmp_path / "input.zip"
     source.write_bytes(b"before")
     before = source.stat()
+
+    if os.name == "nt":
+        with source.open("r+b"), pytest.raises(PermissionError):
+            installer_io._input(source)
+        with installer_io._file(source, 100) as stream:
+            assert not os.get_inheritable(stream.fileno())
+            assert stream.read() == b"before"
+            with pytest.raises(PermissionError):
+                source.write_bytes(b"after!")
+            with pytest.raises(PermissionError):
+                source.unlink()
+        # The source is released on exit, not left pinned after the operation.
+        assert source.read_bytes() == b"before"
+        source.write_bytes(b"after!")
+        source.unlink()
+        return
 
     def read_and_change():
         with installer_io._file(source, 100) as stream:
@@ -362,13 +382,39 @@ def test_installer_reader_rejects_actual_change_with_original_size_and_mtime(tmp
         read_and_change()
 
 
-def test_installer_permissions_are_explicit_and_inputs_are_flat(tmp_path):
+def test_changed_copied_input_never_starts_guest(managed_native, monkeypatch):
     from sandbox_computer.capabilities.windows_sandbox import installer_io
 
-    for args in ({"allow_output": "false"}, {"input_files": "file.zip"}, {"allow_output": True}):
-        with pytest.raises(SandboxComputerError) as refused:
-            lib.windows_sandbox("config", **args)
-        assert refused.value.code == "invalid-installer-io"
+    root, sessions, calls = managed_native
+    source = root / "prepared.zip"
+    source.write_bytes(b"original")
+    original = installer_io._input
+
+    def copy_then_change(path, destination=None, limit=installer_io.MAX_INPUT_BYTES):
+        result = original(path, destination, limit)
+        if destination is not None:
+            destination.write_bytes(b"replaced")
+        return result
+
+    monkeypatch.setattr(installer_io, "_input", copy_then_change)
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.windows_sandbox("start", "alice", "changed-copy", state_root=root, input_files=[source])
+    assert refused.value.code == "installer-staging-failed"
+    assert not sessions
+    assert not calls
+    assert source.read_bytes() == b"original"
+
+
+@pytest.mark.parametrize("args", [{"allow_output": "false"}, {"input_files": "file.zip"}, {"allow_output": True}])
+def test_installer_permissions_are_explicit(args):
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.windows_sandbox("config", **args)
+    assert refused.value.code == "invalid-installer-io"
+
+
+def test_installer_inputs_are_flat(tmp_path):
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
     with pytest.raises(SandboxComputerError) as duplicate:
         installer_io.inputs([tmp_path / "input.zip", tmp_path / "INPUT.ZIP"])
     assert duplicate.value.code == "duplicate-input"

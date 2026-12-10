@@ -49,12 +49,47 @@ def identity(path: Path) -> list[int]:
     return [value.st_dev, value.st_ino]
 
 
+def _open_read(path: Path) -> int:
+    if os.name != "nt":
+        return os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    # Read only, sharing with readers only, existing entry, open reparse point.
+    # A timestamp can coalesce: deny concurrent writes/replacement while reading.
+    handle = create(str(path), 0x80000000, 0x00000001, None, 3, 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        close(handle)
+        raise
+
+
 @contextmanager
 def _file(path: Path, limit: int):
     before = _info(path)
     if before.st_size > limit:
         raise ValueError("Input exceeds bound")
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    fd = _open_read(path)
     try:
         opened = os.fstat(fd)
         if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns) != (
@@ -140,7 +175,10 @@ def prepare(root: Path, session: str, files: list[Path], allow_output: bool) -> 
             value["inputs"] = []
             remaining = MAX_INPUT_BYTES
             for source in files:
-                row = _input(source, folder / source.name, remaining)
+                destination = folder / source.name
+                row = _input(source, destination, remaining)
+                if _input(destination, limit=remaining) != row:
+                    raise ValueError("Copied input differs")
                 value["inputs"].append(row)
                 remaining -= row["bytes"]
         if allow_output:
