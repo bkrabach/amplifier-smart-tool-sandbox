@@ -330,7 +330,7 @@ def native_session(
     xml = configuration(memory_mb)
     root = _root(state_root)
     engine = WindowsSandboxEngine()
-    if action == "start":
+    if action == "start" or (action == "inspect" and session_id is None and operation_id):
         if not operation_id:
             raise SandboxComputerError(
                 "invalid-operation",
@@ -403,6 +403,12 @@ def native_session(
                 "ownership-conflict",
                 "This work owner does not hold the native session.",
                 "Use only a session created and recorded for this work owner.",
+            )
+        if operation_id is not None and value.get("operation_id") != operation_id:
+            raise SandboxComputerError(
+                "operation-conflict",
+                "The native session belongs to a different operation.",
+                "Inspect the original operation or use its returned session identity.",
             )
         if action == "start" and value.get("fingerprint") != fingerprint:
             raise SandboxComputerError(
