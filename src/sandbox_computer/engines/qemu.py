@@ -13,7 +13,7 @@ import tempfile
 import time
 import uuid
 
-from sandbox_computer.engines import network, saved_state
+from sandbox_computer.engines import network, qemu_tools, saved_state
 from sandbox_computer.engines.qmp import QMP
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, EngineFacts, ExecutionResult
@@ -41,50 +41,43 @@ class QemuEngine:
     def socket(self, identity: str, name: str) -> Path:
         return self.sockets / f"{identity}-{name}"
 
-    def binary(self, spec: BootSpec) -> str:
-        name = "qemu-system-aarch64" if spec.architecture == "arm64" else "qemu-system-x86_64"
-        found = shutil.which(name)
-        if not found:
-            raise SandboxComputerError(
-                "missing-prerequisite",
-                f"{name} is not installed.",
-                "Install the QEMU system emulator for the requested architecture; see docs/engines.md.",
-            )
-        return found
+    def tools(self, spec: BootSpec, directory: Path | None = None) -> qemu_tools.ToolSet:
+        if directory is not None:
+            previous = qemu_tools.recorded(directory, directory.name, spec.architecture)
+            if previous is not None:
+                return previous
+        return qemu_tools.resolve(spec.architecture)
+
+    def binary(self, spec: BootSpec, directory: Path | None = None) -> str:
+        return str(self.tools(spec, directory).system)
 
     def facts(self) -> EngineFacts:
-        binary = shutil.which(
-            "qemu-system-aarch64" if platform.machine().lower() in ("aarch64", "arm64") else "qemu-system-x86_64"
-        )
-        version = (
-            subprocess.run(
-                [binary, "--version"], capture_output=True, text=True, timeout=5, check=False
-            ).stdout.splitlines()[0]
-            if binary
-            else None
-        )
+        missing = []
+        try:
+            tools = qemu_tools.resolve()
+        except SandboxComputerError as error:
+            tools = None
+            missing.append(error.message)
         return EngineFacts(
             name=self.name,
-            installed=bool(binary),
-            version=version,
+            installed=tools is not None,
+            version=tools.version if tools else None,
             host_compatible=platform.system() in ("Linux", "Darwin"),
             accelerator_accessible=os.access("/dev/kvm", os.R_OK | os.W_OK),
             operations=["clone", "start", "inspect", "stop", "suspend", "resume", "desktop", "destroy"],
             policies=["none", *(["internet-only"] if network.supported() else [])],
             limitations=[
+                *missing,
                 "Restricted Internet requires an explicitly prepared Linux Python3/QGA proxy baseline on a Linux host; other guests stay offline.",
                 "Exec/transfer require a disclosed QEMU guest agent; VNC is a connection, not OS readiness evidence.",
             ],
         )
 
-    def clone(self, source: Path | None, destination: Path, size_gb: int = 16) -> None:
-        if not shutil.which("qemu-img"):
-            raise SandboxComputerError(
-                "missing-prerequisite",
-                "qemu-img is not installed.",
-                "Install qemu-utils before importing or cloning a disk baseline.",
-            )
-        command = ["qemu-img", "create", "-f", "qcow2"]
+    def clone(
+        self, source: Path | None, destination: Path, size_gb: int = 16, *, architecture: str | None = None
+    ) -> None:
+        tools = qemu_tools.resolve(architecture)
+        command = [str(tools.image), "create", "-f", "qcow2"]
         command += ["-F", "qcow2", "-b", str(source), str(destination)] if source else [str(destination), f"{size_gb}G"]
         _run(command)
 
@@ -98,7 +91,9 @@ class QemuEngine:
                 "This guest/engine cannot enforce the requested network policy.",
                 "Use a qualified Linux QEMU guest for restricted Internet or explicitly request offline networking.",
             )
-        binary = self.binary(spec)
+        tools = self.tools(spec, directory)
+        binary = str(tools.system)
+        tool_identity = tools.identity()
         if resume:
             saved_state.validate(directory, binary, spec)
         if any(
@@ -167,6 +162,8 @@ class QemuEngine:
             "-serial",
             "chardev:serial",
         ]
+        if tools.data is not None:
+            args += ["-L", str(tools.data)]
         if platform.system() == "Linux":
             args += ["-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"]
         if spec.architecture == "arm64":
@@ -294,9 +291,18 @@ class QemuEngine:
             )
         executable = Path(f"/proc/{child.pid}/exe")
         runtime = saved_state.signature(
-            binary, spec, executable_digest=digest(executable) if executable.exists() else None
+            binary,
+            spec,
+            executable_digest=digest(executable) if executable.exists() else None,
+            engine_tools=tool_identity,
         )
-        process.record(directory, "provider-process.json", identity, child.pid, {"runtime_signature": runtime})
+        process.record(
+            directory,
+            "provider-process.json",
+            identity,
+            child.pid,
+            {"runtime_signature": runtime, "engine_tools": tool_identity},
+        )
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             if child.poll() is not None:
@@ -384,7 +390,13 @@ class QemuEngine:
                 qmp.call("migrate", {"uri": "fd:saved"})
                 _wait_migration(qmp, 180)
                 os.fsync(fd)
-                saved_state.seal(directory, "", spec, runtime_signature=receipt["runtime_signature"])
+                saved_state.seal(
+                    directory,
+                    "",
+                    spec,
+                    runtime_signature=receipt["runtime_signature"],
+                    engine_tools=receipt.get("engine_tools"),
+                )
                 qmp.call("quit")
             os.fsync(fd)
             temporary.replace(directory / "session.bin")

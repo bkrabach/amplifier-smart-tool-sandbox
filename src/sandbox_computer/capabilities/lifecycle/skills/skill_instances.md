@@ -2,6 +2,11 @@
 
 Read-only observations from this private registry. Unknown or interrupted engine effects are reported rather than adopted or replayed.
 
+Each QEMU guest may expose `connection.engine_prefix`, its retained included
+runtime dependency, including stopped/suspended guests. Destroyed guests have no
+reference. Missing runtime files do not erase it; unknown receipts refuse the
+read. The existing entry may initialize its private registry/socket directories.
+
 ## Arguments
 
 - `--state-root`: Private managed state directory.

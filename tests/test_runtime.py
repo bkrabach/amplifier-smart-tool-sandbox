@@ -25,7 +25,7 @@ def managed(tmp_path, monkeypatch):
         def __init__(self, root):
             pass
 
-        def clone(self, source, destination, size_gb=16):
+        def clone(self, source, destination, size_gb=16, *, architecture=None):
             calls.append(("clone", destination))
             destination.write_bytes(b"private clone")
 

@@ -444,3 +444,28 @@ checks the three exact seed files and deterministic construction with synthetic
 package bytes. Actual image boot, command/file readiness and Mac HVF first use
 remain unqualified; engine/firmware delivery is still required. No cloud image,
 engine, provider credential or guest was used for this source slice.
+
+## Installed or caller-included QEMU tools — 2026-12-10
+
+One library resolver now supplies discovery, image import/clone/capture, guest
+start and Ubuntu seed preparation. It prefers a complete compatible installed
+set, otherwise an explicitly supplied verified prefix; it never installs tools,
+changes PATH or mixes partial sets. Generic guests do not need xorriso. ARM
+preset firmware may default only from that included set when neither explicit
+firmware field is supplied, through existing protected input copying and hashes.
+
+Existing process/session receipts bind new guests to their selected executable
+and included library/data identities. Restart/resume/capture refuse changed
+inputs; legacy saved-state signatures remain unchanged. Ordinary inspection
+projects retained included prefixes without rescanning runtime files, including
+stopped/suspended guests. Unknown receipts cannot authorize runtime cleanup;
+explicit guest discard keeps the existing ownership/process checks.
+
+The focused source run passed 188 cases, including the actual existing xorriso
+seed roundtrip with synthetic package inputs. Synthetic executable fixtures
+cover selection, original-set retention, library tamper refusal, included-only
+inventory and protected firmware copying. Original failed development checks
+were retained and corrected; this is source evidence, not delivered engine or
+guest qualification. No engine acquisition, build, VM boot or model call was
+performed in this source slice. Application packaging, retention integration and
+installed guest qualification remain with their existing delivery owners.

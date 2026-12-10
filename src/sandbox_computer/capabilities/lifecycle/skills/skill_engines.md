@@ -1,6 +1,13 @@
 # engines
 
-Reports installed binaries, versions and adapter limits. Only offline networking is currently enforceable. Installed or compatible does not mean a guest journey was qualified.
+Reports available binaries, versions and adapter limits. QEMU selects a complete
+compatible installed set, otherwise the caller's absolute
+`SANDBOX_COMPUTER_ENGINE_PREFIX` (`bin/`, `share/qemu/`, `lib/` or `lib64/`). It
+never changes PATH, downloads or installs an engine. Generic QEMU needs matching
+system/image tools; only Ubuntu seed preparation additionally needs xorriso.
+Available or compatible does not mean a guest journey was qualified. Restricted
+Internet remains limited to explicitly prepared Linux guests; other guests stay
+offline.
 
 ## Arguments
 

@@ -5,17 +5,37 @@ are the available engines; your computer and intended operating system determine
 which path can work. Start with [the comparison](options.md) and
 [first-test guide](getting-started.md). The setup details below are technical.
 
-Engine software and operating-system images are obtained separately. The tool
-never installs them, accepts their license for you or enables a system feature
-implicitly. Observe host licensing and capacity requirements before use.
+Engine software and operating-system images have separate delivery and licensing
+requirements. The tool never installs an engine, accepts its license for you or
+enables a system feature implicitly. A calling application can supply an already
+verified included engine as described below.
 
 ## QEMU on Linux or macOS
 
-Install QEMU system binaries and qemu-img using your OS package manager. Native
-Linux execution needs read/write access to /dev/kvm. The adapter accepts explicit
+Use compatible installed QEMU system and image programs, or an included set
+explicitly supplied by the caller. Native Linux execution needs read/write access
+to /dev/kvm. The adapter accepts explicit
 KVM, HVF or TCG choices; emulation is never a fallback. Linux KVM is exercised;
 Cross-architecture Linux TCG boot, disk, process/RAM continuity and cleanup are
 now checked; HVF remains unqualified. See [the platform assessment](platform-assessment.md).
+
+The library prefers a complete installed set for the requested operation, with
+matching QEMU system/image versions. Otherwise `SANDBOX_COMPUTER_ENGINE_PREFIX`
+may name an absolute verified included directory containing
+`bin/qemu-system-aarch64` or `bin/qemu-system-x86_64`, `bin/qemu-img`, and
+`share/qemu/`, with its libraries under `lib/` or `lib64/`. The Ubuntu command
+preset also needs `bin/xorriso` (1.5.6 or later); generic existing guests do not.
+Partial installed and included sets are never combined. Selection does not change
+PATH, install software or fetch engine files. Included QEMU receives its own data
+directory explicitly. The caller owns package verification and retention.
+
+New starts record the selected executable and included library/data identities
+in the existing process receipt. Cold restart, saved-session resume and stopped
+capture keep that exact set even if PATH or the caller's prefix changes. Missing
+or changed inputs refuse startup/capture; they do not select a replacement or
+discard saved memory. Legacy saved-session signatures retain their existing
+compatibility checks. See the [library reference](01-library.md#managed-guests)
+for the retained prefix projection.
 
 Import a standalone disk and/or explicit boot media with a BootSpec JSON file.
 Use `sandbox-computer baseline-import --help` for fields. Protect source disks;

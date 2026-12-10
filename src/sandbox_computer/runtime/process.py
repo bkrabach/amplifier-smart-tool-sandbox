@@ -67,7 +67,7 @@ def boot_identity() -> str | None:
         return None
 
 
-def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dict[str, str] | None = None) -> None:
+def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dict[str, object] | None = None) -> None:
     deadline = time.monotonic() + 1
     while True:
         started = identity(pid)
@@ -121,7 +121,8 @@ def record(directory: Path, name: str, instance_id: str, pid: int, metadata: dic
         ) from error
 
 
-def verified(directory: Path, name: str, instance_id: str) -> dict | None:
+def read_receipt(directory: Path, name: str, instance_id: str) -> dict | None:
+    """Read the owned receipt even after exit; this alone never proves a live process."""
     path = directory / name
     if not path.exists() and not path.is_symlink():
         return None
@@ -140,6 +141,20 @@ def verified(directory: Path, name: str, instance_id: str) -> dict | None:
             or not isinstance(value.get("identity"), str)
         ):
             raise ValueError("invalid receipt")
+        return value
+    except (OSError, ValueError, AttributeError) as error:
+        raise SandboxComputerError(
+            "process-identity-unverified",
+            "Cannot establish the recorded engine process identity.",
+            "No process is adopted or killed; inspect retained state.",
+        ) from error
+
+
+def verified(directory: Path, name: str, instance_id: str) -> dict | None:
+    value = read_receipt(directory, name, instance_id)
+    if value is None:
+        return None
+    try:
         if not alive(value["pid"], value["identity"]):
             return None
         current_boot = boot_identity()

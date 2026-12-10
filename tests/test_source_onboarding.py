@@ -78,7 +78,7 @@ def source(tmp_path, monkeypatch):
         calls.append("fetch")
         return {"path": str(path), "sha256": media_hash, "cached": True}
 
-    def import_baseline(identity, spec, state_root, source_provenance):
+    def import_baseline(identity, spec, state_root, source_provenance, *, engine_tools=None):
         calls.append("import")
         state = Store(state_root)
         directory = state.root / "baselines" / (identity + "-r1")

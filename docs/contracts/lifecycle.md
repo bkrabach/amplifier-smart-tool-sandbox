@@ -22,6 +22,15 @@ Before creation, return the selected baseline revision, resolved guest identity,
 
 ## Delivered coordination scope
 
+New QEMU guests retain the exact selected engine tools across cold restart,
+suspend/resume and stopped capture. A changed caller preference cannot replace
+them. Included executable, library/data and saved-memory identities are verified
+at their use boundaries; unknown or changed inputs preserve the guest for
+recovery. Existing legacy saved-state signatures remain valid under their prior
+checks. Current process and saved-state receipts own this binding; inspection
+exposes retained included-prefix dependencies even without a live process, and
+destroyed guests release them. No separate receipt store or cleanup owner is added.
+
 Optional [coordination leases](../ownership.md) gate new library effects by
 trusted owner label, expiry and explicit generation. Transfer requires receiving
 acceptance, excludes active task runners and retains unresolved state. Expiry

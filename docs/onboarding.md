@@ -21,11 +21,16 @@ sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --
 
 Plan reports the exact image, package hashes, space estimate and missing
 prerequisites without downloading or importing them. It defaults to the host's
-native architecture. QEMU, qemu-img and xorriso must already be installed. Linux
-needs usable KVM; macOS uses HVF without an implicit emulation fallback. ARM also
-needs explicit compatible `--firmware` and `--firmware-vars` files. Their hashes
-join the operation identity. No engine, firmware, credential or paid service is
-installed or selected automatically. The reviewed recipe supplies the local-use
+native architecture. QEMU, qemu-img and xorriso use one complete compatible
+[installed or caller-included set](engines.md#qemu-on-linux-or-macos). Linux needs
+usable KVM; macOS uses HVF without an implicit emulation fallback. Explicit
+`--firmware` and `--firmware-vars` remain authoritative. If both are omitted on
+ARM, only the selected included set's `share/qemu/edk2-aarch64-code.fd` and
+`share/qemu/edk2-arm-vars.fd` may supply the pair; a partial explicit pair is never
+completed silently. Their hashes join the operation identity and normal protected
+baseline copy. The selected seed tool also binds the seed filename and operation,
+so changed tools never overwrite or silently reuse a prior seed. No engine,
+firmware, credential or paid service is installed. The reviewed recipe supplies the local-use
 licensing and no-charge facts; it requires no extra eligibility checkbox.
 
 Apply verifies the fixed Canonical image and two offline packages through the

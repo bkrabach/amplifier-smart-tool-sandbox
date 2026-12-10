@@ -1,5 +1,6 @@
 """Contract tests for the request-to-instance boundary; fakes are not live evidence."""
 
+from pathlib import Path
 import sys
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from sandbox_computer import lib
 from sandbox_computer.capabilities.environments import environments as env
 from sandbox_computer.capabilities.lifecycle import lifecycle
+from sandbox_computer.engines import qemu_tools
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store
 from sandbox_computer.schemas import EnvironmentRequest, SandboxComputerError
@@ -25,6 +27,11 @@ def local(tmp_path, monkeypatch):
     monkeypatch.setattr(env, "_kvm_accessible", lambda: True)
     monkeypatch.setattr(env.os, "cpu_count", lambda: 8)
     monkeypatch.setattr(env.shutil, "which", lambda command: sys.executable)
+    monkeypatch.setattr(
+        qemu_tools,
+        "resolve",
+        lambda architecture: qemu_tools.ToolSet(architecture, Path(sys.executable), Path(sys.executable), "11.1.4"),
+    )
     monkeypatch.setattr(lifecycle, "_process_identity", lambda pid: "fake")
     monkeypatch.setattr(lifecycle, "_wait_released", lambda value: None)
     statuses = {}
@@ -34,7 +41,7 @@ def local(tmp_path, monkeypatch):
         def __init__(self, root):
             pass
 
-        def clone(self, source, destination, size_gb):
+        def clone(self, source, destination, size_gb, *, architecture=None):
             calls.append("clone")
             destination.write_bytes(b"clone")
 

@@ -6,8 +6,13 @@ Plan or explicitly apply a protected Ubuntu cloud-disk import. Choose either
 
 The fixed preset pins Ubuntu 24.04 build 20261017 for native x86_64/arm64 and a
 reviewed two-package Canonical QGA/liburing2 closure. Optional `--architecture`
-defaults to this host. ARM needs `--firmware` and `--firmware-vars`. Plan shows
-missing QEMU/qemu-img/xorriso, native accelerator, firmware and storage
+defaults to this host. QEMU/qemu-img/xorriso must form one compatible installed
+or explicitly caller-included set (`SANDBOX_COMPUTER_ENGINE_PREFIX`). ARM takes
+`--firmware` and `--firmware-vars`; if both are omitted it may use only that
+included set's `share/qemu/edk2-aarch64-code.fd` and `edk2-arm-vars.fd`. A partial
+explicit pair is never silently completed. Firmware and selected tool hashes
+bind the operation; xorriso also binds the seed. Plan shows
+missing tools, native accelerator, firmware and storage
 prerequisites. Apply refuses missing prerequisites before downloads. It never
 installs an engine or silently uses emulation. Source-owned licensing/no-charge
 facts apply to this fixed local-use recipe; no manual declarations are needed.
