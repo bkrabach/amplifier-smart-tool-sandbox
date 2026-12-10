@@ -7,6 +7,46 @@ disks. These images are not minimally onboarded desktops or installation media.
 Apple still needs signed engine restore; Windows needs separately licensed
 manual media. Neither gets a speculative automatic path.
 
+## Prepare a command environment
+
+The `ubuntu-command` preset supplies one reviewed, pinned Ubuntu 24.04 server
+image and offline command preparation. It is a prepared environment, not a fresh
+desktop or an installation test against an untouched OS. It does not select
+"latest" and does not install VM software on your computer.
+
+```sh
+sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --operation-id ubuntu-command-001
+sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --operation-id ubuntu-command-001 --action apply
+```
+
+Plan reports the exact image, package hashes, space estimate and missing
+prerequisites without downloading or importing them. It defaults to the host's
+native architecture. QEMU, qemu-img and xorriso must already be installed. Linux
+needs usable KVM; macOS uses HVF without an implicit emulation fallback. ARM also
+needs explicit compatible `--firmware` and `--firmware-vars` files. Their hashes
+join the operation identity. No engine, firmware, credential or paid service is
+installed or selected automatically. The reviewed recipe supplies the local-use
+licensing and no-charge facts; it requires no extra eligibility checkbox.
+
+Apply verifies the fixed Canonical image and two offline packages through the
+existing download cache, builds a read-only `CIDATA` seed and imports a protected
+baseline. The seed adds QGA and liburing2, uses the image's Python3, creates a
+locked `sandbox` account and private `/workspace`, and disables SSH and the
+irrelevant network wait. It supplies no password, host credential, NIC or shared
+host folder and runs no apt/pip/network resolver. The exact image manifests and
+signed Canonical package indexes establish the reviewed dependency closure in
+[`ubuntu-command.json`](../src/sandbox_computer/capabilities/sources/ubuntu-command.json).
+Changing the recipe requires a source change; callers cannot supply guest scripts.
+
+An import is still **unobserved**. Use ordinary `acquire`, `source-qualify`, command
+and file checks on an owned clone before selecting it for work. Source tests and
+seed construction do not establish first-use readiness or Mac HVF compatibility.
+Engine/firmware packaging and actual per-platform first-use qualification remain
+separate work. The same operation's status, reconciliation and unpin behavior
+below apply; a changed recipe or firmware never reuses that operation silently.
+
+## Use an explicit source and preparation
+
 ```sh
 sandbox-computer source-resolve --os-name ubuntu --architecture x86_64 --selector latest-lts > source.json
 sandbox-computer source-onboard --record source.json --spec cloud-boot.json --name ubuntu-cloud --operation-id source-001
@@ -33,7 +73,7 @@ read-only seed files are hashed into the operation fingerprint.
 Official cloud images can require configuration before a command channel works.
 Leave guest helpers false unless you supply a reviewed private seed and disclose
 the preparation in `deviations`. The seed is an explicit guest configuration input;
-do not put host credentials in it. No helper is installed implicitly. Prepared
+do not put host credentials in it. Outside the named preset, no helper is installed implicitly. Prepared
 automation must never qualify as an untouched installer-testing environment.
 
 [NoCloud](https://docs.cloud-init.io/en/latest/reference/datasources/nocloud.html)

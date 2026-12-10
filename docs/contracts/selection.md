@@ -10,6 +10,14 @@ Rank only candidates that satisfy hard requirements; explain excluded alternativ
 
 ## Coverage and fidelity
 
+The named Ubuntu command preset is an explicitly pinned, source-reviewed prepared
+recipe. Its fixed local-use eligibility/no-charge facts derive from its recorded
+image, package and QEMU terms, not a caller's invented declaration. It reports
+missing prerequisites before import and never installs engines or falls back to
+emulation. Preparing a protected baseline supplies no observed guest identity or
+command-readiness claim; the ordinary owned-clone qualification remains required.
+Manual media and other intended uses retain their separate eligibility boundary.
+
 Report host OS and architecture, guest OS and architecture, execution mode, desktop availability, baseline fidelity, and independently supported lifecycle operations. Hardware virtualization, full-system emulation and guest application translation are different capabilities. A successful translated application does not establish native guest architecture coverage. A two-host setup is a candidate coverage strategy, not a promise to cover every OS or hardware behavior; Intel macOS coverage remains a separate investigation.
 
 The first clean desktop workflow must have a no-charge local path for the intended use. Engine licensing eligibility, guest media rights and optional service charges are separate constraints. If none qualifies, report the gap. Exact engine selection remains conditional on those checks.

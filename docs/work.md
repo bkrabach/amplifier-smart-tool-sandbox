@@ -421,3 +421,26 @@ clarifications; it does not establish live compatibility or security.
 Original private conversation exports, Page snapshots and local continuation
 history remain intact outside publication. The public history starts with a
 sanitized preview snapshot; the archive is not needed to build or use the tool.
+
+## Ubuntu command preset source — 2026-12-10
+
+Added the fixed `ubuntu-command` option to the existing source-onboarding owner.
+The reviewed lock pins official Ubuntu 24.04 build 20261017 for x86_64 and arm64,
+its exact cloud-image manifests, and two Canonical offline packages. Signed
+InRelease/index verification and exact image dependency inventories establish
+that closure; no package resolver or guest network install is introduced.
+
+Plan reports input hashes and missing installed QEMU/firmware/xorriso/native
+accelerator/storage prerequisites. Explicit apply builds the fixed read-only
+NoCloud seed, then reuses verified downloads, protected import, operation
+identity, recovery, eligibility and cleanup pins. It does not install an engine,
+boot a guest or claim a usable command channel. Source-owned local-use facts
+replace unnecessary manual declarations only for this fixed recipe. The explicit
+record/spec workflow remains separate and unchanged.
+
+Focused source checks cover fixed input refusal, no-effect planning, seed/cache
+integrity, operation conflict and lost-ack recovery. A local xorriso roundtrip
+checks the three exact seed files and deterministic construction with synthetic
+package bytes. Actual image boot, command/file readiness and Mac HVF first use
+remain unqualified; engine/firmware delivery is still required. No cloud image,
+engine, provider credential or guest was used for this source slice.

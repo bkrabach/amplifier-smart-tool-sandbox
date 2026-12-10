@@ -1,0 +1,131 @@
+{
+  "format": 1,
+  "preset": "ubuntu-command",
+  "release": "24.04",
+  "build": "20261017",
+  "reviewed_at": "2026-12-10",
+  "catalog_url": "https://cloud-images.ubuntu.com/releases/streams/v1/com.ubuntu.cloud:released:download.json",
+  "catalog_sha256": "f7ddb373b05b6e68f7c4dcf9eba2e52d24f33593eff4d783c1e16507c3612652",
+  "licensing": {
+    "eligible": true,
+    "no_charge": true,
+    "rationale": "Public Ubuntu cloud image and Canonical archive packages for private local testing with already installed open-source QEMU; no paid engine, media or hosted service is selected. This preset grants no additional redistribution rights.",
+    "references": [
+      "https://ubuntu.com/legal/intellectual-property-policy",
+      "https://www.qemu.org/docs/master/about/license.html"
+    ]
+  },
+  "architectures": {
+    "x86_64": {
+      "image": {
+        "url": "https://cloud-images.ubuntu.com/server/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img",
+        "sha256": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94",
+        "bytes": 621284352
+      },
+      "manifest": {
+        "url": "https://cloud-images.ubuntu.com/server/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.manifest",
+        "sha256": "78d7da6ab1556daa6c0f685bf4e0e3da36395f170e8fad411d7ba032f14d08c2",
+        "bytes": 21275
+      },
+      "already_installed": {
+        "libc6": "2.39-0ubuntu8.9",
+        "libglib2.0-0t64": "2.80.0-6ubuntu3.9",
+        "libnuma1": "2.0.18-1ubuntu0.24.04.1",
+        "libudev1": "255.4-1ubuntu8.18",
+        "cloud-init": "26.1-0ubuntu1~24.04.1",
+        "python3": "3.12.3-0ubuntu2.1",
+        "python3-minimal": "3.12.3-0ubuntu2.1"
+      },
+      "packages": [
+        {
+          "name": "liburing2",
+          "version": "2.5-1build1",
+          "architecture": "amd64",
+          "url": "https://archive.ubuntu.com/ubuntu/pool/main/libu/liburing/liburing2_2.5-1build1_amd64.deb",
+          "sha256": "c2aef62accee92a06263c3ad4ef46132c13e409b54296c44792a20491830a7b0",
+          "bytes": 21092,
+          "depends": "libc6 (>= 2.4)",
+          "provenance": {
+            "release_url": "https://archive.ubuntu.com/ubuntu/dists/noble/InRelease",
+            "release_sha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+            "index_path": "main/binary-amd64/Packages.xz",
+            "index_sha256": "2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451",
+            "index_bytes": 1401160
+          }
+        },
+        {
+          "name": "qemu-guest-agent",
+          "version": "1:8.2.2+ds-0ubuntu1.20",
+          "architecture": "amd64",
+          "url": "https://archive.ubuntu.com/ubuntu/pool/universe/q/qemu/qemu-guest-agent_8.2.2+ds-0ubuntu1.20_amd64.deb",
+          "sha256": "75d80869997ee7dbaed34778de506eee3ae25875088f9ac67eaac113b01f9db2",
+          "bytes": 392654,
+          "depends": "libc6 (>= 2.38), libglib2.0-0t64 (>= 2.77.3), libnuma1 (>= 2.0.11), libudev1 (>= 183), liburing2 (>= 2.3)",
+          "provenance": {
+            "release_url": "https://archive.ubuntu.com/ubuntu/dists/noble-updates/InRelease",
+            "release_sha256": "45d5e984fb8182671f09dde04a2ecb829ddb1b5001641712042863c2aa968720",
+            "index_path": "universe/binary-amd64/Packages.xz",
+            "index_sha256": "3ad44e39299b0a9ee0a54303e35920431099396d584d5bfa9c6713f2bfc31230",
+            "index_bytes": 1756400
+          }
+        }
+      ]
+    },
+    "arm64": {
+      "image": {
+        "url": "https://cloud-images.ubuntu.com/server/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img",
+        "sha256": "50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e",
+        "bytes": 616522752
+      },
+      "manifest": {
+        "url": "https://cloud-images.ubuntu.com/server/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.manifest",
+        "sha256": "820cdc3ef86f90ed996308913718960b6dbd1bccf8cd7cfad4032d0344f60711",
+        "bytes": 21160
+      },
+      "already_installed": {
+        "libc6": "2.39-0ubuntu8.9",
+        "libglib2.0-0t64": "2.80.0-6ubuntu3.9",
+        "libnuma1": "2.0.18-1ubuntu0.24.04.1",
+        "libudev1": "255.4-1ubuntu8.18",
+        "cloud-init": "26.1-0ubuntu1~24.04.1",
+        "python3": "3.12.3-0ubuntu2.1",
+        "python3-minimal": "3.12.3-0ubuntu2.1"
+      },
+      "packages": [
+        {
+          "name": "liburing2",
+          "version": "2.5-1build1",
+          "architecture": "arm64",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/libu/liburing/liburing2_2.5-1build1_arm64.deb",
+          "sha256": "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d",
+          "bytes": 21660,
+          "depends": "libc6 (>= 2.17)",
+          "provenance": {
+            "release_url": "https://ports.ubuntu.com/ubuntu-ports/dists/noble/InRelease",
+            "release_sha256": "cdb2f31d809f589719a53c6ad15f255b27569c4059542ada282aaa21b8e164b0",
+            "index_path": "main/binary-arm64/Packages.xz",
+            "index_sha256": "4a1901e6124fb0a111f5dffc8f5c14474f449e2ecfa71f2eaf0b29917edb53f9",
+            "index_bytes": 1376632
+          }
+        },
+        {
+          "name": "qemu-guest-agent",
+          "version": "1:8.2.2+ds-0ubuntu1.20",
+          "architecture": "arm64",
+          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/universe/q/qemu/qemu-guest-agent_8.2.2+ds-0ubuntu1.20_arm64.deb",
+          "sha256": "223f42c822ced71b031ac65c7d28eb816a6ea108a2bf3b4b8959ebf9866ade29",
+          "bytes": 383726,
+          "depends": "libc6 (>= 2.38), libglib2.0-0t64 (>= 2.77.3), libnuma1 (>= 2.0.11), libudev1 (>= 183), liburing2 (>= 2.3)",
+          "provenance": {
+            "release_url": "https://ports.ubuntu.com/ubuntu-ports/dists/noble-updates/InRelease",
+            "release_sha256": "45d5e984fb8182671f09dde04a2ecb829ddb1b5001641712042863c2aa968720",
+            "index_path": "universe/binary-arm64/Packages.xz",
+            "index_sha256": "8d414c615a926b2e2c3f7e39206e98d2c7b4e4383682b5e092877fa51248ba7c",
+            "index_bytes": 1823248
+          }
+        }
+      ]
+    }
+  },
+  "catalog_retrieved_at": "2026-12-10T15:32:59.402850+00:00"
+}

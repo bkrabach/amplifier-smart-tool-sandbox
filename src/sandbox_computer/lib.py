@@ -333,20 +333,37 @@ def source_fetch(record: SourceRecord, state_root: Path | None = None) -> dict[s
 
 
 def source_onboard(
-    record: SourceRecord,
-    name: str,
-    operation_id: str,
-    spec: BootSpec,
+    record: SourceRecord | None = None,
+    name: str = "",
+    operation_id: str = "",
+    spec: BootSpec | None = None,
     license_eligible: bool = False,
     no_charge: bool = False,
     rationale: str = "",
     action: str = "plan",
     state_root: Path | None = None,
+    *,
+    preset: str | None = None,
+    architecture: str | None = None,
+    firmware: Path | None = None,
+    firmware_vars: Path | None = None,
 ) -> dict:
     from sandbox_computer.capabilities.sources import onboarding
 
     return onboarding.onboard(
-        record, name, operation_id, spec, license_eligible, no_charge, rationale, action, state_root
+        record,
+        name,
+        operation_id,
+        spec,
+        license_eligible,
+        no_charge,
+        rationale,
+        action,
+        state_root,
+        preset=preset,
+        architecture=architecture,
+        firmware=firmware,
+        firmware_vars=firmware_vars,
     )
 
 

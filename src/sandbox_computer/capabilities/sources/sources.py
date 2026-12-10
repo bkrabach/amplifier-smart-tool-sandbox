@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import stat
 import time
 from typing import Any
 import urllib.error
@@ -260,8 +261,29 @@ def fetch_source(
             "Automatic fetch requires official media with a published SHA256.",
             "Use engine-verified signed Apple restore media or obtain licensed Microsoft media and its published hash explicitly.",
         )
-    parsed = urlparse(record.media_url)
-    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_MEDIA or parsed.username or parsed.password:
+    return _fetch_verified(
+        record.media_url,
+        record.expected_sha256,
+        state_root,
+        max_bytes,
+        ALLOWED_MEDIA,
+        expected_bytes=record.media_bytes,
+    )
+
+
+def _fetch_verified(
+    url: str,
+    expected_sha256: str,
+    state_root: Path | None,
+    max_bytes: int,
+    allowed: set[str],
+    *,
+    suffix: str = ".img",
+    expected_bytes: int | None = None,
+) -> dict[str, object]:
+    """One bounded verified cache/download owner for media and fixed preset packages."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in allowed or parsed.username or parsed.password:
         raise SandboxComputerError(
             "untrusted-source",
             "Media URL is outside the supported official hosts.",
@@ -270,19 +292,25 @@ def fetch_source(
     store = Store(state_root)
     cache = store.root / "sources"
     cache.mkdir(mode=0o700, exist_ok=True)
-    target = cache / (record.expected_sha256 + ".img")
-    if target.exists():
+    target = cache / (expected_sha256 + suffix)
+    if target.exists() or target.is_symlink():
         from sandbox_computer.runtime.store import digest
 
-        if target.is_symlink() or digest(target) != record.expected_sha256:
+        if (
+            target.is_symlink()
+            or not stat.S_ISREG(target.stat().st_mode)
+            or target.stat().st_size > max_bytes
+            or (expected_bytes is not None and target.stat().st_size != expected_bytes)
+            or digest(target) != expected_sha256
+        ):
             raise SandboxComputerError(
                 "cached-media-changed",
                 "Cached media no longer matches its pinned hash.",
                 "Inspect the retained source; it is never silently replaced or used.",
             )
-        return {"path": str(target), "sha256": record.expected_sha256, "cached": True}
+        return {"path": str(target), "sha256": expected_sha256, "cached": True}
     temporary = target.with_suffix(".partial")
-    with store.lock("fetch-" + record.expected_sha256[:32]):
+    with store.lock("fetch-" + expected_sha256[:32]):
         if temporary.exists() or temporary.is_symlink():
             raise SandboxComputerError(
                 "download-recovery-required",
@@ -292,10 +320,10 @@ def fetch_source(
         created = False
         deadline = time.monotonic() + 1800
         try:
-            with _open(record.media_url, 30, ALLOWED_MEDIA) as response, temporary.open("xb") as output:
+            with _open(url, 30, allowed) as response, temporary.open("xb") as output:
                 created = True
                 final = urlparse(response.url)
-                if final.scheme != "https" or final.hostname not in ALLOWED_MEDIA or final.username or final.password:
+                if final.scheme != "https" or final.hostname not in allowed or final.username or final.password:
                     raise SandboxComputerError(
                         "untrusted-redirect",
                         "Media redirected outside the allowed official hosts.",
@@ -315,7 +343,7 @@ def fetch_source(
                         )
                     digest.update(chunk)
                     output.write(chunk)
-            if digest.hexdigest() != record.expected_sha256:
+            if digest.hexdigest() != expected_sha256 or (expected_bytes is not None and count != expected_bytes):
                 raise SandboxComputerError(
                     "source-hash-mismatch",
                     "Downloaded media does not match the official pinned checksum.",
@@ -333,7 +361,7 @@ def fetch_source(
         finally:
             if created:
                 temporary.unlink(missing_ok=True)
-    return {"path": str(target), "sha256": record.expected_sha256, "cached": False, "bytes": count}
+    return {"path": str(target), "sha256": expected_sha256, "cached": False, "bytes": count}
 
 
 def _open(url: str, timeout: float, allowed: set[str]):

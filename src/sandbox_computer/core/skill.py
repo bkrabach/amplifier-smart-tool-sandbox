@@ -291,7 +291,7 @@ CAPABILITIES = (
     ),
     Capability(
         "source-onboard",
-        "Connect pinned official cloud media to a protected private baseline.",
+        "Prepare the fixed offline Ubuntu command preset or import pinned official cloud media; never boot implicitly.",
         model_backed=False,
         skill="capabilities/sources/skills/skill_source_onboard.md",
     ),
