@@ -121,6 +121,13 @@ def validate_request(request: EnvironmentRequest, inventory: Inventory) -> Valid
 
 # Managed capabilities are imported lazily so manifest/validation do not depend on
 # engine binaries, POSIX state or optional model packages at import time.
+def state_location() -> Path:
+    """Name the default managed state directory without opening or creating it."""
+    from sandbox_computer.runtime.store import default_state_root
+
+    return default_state_root().absolute()
+
+
 def engines(state_root: Path | None = None) -> list[EngineFacts]:
     from sandbox_computer.capabilities.lifecycle import lifecycle
 
@@ -421,10 +428,15 @@ def windows_sandbox(
     session_id: str | None = None,
     memory_mb: int = 4096,
     state_root: Path | None = None,
+    input_files: list[Path] | None = None,
+    allow_output: bool = False,
+    output_name: str | None = None,
 ) -> dict:
     from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as operation
 
-    return operation.run(action, owner, operation_id, session_id, memory_mb, state_root)
+    return operation.run(
+        action, owner, operation_id, session_id, memory_mb, state_root, input_files, allow_output, output_name
+    )
 
 
 def recover(

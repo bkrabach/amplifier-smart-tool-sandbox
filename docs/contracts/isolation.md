@@ -15,3 +15,23 @@ Planning receives the authorized request, context and capability inventory. It m
 Proposed initial scope: ordinary installer and dependency experiments in a VM with no host mounts or host credential forwarding, and host/LAN access denied. Internet access is a separate explicit allowance; when required, its enforcement must also prevent access to host and private network destinations. Until an engine demonstrates the required restrictions, it is ineligible for that policy. Minimum restrictions apply to clean desktop testing as well as agent execution.
 
 The autonomous-agent slice additionally requires scoped input staging, controlled output export and an explicit credential-access design. A host-side agent retaining unrestricted host tools remains outside the guest's protection boundary. The clean-desktop milestone does not establish the autonomous-agent milestone. An already authorized policy exception may be applied within its scope without requesting approval again.
+
+## Explicit native installer files
+
+An ordinary Windows installer trial may explicitly supply a finite set of files.
+The native owner copies only those regular files into a new private operation
+directory and maps that copy read-only. It never maps their original parent, a
+user profile or an arbitrary caller-selected directory. A separate explicit
+output permission maps one newly created empty operation directory writable.
+Networking, clipboard and other host integrations remain disabled; no host
+credentials or automatic host execution are introduced. Default sessions still
+map nothing. This is an installer exception, not the automation or hostile-guest
+profile and not a claim that a mounted folder is equivalent to an isolated
+transport.
+
+Results remain untrusted. Only after confirmed guest disposal and an idle native
+engine may the owner export a selected bounded regular file. It rejects links,
+reparse points, hardlinks and replaced output roots, then uses ordinary private
+artifact staging with count/hash/provenance. Guest paths never select host export
+destinations. Failed or interrupted sessions and their staging remain available
+for explicit inspection; disposal is never inferred from a lost command reply.

@@ -145,7 +145,7 @@ class WindowsSandboxEngine:
             name="windows-sandbox",
             installed=bool(self.binary) or legacy,
             host_compatible=compatible and self._eligible_edition(),
-            operations=["config", "native-start", "native-inspect", "native-connect", "native-destroy"]
+            operations=["config", "native-start", "native-inspect", "native-connect", "native-destroy", "native-export"]
             if self.binary
             else ["config"],
             policies=["none"],
@@ -153,13 +153,15 @@ class WindowsSandboxEngine:
                 "Feature/client availability requires a Windows-host check; a launcher file alone does not establish enabled virtualization.",
                 "Requires an eligible Windows edition; Home is unsupported. Enabling the feature can require administrator action and restart.",
                 "Host-derived guest version; close discards the session. No captured baselines or durable suspend/resume are offered.",
-                "Configuration is requested policy, not runtime attestation. No host folders or credentials are shared.",
+                "Configuration is requested policy, not runtime attestation. Default sessions share nothing; explicit installer inputs and empty operation-owned outputs are a scoped exception, never user folders or credentials.",
                 "Modern CLI behavior is version-dependent. Exec stdout is not exposed by the documented client, so this adapter does not offer the model agent.",
             ],
         )
 
 
-def configuration(memory_mb: int = 4096) -> str:
+def configuration(
+    memory_mb: int = 4096, input_directory: Path | None = None, output_directory: Path | None = None
+) -> str:
     if isinstance(memory_mb, bool) or not isinstance(memory_mb, int) or not 2048 <= memory_mb <= 65536:
         raise SandboxComputerError(
             "invalid-memory",
@@ -178,6 +180,14 @@ def configuration(memory_mb: int = 4096) -> str:
         ("MemoryInMB", str(memory_mb)),
     ]:
         ET.SubElement(root, tag).text = value
+    if input_directory or output_directory:
+        folders = ET.SubElement(root, "MappedFolders")
+        for path, guest, readonly in ((input_directory, "input", "true"), (output_directory, "output", "false")):
+            if path is not None:
+                folder = ET.SubElement(folders, "MappedFolder")
+                ET.SubElement(folder, "HostFolder").text = str(path)
+                ET.SubElement(folder, "SandboxFolder").text = "C:\\sandbox\\" + guest
+                ET.SubElement(folder, "ReadOnly").text = readonly
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode") + "\n"
 
@@ -294,17 +304,29 @@ def native_session(
     session_id: str | None = None,
     memory_mb: int = 4096,
     state_root: Path | None = None,
+    input_files: list[Path] | None = None,
+    allow_output: bool = False,
+    output_name: str | None = None,
 ) -> dict:
+    from sandbox_computer.capabilities.windows_sandbox import installer_io
+
     if not owner.strip():
         raise SandboxComputerError(
             "invalid-owner", "A work owner is required.", "Name this experiment owner explicitly."
         )
-    if action not in ("start", "inspect", "connect", "destroy"):
+    if action not in ("start", "inspect", "connect", "destroy", "export"):
         raise SandboxComputerError(
             "unsupported-operation",
             "Windows Sandbox offers disposable sessions, without capture or durable suspend/resume.",
-            "Use start, inspect, connect or destroy; choose another engine for session continuity.",
+            "Use start, inspect, connect, destroy or post-disposal export; choose another engine for session continuity.",
         )
+    if (action != "start" and (input_files or allow_output)) or (action != "export" and output_name is not None):
+        raise SandboxComputerError(
+            "invalid-installer-io",
+            "Installer files/output permission belong to start; a result name belongs to export.",
+            "Keep the operation's original inputs and permissions.",
+        )
+    files = installer_io.inputs(input_files or [])
     xml = configuration(memory_mb)
     root = _root(state_root)
     engine = WindowsSandboxEngine()
@@ -329,6 +351,10 @@ def native_session(
     with _lock(root):
         actual = engine.sessions()
         fingerprint = hashlib.sha256(json.dumps([operation_id, owner, memory_mb]).encode()).hexdigest()
+        if files or allow_output:
+            fingerprint = hashlib.sha256(
+                json.dumps([operation_id, owner, memory_mb, [str(p) for p in files], allow_output]).encode()
+            ).hexdigest()
         if action == "start" and not record.exists():
             if actual:
                 raise SandboxComputerError(
@@ -348,6 +374,18 @@ def native_session(
             }
             with record.open("x") as output:
                 json.dump(value, output)
+            if files or allow_output:
+                value["state"] = "preparing-inputs"
+                record.write_text(json.dumps(value, indent=2))
+                value["installer_io"] = installer_io.prepare(root, identity, files, allow_output)
+                xml = configuration(
+                    memory_mb,
+                    root / (identity + ".inputs") if files else None,
+                    root / (identity + ".outputs") if allow_output else None,
+                )
+                value["configuration"] = xml
+                value["state"] = "starting"
+                record.write_text(json.dumps(value, indent=2))
             engine.command(["start", "--id", identity, "--config", xml], timeout=120)
             if identity not in engine.sessions():
                 raise SandboxComputerError(
@@ -373,7 +411,17 @@ def native_session(
                 "Resume the original experiment or use a new operation id.",
             )
         if action == "start":
+            if value.get("installer_io"):
+                installer_io.verify_sources(value["installer_io"], files)
             return {**value, "state": "present" if identity in actual else "absent", "replayed": False}
+        if action == "export":
+            if actual or value.get("state") != "destroyed":
+                raise SandboxComputerError(
+                    "guest-not-disposed",
+                    "Output export requires confirmed disposal and an idle native engine.",
+                    "Finish observation, destroy only the owned session, then export selected result files.",
+                )
+            return installer_io.export(root, identity, value.get("installer_io", {}), output_name)
         if action == "connect":
             if identity not in actual:
                 raise SandboxComputerError(
@@ -404,7 +452,22 @@ def run(
     session_id: str | None = None,
     memory_mb: int = 4096,
     state_root: Path | None = None,
+    input_files: list[Path] | None = None,
+    allow_output: bool = False,
+    output_name: str | None = None,
 ) -> dict:
+    if type(allow_output) is not bool or (input_files is not None and not isinstance(input_files, list)):
+        raise SandboxComputerError(
+            "invalid-installer-io",
+            "Supply an explicit file list and a boolean output permission.",
+            "Do not coerce permissions or input collections.",
+        )
+    if action in ("config", "discover") and (input_files or allow_output or output_name is not None):
+        raise SandboxComputerError(
+            "invalid-installer-io",
+            "Installer I/O is configured only for an explicitly owned start.",
+            "Default configuration and discovery do not stage or share files.",
+        )
     if action == "config":
         return {
             "configuration": configuration(memory_mb),
@@ -420,7 +483,9 @@ def run(
         if engine.binary:
             result["existing_session_count"] = len(engine.sessions())
         return result
-    return native_session(action, owner, operation_id, session_id, memory_mb, state_root)
+    return native_session(
+        action, owner, operation_id, session_id, memory_mb, state_root, input_files, allow_output, output_name
+    )
 
 
 # Legacy Python import alias; new integrations use WindowsSandboxEngine.

@@ -58,7 +58,10 @@ when closed and cannot save it for later.
 
 Test computers start offline. A limited [web-access path](docs/network.md) is available
 for specially prepared Linux images. Host folders and credentials are not shared
-through these connections. Read the [security limits](SECURITY.md) before experiments.
+by default. Native Windows installer tests can explicitly share only copied
+installer files and a new empty results folder through a
+[scoped exception](docs/windows-sandbox.md#explicit-offline-installer-files).
+Read the [security limits](SECURITY.md) before experiments.
 Optional [AI-assisted tasks](docs/tasks.md) need your AI provider account and may incur
 normal API charges.
 

@@ -225,47 +225,64 @@ def transfer(
                 "guest_scope_observation": observed["scope"],
                 "next_step": "Inspect the newly created guest file; a moved opened directory is not its replacement.",
             }
-        staging = store.root / "staging" / ("export-" + uuid.uuid4().hex)
-        staging.mkdir(mode=0o700)
-        destination = staging / "artifact"
-        try:
-            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "wb") as output:
-                output.write(data)
-                output.flush()
-                os.fsync(output.fileno())
-            provenance = {
+        return stage_export(
+            store.root / "staging",
+            data,
+            {
                 "instance_id": identity,
                 "generation": value.generation,
                 "baseline_id": value.baseline_id,
                 "baseline_revision": value.baseline_revision,
                 "guest_path": path,
-                "artifact": str(destination),
-                "bytes": len(data),
-                "sha256": digest(destination),
-                "exported_at": now(),
                 "guest_scope_observation": observed["scope"],
-                "authority": "untrusted staged data only; guest observations are not attestation",
-                "next_step": "Review the artifact independently before any separate authorized host application or execution.",
-            }
-            receipt = os.open(staging / "provenance.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(receipt, "w") as output:
-                json.dump(provenance, output, indent=2)
-                output.flush()
-                os.fsync(output.fileno())
-            return provenance
-        except OSError as error:
-            with suppress(OSError):
-                destination.unlink(missing_ok=True)
-                (staging / "provenance.json").unlink(missing_ok=True)
-            raise SandboxComputerError(
-                "artifact-staging-failed",
-                "The checked export could not be committed to private host staging.",
-                "Inspect private staging capacity/permissions and any retained partial data before explicitly continuing.",
-                details={"staging_directory": str(staging)},
-            ) from error
-        except BaseException:
-            with suppress(OSError):
-                destination.unlink(missing_ok=True)
-                (staging / "provenance.json").unlink(missing_ok=True)
-            raise
+            },
+        )
+
+
+def stage_export(parent: Path, data: bytes, origin: dict) -> dict:
+    """Commit bounded checked bytes as untrusted data in private generated staging."""
+    if len(data) > MAX_BYTES:
+        raise SandboxComputerError(
+            "artifact-too-large", "Export exceeds the 4 MiB bound.", "Export a smaller selected result."
+        )
+    staging = parent / ("export-" + uuid.uuid4().hex)
+    staging.mkdir(mode=0o700)
+    destination = staging / "artifact"
+    try:
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        provenance = {
+            **origin,
+            "artifact": str(destination),
+            "bytes": len(data),
+            "sha256": digest(destination),
+            "exported_at": now(),
+            "authority": "untrusted staged data only; guest observations are not attestation",
+            "next_step": "Review the artifact independently before any separate authorized host application or execution.",
+        }
+        receipt = os.open(
+            staging / "provenance.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600
+        )
+        with os.fdopen(receipt, "w") as output:
+            json.dump(provenance, output, indent=2)
+            output.flush()
+            os.fsync(output.fileno())
+        return provenance
+    except OSError as error:
+        with suppress(OSError):
+            destination.unlink(missing_ok=True)
+            (staging / "provenance.json").unlink(missing_ok=True)
+        raise SandboxComputerError(
+            "artifact-staging-failed",
+            "The checked export could not be committed to private host staging.",
+            "Inspect private staging capacity/permissions and any retained partial data before explicitly continuing.",
+            details={"staging_directory": str(staging)},
+        ) from error
+    except BaseException:
+        with suppress(OSError):
+            destination.unlink(missing_ok=True)
+            (staging / "provenance.json").unlink(missing_ok=True)
+        raise

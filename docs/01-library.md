@@ -63,6 +63,11 @@ The provisional API and current live limits are tracked in [current work](work.m
 
 ## Connected local requests
 
+`state_location()` returns the absolute default managed-state `Path` without
+opening a registry, probing an engine or creating a directory. A setup control can
+keep this exact location before explicitly calling `inventory(state_root)`.
+The native Windows session registry remains a separate documented state owner.
+
 `inventory(state_root)` observes local engine prerequisites/versions, capacity
 and imported baselines. Its declarations are separated from observed host facts;
 it does not certify guest identity or hostile-guest protection.

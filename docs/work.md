@@ -29,6 +29,15 @@ Original chats, Pages and verbatim private source exports were preserved.
 
 ## Increment 0.21
 
+Current source follow-up: explicitly supplied offline installer files can be
+copied into a native Windows Sandbox operation, with a separately requested
+empty results directory. Export uses existing untrusted artifact staging after
+verified disposal. Default sessions still map nothing. The public passive
+`state_location()` accessor lets consumers retain the canonical managed location
+without opening a registry. Focused source checks and native qualification are
+recorded separately; this does not reclassify earlier desktop-only evidence or
+select a new release version.
+
 The website and entry guides now explain test computers, starting images, setup
 and saving versus restarting in everyday language. Built-in Windows Sandbox uses
 **Desktop lifecycle verified**, scoped to the repeated 0.19 workflow on one
