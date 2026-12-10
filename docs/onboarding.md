@@ -47,8 +47,9 @@ An import is still **unobserved**. Use ordinary `acquire`, `source-qualify`, com
 and file checks on an owned clone before selecting it for work. Source tests and
 seed construction do not establish first-use readiness or Mac HVF compatibility.
 Engine/firmware packaging and actual per-platform first-use qualification remain
-separate work. The same operation's status, reconciliation and unpin behavior
-below apply; a changed recipe or firmware never reuses that operation silently.
+separate work. A changed recipe or firmware never repeats preparation or import
+under the same operation. Status and cleanup use its saved identity as described
+below.
 
 ## Use an explicit source and preparation
 
@@ -128,9 +129,22 @@ revision is reused, never imported again. Uncommitted/ambiguous partial effects 
 retained and require inspection. `--action status` reads the saved operation.
 
 Completed source operations pin their baseline against physical cleanup. Explicit
-`--action unpin` with the same original inputs/declarations releases that pin only;
-it deletes no image or instance. Protection, retirement and every other reference
-still apply. See [baseline maintenance](baselines.md). Registry format 8 is backed
+`--action unpin` uses the exact saved name and operation ID in the same private
+registry. It verifies the completed operation, baseline provenance and matching
+pin under their existing locks. It releases that pin only; it deletes no image or
+instance. Old recipe, engine, catalog, firmware and seed inputs are not needed
+for cleanup after an update. Omit creation arguments such as `--record`, `--spec`
+and `--preset`; they do not select a different cleanup identity. The original
+fingerprint, declarations and observations remain. Repeating an already completed
+unpin returns its recorded result; incomplete imports and conflicting records
+remain retained.
+
+```sh
+sandbox-computer source-onboard --name ubuntu-command --operation-id ubuntu-command-001 --action unpin
+```
+
+Protection, retirement and every other reference still apply. See
+[baseline maintenance](baselines.md). Registry format 8 is backed
 up before upgrade and rejects 0.11 or earlier writers; task schema 2 is unchanged.
 Metadata backups do not undo guest or physical storage effects.
 

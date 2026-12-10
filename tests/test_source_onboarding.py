@@ -149,6 +149,134 @@ def test_completed_import_is_pinned_and_idempotent_until_explicit_unpin(source):
     assert calls == ["fetch", "import"]
 
 
+@pytest.mark.parametrize("input_name", ["catalog", "firmware", "firmware_vars", "answer_iso"])
+@pytest.mark.parametrize("change", ["changed", "removed"])
+def test_unpin_uses_completed_identity_after_creation_inputs_change(source, input_name, change):
+    root, store, record, spec, calls = source
+    if input_name == "catalog":
+        path = root / "sources" / (record.catalog_sha256 + ".catalog")
+    else:
+        path = root / input_name
+        path.write_bytes(b"synthetic preparation input")
+        spec = spec.model_copy(update={input_name: path})
+        source = root, store, record, spec, calls
+    original = run(source)
+    fingerprint = onboarding._read(store, "source-op")[0]
+    baseline = store.baseline("cloud", 1)
+    if change == "changed":
+        path.write_bytes(b"changed preparation input")
+    else:
+        path.unlink()
+
+    result = run(source, "unpin")
+
+    assert result == {**original, "stage": "unlinked", "unlinked_at": result["unlinked_at"]}
+    assert onboarding._read(store, "source-op")[0] == fingerprint
+    assert store.baseline("cloud", 1) == baseline
+    assert not baselines.references(store, baseline)
+    assert calls == ["fetch", "import"]
+    assert lib.source_onboard(name="cloud", operation_id="source-op", action="unpin", state_root=root) == result
+    with pytest.raises(SandboxComputerError):
+        run(source, "apply")
+    assert calls == ["fetch", "import"]
+
+
+@pytest.mark.parametrize(
+    "mismatch",
+    ["name", "operation", "importing", "completion", "provenance", "missing-pin", "pin-baseline", "pin-revision"],
+)
+def test_unpin_refuses_unmatched_recorded_authority_without_changes(source, mismatch):
+    root, store, _record, _spec, calls = source
+    original = run(source)
+    fingerprint, data = onboarding._read(store, "source-op")
+    name = "other" if mismatch == "name" else "cloud"
+    if mismatch in {"operation", "importing", "completion"}:
+        data = dict(data)
+        if mismatch == "operation":
+            data["operation_id"] = "another-operation"
+        elif mismatch == "importing":
+            data["stage"] = "importing"
+        else:
+            data.pop("completed_at")
+        onboarding._save(store, "source-op", fingerprint, data)
+    elif mismatch == "provenance":
+        baseline = store.baseline("cloud", 1)
+        baselines.update(store, baseline, "synthetic-mismatch", {"provenance": {"onboarding_token": "other"}})
+    elif mismatch in {"missing-pin", "pin-baseline", "pin-revision"}:
+        with store.connection() as db:
+            if mismatch == "missing-pin":
+                db.execute("DELETE FROM baseline_pins WHERE id=?", (original["token"],))
+            elif mismatch == "pin-baseline":
+                db.execute("UPDATE baseline_pins SET baseline_id='other' WHERE id=?", (original["token"],))
+            else:
+                db.execute("UPDATE baseline_pins SET revision=2 WHERE id=?", (original["token"],))
+    before = onboarding._read(store, "source-op")
+    baseline = store.baseline("cloud", 1)
+    with store.connection() as db:
+        pins = db.execute("SELECT * FROM baseline_pins").fetchall()
+
+    with pytest.raises(SandboxComputerError) as refused:
+        lib.source_onboard(name=name, operation_id="source-op", action="unpin", state_root=root)
+
+    expected = "operation-conflict" if mismatch in {"name", "operation"} else "source-lineage-mismatch"
+    if mismatch in {"importing", "completion"}:
+        expected = "onboarding-recovery-required"
+    assert refused.value.code == expected
+    assert onboarding._read(store, "source-op") == before
+    assert store.baseline("cloud", 1) == baseline
+    with store.connection() as db:
+        assert db.execute("SELECT * FROM baseline_pins").fetchall() == pins
+    assert calls == ["fetch", "import"]
+
+
+def test_unpin_repeat_preserves_result_and_other_pins_after_purge(source):
+    root, store, _record, _spec, calls = source
+    run(source)
+    result = lib.source_onboard(name="cloud", operation_id="source-op", action="unpin", state_root=root)
+    assert lib.source_onboard(name="cloud", operation_id="source-op", action="unpin", state_root=root) == result
+    assert store.baseline("cloud", 1).protected
+    current = lib.baseline_manage("cloud", 1, state_root=root)
+    with pytest.raises(SandboxComputerError) as protected:
+        lib.baseline_manage(
+            "cloud",
+            1,
+            "purge",
+            reason="Unpin does not authorize deletion",
+            expected_token=current["state_token"],
+            state_root=root,
+        )
+    assert protected.value.code == "baseline-protected"
+    with store.connection() as db:
+        db.execute("INSERT INTO baseline_pins VALUES ('another-pin','cloud',1)")
+    assert lib.source_onboard(name="cloud", operation_id="source-op", action="unpin", state_root=root) == result
+    assert baselines.references(store, store.baseline("cloud", 1)) == [{"kind": "explicit-pin", "id": "another-pin"}]
+    with store.connection() as db:
+        db.execute("DELETE FROM baseline_pins WHERE id='another-pin'")
+    for action in ("retire", "unprotect"):
+        lib.baseline_manage("cloud", 1, action, reason="Synthetic completed test", state_root=root)
+    current = lib.baseline_manage("cloud", 1, state_root=root)
+    lib.baseline_manage(
+        "cloud", 1, "purge", reason="Synthetic completed test", expected_token=current["state_token"], state_root=root
+    )
+    assert lib.source_onboard(name="cloud", operation_id="source-op", action="unpin", state_root=root) == result
+    assert store.baseline("cloud", 1).purged
+    assert calls == ["fetch", "import"]
+
+
+def test_unpin_does_not_remove_a_pin_reintroduced_after_unlink(source):
+    root, store, _record, _spec, _calls = source
+    original = run(source)
+    result = run(source, "unpin")
+    with store.connection() as db:
+        db.execute("INSERT INTO baseline_pins VALUES (?,?,?)", (original["token"], "cloud", 1))
+    with pytest.raises(SandboxComputerError):
+        lib.source_onboard(name="cloud", operation_id="source-op", action="unpin", state_root=root)
+    assert onboarding._read(store, "source-op")[1] == result
+    assert baselines.references(store, store.baseline("cloud", 1)) == [
+        {"kind": "explicit-pin", "id": original["token"]}
+    ]
+
+
 def test_lost_import_ack_recovers_committed_provenance_without_reimport(source, monkeypatch):
     root, store, _record, _spec, calls = source
     original = onboarding.lifecycle.import_baseline

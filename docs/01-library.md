@@ -219,6 +219,12 @@ child’s scoped identity; request `source_identity="observed-instance"` to requ
 that historical evidence. See [onboarding](onboarding.md) for licensing, explicit
 seed/firmware, lost-ack recovery, pin release and limits.
 
+`source_onboard(name=NAME, operation_id=ID, action="unpin", state_root=ROOT)`
+releases only that completed operation's recorded cleanup pin. It checks saved
+baseline provenance and pin identity without requiring original preparation
+files or today's recipe. It preserves source history and does not delete a guest
+or baseline.
+
 ## Repeated measurements
 
 `measure(baseline_id, operation_id, owner, ..., action="plan")` defaults to an

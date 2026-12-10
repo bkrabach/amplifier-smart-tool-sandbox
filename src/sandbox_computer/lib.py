@@ -348,6 +348,7 @@ def source_onboard(
     firmware: Path | None = None,
     firmware_vars: Path | None = None,
 ) -> dict:
+    """Prepare/import source media, or unpin a completed import by its saved name and operation."""
     from sandbox_computer.capabilities.sources import onboarding
 
     return onboarding.onboard(
