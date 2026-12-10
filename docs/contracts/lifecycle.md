@@ -31,6 +31,13 @@ checks. Current process and saved-state receipts own this binding; inspection
 exposes retained included-prefix dependencies even without a live process, and
 destroyed guests release them. No separate receipt store or cleanup owner is added.
 
+Cleanup of a completed source import uses its recorded operation and exact
+baseline/pin identity after SDK or engine updates. It does not require the
+original preparation files or reselect today's recipe. Unknown or inconsistent
+records remain retained. Releasing that source pin preserves provenance and
+observations; instance ownership, baseline protection, retirement and fresh-state
+physical cleanup checks remain separate requirements.
+
 Optional [coordination leases](../ownership.md) gate new library effects by
 trusted owner label, expiry and explicit generation. Transfer requires receiving
 acceptance, excludes active task runners and retains unresolved state. Expiry

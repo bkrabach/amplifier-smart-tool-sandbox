@@ -167,6 +167,57 @@ def test_changed_recipe_refused_before_new_downloads_or_seed(preset, monkeypatch
     assert preset[3] == ["seed", "image", "import"]
 
 
+@pytest.mark.parametrize("change", ["recipe", "engine-removed"])
+def test_completed_preset_unpins_after_sdk_or_engine_update(preset, monkeypatch, change):
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", preset[4])
+    original = run(preset, action="apply")
+    if change == "recipe":
+        monkeypatch.setattr(ubuntu_command, "META_DATA", ubuntu_command.META_DATA + "# updated recipe\n")
+    else:
+        tools = qemu_tools.resolve("x86_64", seed=True)
+        for path in (tools.system, tools.image, tools.xorriso):
+            assert path is not None
+            path.unlink()
+
+    result = run(preset, action="unpin")
+
+    assert result == {**original, "stage": "unlinked", "unlinked_at": result["unlinked_at"]}
+    assert preset[3] == ["seed", "image", "import"]
+    assert Store(preset[0]).baseline("ubuntu-command", 1).protected
+    with pytest.raises((SandboxComputerError, OSError)):
+        run(preset, action="apply")
+    assert preset[3] == ["seed", "image", "import"]
+
+
+def test_public_cli_unpins_by_recorded_identity_without_preparation(preset, monkeypatch):
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", preset[4])
+    original = run(preset, action="apply")
+
+    def no_selection(*_args, **_kwargs):
+        raise AssertionError("Unpin must not select today's recipe or engines")
+
+    monkeypatch.setattr(ubuntu_command, "select", no_selection)
+    result = CliRunner().invoke(
+        app,
+        [
+            "source-onboard",
+            "--name",
+            "ubuntu-command",
+            "--operation-id",
+            "prepare-one",
+            "--action",
+            "unpin",
+            "--state-root",
+            str(preset[0]),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["token"] == original["token"]
+    assert json.loads(result.output)["stage"] == "unlinked"
+    assert preset[3] == ["seed", "image", "import"]
+
+
 def test_preset_refuses_caller_media_and_never_falls_back_to_emulation(preset):
     with pytest.raises(SandboxComputerError) as failed:
         run(preset, record=ubuntu_command.source_record("x86_64"))

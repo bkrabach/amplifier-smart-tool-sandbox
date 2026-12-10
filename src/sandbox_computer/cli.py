@@ -550,10 +550,14 @@ def source_fetch(
 
 @app.command("source-onboard")
 def source_onboard(
-    name: Annotated[str, typer.Option(help="New protected baseline name.")],
+    name: Annotated[str, typer.Option(help="Baseline name; cleanup uses the exact saved name.")],
     operation_id: Annotated[str, typer.Option(help="Stable source onboarding operation identity.")],
-    record: Annotated[Path | None, typer.Option(help="Exact source-resolve JSON; omit with --preset.")] = None,
-    spec: Annotated[Path | None, typer.Option(help="Matching BootSpec JSON; omit with --preset.")] = None,
+    record: Annotated[
+        Path | None, typer.Option(help="Exact source-resolve JSON; omit with --preset or for cleanup.")
+    ] = None,
+    spec: Annotated[
+        Path | None, typer.Option(help="Matching BootSpec JSON; omit with --preset or for cleanup.")
+    ] = None,
     preset: Annotated[
         str | None, typer.Option(help="ubuntu-command: fixed offline Ubuntu/Python/QGA preparation.")
     ] = None,

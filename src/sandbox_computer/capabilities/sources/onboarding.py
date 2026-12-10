@@ -178,6 +178,72 @@ def _finish(store, operation, fingerprint, data, baseline):
     return completed
 
 
+def _unpin(store, operation, name, previous):
+    """Release a recorded import's pin without preparing its inputs again."""
+    data = previous[1] if previous else None
+    if not isinstance(data, dict) or data.get("stage") not in (
+        "imported-unobserved",
+        "observed-instance",
+        "contradicted-instance",
+        "unlinked",
+    ):
+        _error(
+            "onboarding-recovery-required",
+            "Only a completed source operation can release its cleanup pin.",
+            "Inspect the saved operation; incomplete imports remain retained.",
+        )
+    if data.get("operation_id") != operation or data.get("baseline_name") != name or data.get("baseline_id") != name:
+        _error(
+            "operation-conflict",
+            "The requested name does not identify this recorded source operation.",
+            "Use the exact operation identity and baseline name from its saved status.",
+        )
+    revision, token = data.get("revision"), data.get("token")
+    if (
+        type(revision) is not int
+        or revision < 1
+        or not isinstance(token, str)
+        or not token
+        or not isinstance(data.get("completed_at"), str)
+        or not data["completed_at"]
+    ):
+        _error(
+            "onboarding-recovery-required",
+            "The source operation lacks a complete recorded baseline identity.",
+            "Retain the operation for inspection; no pin was removed.",
+        )
+    with store.lock("baseline-" + name):
+        baseline = store.baseline(name, revision)
+        if baseline.provenance.get("onboarding_token") != token:
+            _error(
+                "source-lineage-mismatch",
+                "The baseline provenance does not match this source operation.",
+                "Retain both records for inspection; no pin was removed.",
+            )
+        with store.connection() as db:
+            pin = db.execute("SELECT baseline_id,revision FROM baseline_pins WHERE id=?", (token,)).fetchone()
+            if data["stage"] == "unlinked" and pin is None:
+                return data
+            if data["stage"] == "unlinked" or pin != (name, revision):
+                _error(
+                    "source-lineage-mismatch",
+                    "The cleanup pin does not match the recorded source operation.",
+                    "Retain the conflicting records; no other pin or baseline is changed.",
+                )
+            removed = db.execute(
+                "DELETE FROM baseline_pins WHERE id=? AND baseline_id=? AND revision=?", (token, name, revision)
+            )
+            if removed.rowcount != 1:
+                _error(
+                    "source-lineage-mismatch",
+                    "The cleanup pin changed before it could be released.",
+                    "Inspect the saved operation and current pin; no completion was recorded.",
+                )
+            unlinked = {**data, "stage": "unlinked", "unlinked_at": now()}
+            db.execute("UPDATE source_onboarding SET data=? WHERE operation_id=?", (json.dumps(unlinked), operation))
+    return unlinked
+
+
 def onboard(
     record: sources.SourceRecord | None,
     name: str,
@@ -223,6 +289,8 @@ def onboard(
                 **previous[1],
                 "next_step": "Import does not prove guest identity. Boot an owned clone and explicitly source-qualify; keep this record/media private.",
             }
+        if action == "unpin":
+            return _unpin(store, operation_id, name, previous)
         preparation = None
         if preset is not None:
             if preset != ubuntu_command.NAME or record is not None or spec is not None:
@@ -275,18 +343,6 @@ def onboard(
                 "This source operation has different recorded inputs.",
                 "Inspect the original identity; never replay with changed source, seed, settings or licensing.",
             )
-        if action == "unpin":
-            if previous is None or previous[1]["stage"] == "importing" or not rationale.strip():
-                _error(
-                    "onboarding-recovery-required",
-                    "Only a completed reviewed onboarding pin can be released.",
-                    "Inspect/reconcile this operation and supply its original licensing rationale.",
-                )
-            data = {**previous[1], "stage": "unlinked", "unlinked_at": now()}
-            with store.lock("baseline-" + data["baseline_id"]), store.connection() as db:
-                db.execute("DELETE FROM baseline_pins WHERE id=?", (data["token"],))
-                db.execute("UPDATE source_onboarding SET data=? WHERE operation_id=?", (json.dumps(data), operation_id))
-            return data
         if previous and previous[1]["stage"] != "importing":
             return previous[1]
         if action == "plan":

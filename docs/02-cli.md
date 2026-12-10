@@ -144,6 +144,11 @@ files, stable operation identity and reviewed licensing/no-charge declarations.
 historical source identity. See [the complete walkthrough](onboarding.md),
 including interruption recovery and explicit cleanup-pin release.
 
+For cleanup, `source-onboard --name NAME --operation-id ID --action unpin`
+uses the saved operation in `--state-root`. No record/spec, preset or original
+preparation files are required; baseline retirement and physical removal remain
+separate actions.
+
 ## Repeated measurements
 
 `measure --baseline-id IMAGE --operation-id UNIQUE --owner me` defaults to a plan.

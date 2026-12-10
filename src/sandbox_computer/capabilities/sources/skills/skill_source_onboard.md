@@ -41,6 +41,12 @@ sandbox-computer source-onboard --record source.json --spec cloud-boot.json --na
 sandbox-computer source-onboard --record source.json --spec cloud-boot.json --name ubuntu-cloud --operation-id source-001 --action apply --license-eligible --no-charge --rationale "Reviewed eligible private use and no engine/media charge"
 ```
 
-Retries preserve one imported revision and refuse changed inputs. A pending import with a unique committed provenance token can be reconciled without reimport. Missing/ambiguous partial effects return onboarding-recovery-required and remain retained. Status returns saved history. Explicit unpin releases only a completed source operation's cleanup pin using the same original inputs/declarations; it never deletes a baseline, revokes licensing or discards an instance. Normal retirement/protection/reference rules still apply.
+Retries preserve one imported revision and refuse changed inputs. A pending import with a unique committed provenance token can be reconciled without reimport. Missing/ambiguous partial effects return onboarding-recovery-required and remain retained. Status returns saved history.
+
+Explicit unpin needs only the exact saved `--name`, `--operation-id` and private `--state-root`. It checks the completed operation, matching baseline provenance and exact cleanup pin under their existing locks. It does not resolve today's recipe, engine or catalog, or require old firmware/seed files. Creation arguments are unnecessary and cannot change the saved cleanup identity. A repeated completed unpin returns the same result; inconsistent or incomplete records remain retained. The original fingerprint, licensing rationale and observations remain. Unpin never deletes a baseline, revokes licensing or discards an instance; separate retirement/protection/reference rules still apply.
+
+```sh
+sandbox-computer source-onboard --name ubuntu-command --operation-id command-001 --action unpin
+```
 
 Import starts unobserved. Explicit source-qualify on a direct owned prepared clone connects historical child identity evidence; requests can require source_identity=observed-instance. Guest output is not parent/kernel attestation, unique identity, absence of secrets or desktop readiness. Registry8 backs up before upgrade and rejects older writers; task schema2 unchanged. Named errors exit1, invalid invocation exit2; JSON stdout, errors stderr.
