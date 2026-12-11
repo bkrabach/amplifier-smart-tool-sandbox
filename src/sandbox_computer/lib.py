@@ -448,12 +448,23 @@ def windows_sandbox(
     input_files: list[Path] | None = None,
     allow_output: bool = False,
     output_name: str | None = None,
+    *,
+    networking: str = "disable",
 ) -> dict:
     """Operate an owned desktop; inspect can use its original operation id after a lost start response."""
     from sandbox_computer.capabilities.windows_sandbox import windows_sandbox as operation
 
     return operation.run(
-        action, owner, operation_id, session_id, memory_mb, state_root, input_files, allow_output, output_name
+        action,
+        owner,
+        operation_id,
+        session_id,
+        memory_mb,
+        state_root,
+        input_files,
+        allow_output,
+        output_name,
+        networking=networking,
     )
 
 

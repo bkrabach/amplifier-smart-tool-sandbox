@@ -154,14 +154,34 @@ class WindowsSandboxEngine:
                 "Requires an eligible Windows edition; Home is unsupported. Enabling the feature can require administrator action and restart.",
                 "Host-derived guest version; close discards the session. No captured baselines or durable suspend/resume are offered.",
                 "Configuration is requested policy, not runtime attestation. Default sessions share nothing; explicit installer inputs and empty operation-owned outputs are a scoped exception, never user folders or credentials.",
+                "Networking is disabled by default. An explicit native start can enable ordinary Windows Sandbox networking, which can reach the host and LAN; this is not internet-only isolation.",
                 "Modern CLI behavior is version-dependent. Exec stdout is not exposed by the documented client, so this adapter does not offer the model agent.",
             ],
         )
 
 
+def _networking(value: str, action: str = "config") -> str:
+    if (
+        type(value) is not str
+        or value not in ("disable", "enable")
+        or (value == "enable" and action not in ("config", "start"))
+    ):
+        raise SandboxComputerError(
+            "invalid-networking",
+            "Choose disable or enable for config/start; existing sessions keep their recorded networking.",
+            "Enable is ordinary Windows networking, including possible host/LAN access, not internet-only isolation.",
+        )
+    return "Enable" if value == "enable" else "Disable"
+
+
 def configuration(
-    memory_mb: int = 4096, input_directory: Path | None = None, output_directory: Path | None = None
+    memory_mb: int = 4096,
+    input_directory: Path | None = None,
+    output_directory: Path | None = None,
+    *,
+    networking: str = "disable",
 ) -> str:
+    network_value = _networking(networking)
     if isinstance(memory_mb, bool) or not isinstance(memory_mb, int) or not 2048 <= memory_mb <= 65536:
         raise SandboxComputerError(
             "invalid-memory",
@@ -171,7 +191,7 @@ def configuration(
     root = ET.Element("Configuration")
     for tag, value in [
         ("vGPU", "Disable"),
-        ("Networking", "Disable"),
+        ("Networking", network_value),
         ("AudioInput", "Disable"),
         ("VideoInput", "Disable"),
         ("ProtectedClient", "Enable"),
@@ -307,6 +327,8 @@ def native_session(
     input_files: list[Path] | None = None,
     allow_output: bool = False,
     output_name: str | None = None,
+    *,
+    networking: str = "disable",
 ) -> dict:
     from sandbox_computer.capabilities.windows_sandbox import installer_io
 
@@ -326,8 +348,9 @@ def native_session(
             "Installer files/output permission belong to start; a result name belongs to export.",
             "Keep the operation's original inputs and permissions.",
         )
+    _networking(networking, action)
     files = installer_io.inputs(input_files or [])
-    xml = configuration(memory_mb)
+    xml = configuration(memory_mb, networking=networking)
     root = _root(state_root)
     engine = WindowsSandboxEngine()
     if action == "start" or (action == "inspect" and session_id is None and operation_id):
@@ -350,11 +373,13 @@ def native_session(
     record = root / (identity + ".json")
     with _lock(root):
         actual = engine.sessions()
-        fingerprint = hashlib.sha256(json.dumps([operation_id, owner, memory_mb]).encode()).hexdigest()
+        fingerprint_inputs: list[object] = [operation_id, owner, memory_mb]
         if files or allow_output:
-            fingerprint = hashlib.sha256(
-                json.dumps([operation_id, owner, memory_mb, [str(p) for p in files], allow_output]).encode()
-            ).hexdigest()
+            fingerprint_inputs.extend([[str(p) for p in files], allow_output])
+        # Keep both existing offline identities unchanged, including their JSON bytes.
+        if networking == "enable":
+            fingerprint_inputs.append({"networking": networking})
+        fingerprint = hashlib.sha256(json.dumps(fingerprint_inputs).encode()).hexdigest()
         if action == "start" and not record.exists():
             if actual:
                 raise SandboxComputerError(
@@ -382,6 +407,7 @@ def native_session(
                     memory_mb,
                     root / (identity + ".inputs") if files else None,
                     root / (identity + ".outputs") if allow_output else None,
+                    networking=networking,
                 )
                 value["configuration"] = xml
                 value["state"] = "starting"
@@ -461,7 +487,10 @@ def run(
     input_files: list[Path] | None = None,
     allow_output: bool = False,
     output_name: str | None = None,
+    *,
+    networking: str = "disable",
 ) -> dict:
+    _networking(networking, action)
     if type(allow_output) is not bool or (input_files is not None and not isinstance(input_files, list)):
         raise SandboxComputerError(
             "invalid-installer-io",
@@ -476,7 +505,7 @@ def run(
         )
     if action == "config":
         return {
-            "configuration": configuration(memory_mb),
+            "configuration": configuration(memory_mb, networking=networking),
             "evidence": "requested-policy-only",
             "lifecycle": "disposable; closing discards state; no durable suspend or captured baseline",
         }
@@ -490,7 +519,16 @@ def run(
             result["existing_session_count"] = len(engine.sessions())
         return result
     return native_session(
-        action, owner, operation_id, session_id, memory_mb, state_root, input_files, allow_output, output_name
+        action,
+        owner,
+        operation_id,
+        session_id,
+        memory_mb,
+        state_root,
+        input_files,
+        allow_output,
+        output_name,
+        networking=networking,
     )
 
 

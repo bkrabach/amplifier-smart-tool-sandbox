@@ -48,6 +48,13 @@ private display connection data. `transfer` stages bounded regular files; host
 outputs use generated private paths, never guest-selected host destinations.
 Timeouts leave uncertain guest effects for inspection rather than replay.
 
+## Native Windows desktops
+
+`lib.windows_sandbox()` accepts keyword-only `networking="disable"` (default) or
+`networking="enable"`. Enable is available for config/start and permits ordinary
+Windows networking, including possible host/LAN access. See [per-operation
+semantics and qualification](windows-sandbox.md#choose-networking-for-one-desktop).
+
 ## Sources and intelligence
 
 `source_resolve` retains an official catalog receipt and pins a release/build.

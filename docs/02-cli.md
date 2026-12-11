@@ -103,6 +103,12 @@ public IPv4 web ports through a checked proxy. No virtual NIC or transparent
 networking is added. See [network prerequisites and limits](network.md), then
 inspect and explicitly release/destroy the owned instance when finished.
 
+## Ordinary Windows Sandbox networking
+
+`windows-sandbox` defaults to `--networking disable`. Config/start can explicitly
+use `--networking enable` for ordinary Windows networking, including possible
+host/LAN access. See [commands, per-operation semantics and qualification](windows-sandbox.md#choose-networking-for-one-desktop).
+
 ## Durable task control
 
 Use `task-create`, `task-run` and `task-control` to preserve progress and control

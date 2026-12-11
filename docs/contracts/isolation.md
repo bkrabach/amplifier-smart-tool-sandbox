@@ -16,6 +16,15 @@ Proposed initial scope: ordinary installer and dependency experiments in a VM wi
 
 The autonomous-agent slice additionally requires scoped input staging, controlled output export and an explicit credential-access design. A host-side agent retaining unrestricted host tools remains outside the guest's protection boundary. The clean-desktop milestone does not establish the autonomous-agent milestone. An already authorized policy exception may be applied within its scope without requesting approval again.
 
+## Explicit native networking
+
+The separate native Windows Sandbox adapter defaults to networking disabled.
+Explicit enablement permits ordinary Windows networking, including possible host
+and LAN access. This exception does not satisfy `deny-host-lan` or `internet-only`
+and does not expand general request/profile choices. Other integration restrictions
+and credential boundaries remain unchanged. The choice belongs to one operation;
+see [the native contract and limits](../windows-sandbox.md#choose-networking-for-one-desktop).
+
 ## Explicit native installer files
 
 An ordinary Windows installer trial may explicitly supply a finite set of files.
@@ -23,7 +32,8 @@ The native owner copies only those regular files into a new private operation
 directory and maps that copy read-only. It never maps their original parent, a
 user profile or an arbitrary caller-selected directory. A separate explicit
 output permission maps one newly created empty operation directory writable.
-Networking, clipboard and other host integrations remain disabled; no host
+Networking remains disabled unless separately enabled for that operation as
+described above. Clipboard and other host integrations remain disabled; no host
 credentials or automatic host execution are introduced. Default sessions still
 map nothing. This is an installer exception, not the automation or hostile-guest
 profile and not a claim that a mounted folder is equivalent to an isolated

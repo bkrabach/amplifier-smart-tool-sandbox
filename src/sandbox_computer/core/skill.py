@@ -137,7 +137,7 @@ CAPABILITIES = (
     ),
     Capability(
         "windows-sandbox",
-        "Use restricted Windows Sandbox desktops with optional explicit offline installer files and post-disposal result export.",
+        "Use Windows Sandbox desktops, offline by default, with explicit networking, copied installer files and post-disposal result export options.",
         model_backed=False,
         skill="capabilities/windows_sandbox/skills/skill_windows_sandbox.md",
     ),

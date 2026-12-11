@@ -44,15 +44,38 @@ Source: [Microsoft installation guide](https://learn.microsoft.com/en-us/windows
 
 ## Explicit policy
 
-The engine must generate its own restricted configuration instead of accepting
-Windows Sandbox defaults: disable networking, host clipboard, audio/video input,
-printers and vGPU; request Protected Client; map no host folders. A configuration
+The engine generates its own configuration instead of accepting Windows Sandbox
+defaults. By default it disables networking, host clipboard, audio/video input,
+printers and vGPU, requests Protected Client, and maps no host folders. A configuration
 file records requested policy, not independent runtime attestation. Arbitrary
 folder sharing is unavailable. The explicit installer exception below maps only
 tool-owned copied inputs and an optionally created empty result directory; it
 does not claim an isolated transport or hostile-guest protection.
 
 Source: [Microsoft configuration options](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file).
+
+## Choose networking for one desktop
+
+`--networking disable` is the default; omission or explicit disable preserves
+existing XML and operation fingerprints. `enable` is accepted only for `config`
+and `start`:
+
+```powershell
+sandbox-computer windows-sandbox --action config --networking enable
+sandbox-computer windows-sandbox --action start --owner me --operation-id connected-check-001 --networking enable
+```
+
+Enabled networking uses Windows Sandbox's virtual adapter and NAT and can reach
+the host and LAN as well as the Internet. It is not the Linux `internet-only`
+policy. Other integration restrictions and the separate file permissions remain.
+
+Start persists the choice before launching. A retry with a different choice
+conflicts, including after a lost response; no start is automatically replayed.
+Inspect/connect/destroy/export read the original choice without toggling it.
+Changing it requires disposal of the owned guest and a new operation ID.
+
+Source support is implemented; live enabled-network qualification remains pending.
+Configuration generation or session presence does not establish connectivity.
 
 ## Automation and version discovery
 
@@ -72,8 +95,8 @@ and [client versions](https://learn.microsoft.com/en-us/windows/security/applica
 Configuration generation, edition checks and modern-client discovery are
 implemented. Actual optional-feature readiness is not established by executable
 presence. The current checked configuration has managed lifecycle and narrow
-offline evidence; other client/host versions, full runtime-policy attestation and
-interruption recovery still need qualification. Feature enablement and host
+offline evidence; enabled networking, other client/host versions, full
+runtime-policy attestation and interruption recovery still need qualification. Feature enablement and host
 reboot remain explicit setup actions, separate from ordinary session creation.
 
 ## Preview API
@@ -209,9 +232,10 @@ that directory is adopted or executed by the host. There is no automatic logon
 command. Use the ordinary connected desktop to copy/unpack the prepared input
 inside the guest and launch the installer. Existing desktop observation can
 capture the visible result; client-session presence alone is not application
-readiness. Networking, clipboard, audio/video, printers and vGPU remain disabled
-and Protected Client remains requested. No guest command/stdout transport or AI
-credential forwarding is added.
+readiness. Networking remains disabled unless separately requested with
+`--networking enable` on this start. Clipboard, audio/video, printers and vGPU
+remain disabled and Protected Client remains requested. No guest command/stdout
+transport or AI credential forwarding is added.
 
 After the guest has written its finite results and observation is complete:
 
@@ -227,8 +251,8 @@ receipt through the existing export owner. Treat it as untrusted data. There is
 no archive extraction, recursive export or caller-selected host destination.
 The staged inputs, outputs and original operation remain for explicit inspection
 and owned cleanup; a failed preparation/start is never automatically replayed.
-Changing input bytes, paths, memory or output permission conflicts with the
-original operation. Default no-input sessions retain their no-mount behavior.
+Changing input bytes, paths, memory, networking or output permission conflicts
+with the original operation. Default no-input sessions retain their no-mount behavior.
 
 This source path still needs its actual native installer-I/O qualification;
 earlier desktop lifecycle evidence does not qualify the new exception.

@@ -30,6 +30,20 @@ def test_public_state_location_does_not_open_or_create_state(tmp_path, monkeypat
 
 def test_generated_config_disables_every_host_integration():
     result = lib.windows_sandbox()
+    assert (
+        result["configuration"]
+        == """<Configuration>
+  <vGPU>Disable</vGPU>
+  <Networking>Disable</Networking>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <ProtectedClient>Enable</ProtectedClient>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MemoryInMB>4096</MemoryInMB>
+</Configuration>
+"""
+    )
     root = ET.fromstring(result["configuration"])
     expected = {
         "vGPU": "Disable",
@@ -45,6 +59,37 @@ def test_generated_config_disables_every_host_integration():
     assert root.find("MappedFolders") is None
     assert root.find("LogonCommand") is None
     assert result["evidence"] == "requested-policy-only"
+
+
+def test_enabling_networking_changes_only_the_requested_network_configuration():
+    offline = lib.windows_sandbox()["configuration"]
+    enabled = lib.windows_sandbox(networking="enable")
+    assert enabled["configuration"] == offline.replace(
+        "<Networking>Disable</Networking>", "<Networking>Enable</Networking>"
+    )
+    assert enabled["evidence"] == "requested-policy-only"
+
+
+@pytest.mark.parametrize("networking", [True, False, None, 1, "", "Enable", "internet-only"])
+@pytest.mark.parametrize("action", ["config", "start", "discover"])
+def test_invalid_networking_is_not_coerced_and_has_no_effect(monkeypatch, networking, action):
+    monkeypatch.setattr(native, "_root", lambda *args: pytest.fail("invalid choice opened state"))
+    monkeypatch.setattr(native, "WindowsSandboxEngine", lambda: pytest.fail("invalid choice accessed native client"))
+    with pytest.raises(SandboxComputerError) as invalid:
+        lib.windows_sandbox(action, "alice", "one", networking=networking)
+    assert invalid.value.code == "invalid-networking"
+    with pytest.raises(SandboxComputerError) as direct:
+        native.configuration(networking=networking)
+    assert direct.value.code == "invalid-networking"
+
+
+@pytest.mark.parametrize("action", ["discover", "inspect", "connect", "destroy", "export"])
+def test_networking_cannot_be_enabled_by_an_existing_session_action(monkeypatch, action):
+    monkeypatch.setattr(native, "_root", lambda *args: pytest.fail("network change opened state"))
+    monkeypatch.setattr(native, "WindowsSandboxEngine", lambda: pytest.fail("network change accessed native client"))
+    with pytest.raises(SandboxComputerError) as invalid:
+        lib.windows_sandbox(action, "alice", "one", networking="enable")
+    assert invalid.value.code == "invalid-networking"
 
 
 @pytest.mark.parametrize("memory", [True, 0, 2047, 65537, "4096"])
@@ -74,6 +119,78 @@ def managed_native(tmp_path, monkeypatch):
     monkeypatch.setattr(native, "_root", lambda value: tmp_path)
     monkeypatch.setattr(native, "WindowsSandboxEngine", Client)
     return tmp_path, sessions, calls
+
+
+@pytest.mark.parametrize(("with_input", "allow_output"), [(False, False), (True, False), (False, True), (True, True)])
+def test_default_networking_preserves_original_operation_fingerprints(managed_native, with_input, allow_output):
+    root, _sessions, _calls = managed_native
+    files = []
+    if with_input:
+        source = root / "setup.exe"
+        source.write_bytes(b"offline installer")
+        files.append(source)
+    expected: list[object] = ["legacy", "alice", 4096]
+    if files or allow_output:
+        expected += [[str(p) for p in files], allow_output]
+    first = lib.windows_sandbox(
+        "start", "alice", "legacy", state_root=root, input_files=files, allow_output=allow_output
+    )
+    assert first["fingerprint"] == hashlib.sha256(json.dumps(expected).encode()).hexdigest()
+    assert ET.fromstring(first["configuration"]).findtext("Networking") == "Disable"
+
+
+@pytest.mark.parametrize("networking", ["disable", "enable"])
+@pytest.mark.parametrize("with_io", [False, True])
+def test_networking_is_bound_to_the_operation_and_existing_actions_keep_it(managed_native, networking, with_io):
+    root, sessions, calls = managed_native
+    files = []
+    if with_io:
+        source = root / "setup.exe"
+        source.write_bytes(b"offline installer")
+        files.append(source)
+
+    def start(choice: str):
+        return lib.windows_sandbox(
+            "start",
+            "alice",
+            "network-test",
+            state_root=root,
+            input_files=files,
+            allow_output=with_io,
+            networking=choice,
+        )
+
+    first = start(networking)
+    config = ET.fromstring(first["configuration"])
+    assert config.findtext("Networking") == ("Enable" if networking == "enable" else "Disable")
+    assert calls[0][calls[0].index("--config") + 1] == first["configuration"]
+    assert len(config.findall("MappedFolders/MappedFolder")) == (2 if with_io else 0)
+    for key in ("ClipboardRedirection", "vGPU", "AudioInput", "VideoInput", "PrinterRedirection"):
+        assert config.findtext(key) == "Disable"
+    assert config.findtext("ProtectedClient") == "Enable"
+    record = root / (first["id"] + ".json")
+    original = record.read_bytes()
+    assert start(networking)["replayed"] is False
+    assert len(calls) == 1
+    with pytest.raises(SandboxComputerError) as changed:
+        start("enable" if networking == "disable" else "disable")
+    assert changed.value.code == "operation-conflict"
+    assert record.read_bytes() == original
+    assert len(calls) == 1
+    observed = lib.windows_sandbox("inspect", "alice", operation_id="network-test", state_root=root)
+    assert observed["configuration"] == first["configuration"]
+    lib.windows_sandbox("connect", "alice", session_id=first["id"], state_root=root)
+    assert record.read_bytes() == original
+    destroyed = lib.windows_sandbox("destroy", "alice", session_id=first["id"], state_root=root)
+    assert destroyed["configuration"] == first["configuration"]
+    assert destroyed["state"] == "destroyed"
+    assert not sessions
+    retried = start(networking)
+    assert retried["state"] == "absent"
+    assert retried["replayed"] is False
+    assert [call[0] for call in calls] == ["start", "connect", "stop"]
+    new = lib.windows_sandbox("start", "alice", "next-offline", state_root=root)
+    assert ET.fromstring(new["configuration"]).findtext("Networking") == "Disable"
 
 
 def test_native_start_retry_is_idempotent_and_does_not_restart_closed_session(managed_native):
@@ -143,7 +260,8 @@ def test_native_mutation_lock_blocks_two_callers(managed_native):
 
 
 @pytest.mark.parametrize("still_present", [True, False])
-def test_inspect_lost_start_by_operation_reads_without_replay(managed_native, monkeypatch, still_present):
+@pytest.mark.parametrize("networking", ["disable", "enable"])
+def test_inspect_lost_start_by_operation_reads_without_replay(managed_native, monkeypatch, still_present, networking):
     root, sessions, calls = managed_native
 
     class Lost:
@@ -157,7 +275,7 @@ def test_inspect_lost_start_by_operation_reads_without_replay(managed_native, mo
 
     monkeypatch.setattr(native, "WindowsSandboxEngine", Lost)
     with pytest.raises(SandboxComputerError):
-        lib.windows_sandbox("start", "alice", "lost", state_root=root)
+        lib.windows_sandbox("start", "alice", "lost", state_root=root, networking=networking)
     record = next(root.glob("*.json"))
     original = record.read_bytes()
     assert json.loads(original)["state"] == "starting"
@@ -167,6 +285,9 @@ def test_inspect_lost_start_by_operation_reads_without_replay(managed_native, mo
     assert observed["state"] == ("present" if still_present else "absent")
     assert observed["id"] == record.stem
     assert observed["operation_id"] == "lost"
+    assert ET.fromstring(observed["configuration"]).findtext("Networking") == (
+        "Enable" if networking == "enable" else "Disable"
+    )
     assert record.read_bytes() == original
     assert len(calls) == 1
 

@@ -683,11 +683,26 @@ def windows_sandbox(
     output_name: Annotated[
         str | None, typer.Option(help="One plain result filename to export after confirmed guest disposal.")
     ] = None,
+    networking: Annotated[
+        str,
+        typer.Option(
+            help="disable (default) or enable ordinary Windows networking for config/start; can reach host/LAN."
+        ),
+    ] = "disable",
 ) -> None:
     """Use an already installed Windows Sandbox client for disposable desktops."""
     _emit(
         lib.windows_sandbox(
-            action, owner, operation_id, session_id, memory_mb, state_root, input_file, allow_output, output_name
+            action,
+            owner,
+            operation_id,
+            session_id,
+            memory_mb,
+            state_root,
+            input_file,
+            allow_output,
+            output_name,
+            networking=networking,
         )
     )
 
