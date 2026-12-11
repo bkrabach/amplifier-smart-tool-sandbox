@@ -47,3 +47,9 @@ Owner: Codex implements/integrates within the authorized backlog; Brian owns
 product direction. Primary engine reference:
 https://www.qemu.org/docs/master/system/invocation.html
 The prepared Linux path has narrow live evidence in [network checks](../verification/network.json). This does not qualify other engines or stronger containment.
+
+The native Windows Sandbox adapter separately offers explicit ordinary networking
+through its virtual adapter and NAT, with possible host/LAN access. Its
+`networking="enable"` choice does not provide this restricted Internet policy or
+change the general request/profile APIs. See [the native networking contract and
+qualification limits](../windows-sandbox.md#choose-networking-for-one-desktop).

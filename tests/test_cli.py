@@ -11,11 +11,14 @@ from sandbox_computer.cli import CapabilityCommand, SmartToolTyper
 from sandbox_computer.schemas import SandboxComputerError
 
 
-def test_native_installer_cli_forwards_explicit_permissions_to_the_library(monkeypatch, tmp_path):
+@pytest.mark.parametrize("networking", [None, "disable", "enable"])
+def test_native_installer_cli_forwards_explicit_permissions_to_the_library(monkeypatch, tmp_path, networking):
     from typer.testing import CliRunner
 
     seen = []
-    monkeypatch.setattr(cli.lib, "windows_sandbox", lambda *args: seen.append(args) or {"forwarded": True})
+    monkeypatch.setattr(
+        cli.lib, "windows_sandbox", lambda *args, **kwargs: seen.append((args, kwargs)) or {"forwarded": True}
+    )
     source = tmp_path / "prepared.zip"
     result = CliRunner().invoke(
         cli.app,
@@ -30,11 +33,23 @@ def test_native_installer_cli_forwards_explicit_permissions_to_the_library(monke
             "--input-file",
             str(source),
             "--allow-output",
-        ],
+        ]
+        + (["--networking", networking] if networking is not None else []),
     )
     assert result.exit_code == 0, result.output
-    assert seen[0][0:3] == ("start", "fixture", "one")
-    assert seen[0][6:9] == ([source], True, None)
+    arguments, options = seen[0]
+    assert len(arguments) == 9
+    assert arguments[0:3] == ("start", "fixture", "one")
+    assert arguments[6:9] == ([source], True, None)
+    assert options == {"networking": networking or "disable"}
+
+
+def test_cli_networking_option_uses_the_library_configuration():
+    from typer.testing import CliRunner
+
+    result = CliRunner().invoke(cli.app, ["windows-sandbox", "--networking", "enable"])
+    assert result.exit_code == 0, result.output
+    assert "<Networking>Enable</Networking>" in json.loads(result.output)["configuration"]
 
 
 # A Windows console's code page, which has the accent but not the check mark.

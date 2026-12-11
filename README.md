@@ -59,9 +59,11 @@ Stopping keeps the disk and boots again later. Saving also preserves running mem
 and frees the engine's running resources. Windows Sandbox discards its session
 when closed and cannot save it for later.
 
-Test computers start offline. A limited [web-access path](docs/network.md) is available
-for specially prepared Linux images. Host folders and credentials are not shared
-by default. Native Windows installer tests can explicitly share only copied
+Test computers start offline by default. A limited [web-access path](docs/network.md)
+is available for specially prepared Linux images. Windows Sandbox can explicitly
+enable [ordinary networking for one desktop](docs/windows-sandbox.md#choose-networking-for-one-desktop),
+which can reach the host and local network. Host folders and credentials are not
+shared by default. Native Windows installer tests can explicitly share only copied
 installer files and a new empty results folder through a
 [scoped exception](docs/windows-sandbox.md#explicit-offline-installer-files).
 Read the [security limits](SECURITY.md) before experiments.

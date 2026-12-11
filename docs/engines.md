@@ -83,7 +83,10 @@ managed QEMU/Tart paths. See [setup and limits](windows-sandbox.md).
 
 Offline is the default. Linux QEMU can use an explicitly prepared Python3/QGA
 proxy runtime for restricted public IPv4 web access; no virtual NIC is added.
-Other guests/hosts remain offline. See [network setup and limits](network.md).
+Native Windows Sandbox can explicitly enable ordinary networking for one operation;
+its virtual adapter and NAT can reach the host and LAN. Other guests/hosts remain
+offline. See [Linux network limits](network.md) and
+[native Windows networking](windows-sandbox.md#choose-networking-for-one-desktop).
 Saved sessions depend on compatible engine versions, hardware and configuration;
 never relabel stop as suspend. Imported preparation labels are declarations until
 verified. The [preview record](verification/preview.json) describes actual coverage.

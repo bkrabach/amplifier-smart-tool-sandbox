@@ -25,8 +25,11 @@ guest kernel/root and are not hostile-kernel or hypervisor attestation. Unsuppor
 guests fail; exported data remains untrusted. See [staging scope](docs/staging.md).
 
 Offline is the default. The optional prepared Linux web proxy has narrow public
-IPv4 web-port evidence and denies host/LAN/metadata destinations; other engines
-remain offline. No virtual NIC, host mount or forwarded credential is introduced.
+IPv4 web-port evidence and denies host/LAN/metadata destinations. That path adds
+no virtual NIC, host mount or forwarded credential. Native Windows Sandbox has a
+separate [ordinary networking choice](docs/windows-sandbox.md#choose-networking-for-one-desktop)
+that can reach the host and LAN; it does not provide `internet-only` restrictions.
+Other engines remain offline.
 The stronger hostile-guest profile remains unavailable. Captured images may retain
 private accounts, identifiers and secrets; unique-OS/secret-free guarantees fail
 explicitly. See [profiles](docs/profiles.md), [network policy](docs/network.md) and
@@ -34,7 +37,8 @@ explicitly. See [profiles](docs/profiles.md), [network policy](docs/network.md) 
 
 The native Windows installer adapter has an explicit, separate I/O exception:
 tool-owned read-only copies of named inputs and optionally one fresh empty writable
-results directory. Arbitrary host folders, credentials, networking and clipboard
+results directory. File permissions do not enable networking. Arbitrary host
+folders, credentials and clipboard
 remain unavailable. Result export waits for verified guest disposal and treats
 selected bounded regular files as untrusted data. This is not a hostile-guest
 containment claim; see [the contract](docs/contracts/isolation.md#explicit-native-installer-files).

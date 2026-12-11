@@ -67,8 +67,12 @@ escape resistance and unrestricted host-harness actions remain outside verified
 protection. Native Windows Sandbox is a separate experimental session adapter.
 No stronger guarantee follows from configuration, model review or a test total.
 
+The native adapter's separate [networking choice](windows-sandbox.md#choose-networking-for-one-desktop)
+can permit ordinary host/LAN access. It does not satisfy `internet-only` or add a
+choice to the general request/profile APIs.
+
 The native installer adapter can explicitly copy named installer files into a
 read-only mapped directory and optionally map one new empty results directory.
 This limited [installer I/O exception](contracts/isolation.md#explicit-native-installer-files)
-does not expose arbitrary host directories, enable networking or clipboard, or
-add guest automation/model authority. Export waits for verified disposal.
+does not itself enable networking, expose arbitrary host directories or clipboard,
+or add guest automation/model authority. Export waits for verified disposal.

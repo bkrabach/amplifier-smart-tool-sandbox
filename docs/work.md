@@ -27,6 +27,14 @@ release/Pages verification gate each public release. Test guests were explicitly
 removed; useful private baseline/checkpoint images and historical records remain.
 Original chats, Pages and verbatim private source exports were preserved.
 
+## Native Windows networking source follow-up
+
+Current source implements explicit ordinary networking for one native Windows
+Sandbox operation, preserving offline defaults and existing integration limits.
+Actual enabled-network qualification remains pending; earlier offline results
+retain their original scope. See [the native guide](windows-sandbox.md#choose-networking-for-one-desktop).
+No new release version is selected by this source follow-up.
+
 ## Increment 0.21
 
 Current source follow-up: explicitly supplied offline installer files can be
