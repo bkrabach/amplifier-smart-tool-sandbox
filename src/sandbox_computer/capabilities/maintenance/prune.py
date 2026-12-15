@@ -362,7 +362,7 @@ def _evaluate_instance(
     if value.state == "destroyed":
         return None, None, None, 0
     if owner is not None and value.owner != owner:
-        return None, "other-owner", None, 0
+        return None, None, None, 0
     if value.retention in PROTECTED_RETENTIONS:
         return None, "retention-protected", None, 0
 
@@ -408,19 +408,7 @@ def _evaluate_instance(
     ):
         return None, "vm-suspended", baseline, 0
 
-    qemu_confirmed_stopped = (
-        baseline.spec.engine == "qemu"
-        and actual == "unreachable"
-        and isinstance(engine, lifecycle.QemuEngine)
-        and not engine.socket(value.id, "qmp").exists()
-        and (
-            value.state in ("stopped", "failed", "creating")
-            or (value.state == "starting" and value.error is not None)
-            or value.pending_action == "destroy"
-            or (value.state == "running" and value.pid is not None)
-        )
-    )
-    if actual not in CONFIRMED_INACTIVE_ENGINE_STATES and not qemu_confirmed_stopped:
+    if actual not in CONFIRMED_INACTIVE_ENGINE_STATES:
         return None, "engine-state-unconfirmed", baseline, 0
 
     reclaimable = _entry_bytes(directory) if directory.exists() else 0
@@ -478,7 +466,11 @@ def _prune_instances(
     action_label = "would-prune" if dry_run else "pruned"
     reclaimed = 0
     pruned_ids: set[str] = set()
-    candidate_ids = [item.id for item in store.instances() if item.state != "destroyed" and item.id not in excluded]
+    candidate_ids = [
+        item.id
+        for item in store.instances()
+        if item.state != "destroyed" and item.id not in excluded and (owner is None or item.owner == owner)
+    ]
     for identity in candidate_ids:
         if _deadline_exceeded(deadline):
             break
@@ -830,7 +822,7 @@ def prune(
     backup_bytes = 0
     # Global sweeps are strictly for administrative (owner is None) calls; owner-bound
     # calls only prune instances owned by that owner. Automatic pruning only sweeps aged
-    # staging and registry backups, never orphaned Tart VM dirs or scratch media.
+    # registry backups, never orphaned Tart VM dirs, scratch media or staging exports.
     if owner is None:
         now_ts = lease.clock().timestamp()
         if not auto:
@@ -853,16 +845,16 @@ def prune(
                 skipped=skipped,
                 errors=errors,
             )
-        staging_bytes = _prune_staging(
-            store,
-            dry_run=dry_run,
-            staging_ttl=staging_ttl,
-            now_ts=now_ts,
-            deadline=deadline,
-            pruned=pruned,
-            skipped=skipped,
-            errors=errors,
-        )
+            staging_bytes = _prune_staging(
+                store,
+                dry_run=dry_run,
+                staging_ttl=staging_ttl,
+                now_ts=now_ts,
+                deadline=deadline,
+                pruned=pruned,
+                skipped=skipped,
+                errors=errors,
+            )
         backup_bytes = _prune_registry_backups(
             store,
             dry_run=dry_run,
@@ -916,6 +908,7 @@ def prune(
 def maybe_auto_prune(
     store: Store,
     *,
+    owner: str | None = None,
     exclude_instances: set[str] | None = None,
     interval_seconds: int = AUTO_PRUNE_INTERVAL_SECONDS,
     time_budget_seconds: float = AUTO_PRUNE_TIME_BUDGET_SECONDS,
@@ -946,6 +939,7 @@ def maybe_auto_prune(
                     stamp_path.write_text(str(current_ts), encoding="utf-8")
             return prune(
                 dry_run=False,
+                owner=owner,
                 state_root=store.root,
                 time_budget_seconds=time_budget_seconds,
                 exclude_instances=exclude_instances,

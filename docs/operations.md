@@ -125,14 +125,18 @@ reclaims private storage explicitly under per-instance registry locks:
 ### Bounded automatic cleanup (`maybe_auto_prune`)
 
 Lifecycle `acquire`, `release` and `destroy` invoke a best-effort, cooldown-gated
-(1 hour), time-budgeted (2 seconds) `maybe_auto_prune` hook that cleans only
-unambiguous garbage: `failed-ephemeral` instances, `incomplete-destroy`
-instances, `abandoned-create` instances older than 24 hours, `staging/` entries
-older than 24 hours, and registry migration backups older than 14 days (keeping
-the newest 1). It never auto-prunes `crashed-ephemeral` (preserving host reboot
-recovery), `abandoned-ephemeral`, `expired-lease-stopped` (preserving normal-stop
-instances), `retain-on-failure` instances, orphaned Tart VM directories or
-scratch media — those remain strictly for explicit `sandbox-computer prune`.
+(1 hour), time-budgeted (2 seconds) `maybe_auto_prune` hook scoped strictly to
+the calling `owner`, cleaning only that owner's unambiguous garbage instances
+(`failed-ephemeral`, `incomplete-destroy`, and `abandoned-create` older than
+24 hours) without locking or touching other owners' instances or running global
+sweeps. Direct administrative `maybe_auto_prune(store)` (`owner=None`) also
+cleans registry migration backups older than 14 days (keeping the newest 1).
+Automatic pruning never deletes `staging/` entries (preserving failed or
+interrupted session exports for explicit inspection), `crashed-ephemeral`
+(preserving host reboot recovery), `abandoned-ephemeral`,
+`expired-lease-stopped` (preserving normal-stop instances), `retain-on-failure`
+instances, orphaned Tart VM directories or scratch media — those remain strictly
+for explicit `sandbox-computer prune`.
 Set `SANDBOX_COMPUTER_AUTO_PRUNE=0` in the environment to disable automatic
 pruning completely.
 

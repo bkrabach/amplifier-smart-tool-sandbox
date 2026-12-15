@@ -45,9 +45,10 @@ Safety rules enforced under per-instance locks:
   `registry-v*-before-v*.sqlite3` backups older than `--backup-ttl` (keeping the
   newest `--keep-backups`) without following symlinks.
 - Lifecycle `acquire`/`release`/`destroy` also invoke bounded, cooldown-gated
-  `maybe_auto_prune` for unambiguous garbage only (`failed-ephemeral`,
-  `incomplete-destroy`, `abandoned-create` >24h, `staging/` >24h, and registry
-  backups >14d keeping newest 1). Set `SANDBOX_COMPUTER_AUTO_PRUNE=0` to disable.
+  `maybe_auto_prune` scoped strictly to the calling owner for unambiguous
+  garbage only (`failed-ephemeral`, `incomplete-destroy`, `abandoned-create`
+  >24h); it never touches other owners' instances, `staging/` exports or global
+  sweeps. Set `SANDBOX_COMPUTER_AUTO_PRUNE=0` to disable.
 
 Returns private `sandbox-prune/v1` JSON with `reclaimed_bytes`,
 `reclaimable_bytes`, `bytes_by_category`, `pruned`, `skipped` and `errors`.

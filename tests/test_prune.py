@@ -654,7 +654,7 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     assert not fresh_cdr.exists()
 
 
-def test_owner_filter_and_validation_errors(prune_env):
+def test_owner_filter_and_validation_errors(prune_env, monkeypatch):
     root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
     old = current[0] - timedelta(hours=2)
     old_ts = (current[0] - timedelta(hours=25)).timestamp()
@@ -685,8 +685,19 @@ def test_owner_filter_and_validation_errors(prune_env):
         ts = (current[0] - timedelta(days=days_ago)).timestamp()
         os.utime(path, (ts, ts))
 
+    locked_names: list[str] = []
+    real_lock = Store.lock
+
+    def spy_lock(self: Store, identity: str):
+        locked_names.append(identity)
+        return real_lock(self, identity)
+
+    monkeypatch.setattr(Store, "lock", spy_lock)
+
     report = lib.prune(owner="alice", state_root=root)
     assert [item["id"] for item in report["pruned"] if item["category"] == "instances"] == ["sb-alice"]
+    assert "sb-bob" not in locked_names
+    assert all(item["id"] != "sb-bob" and item["reason"] != "other-owner" for item in report["skipped"])
     assert report["bytes_by_category"]["orphaned_tart_vms"] == 0
     assert report["bytes_by_category"]["orphaned_media"] == 0
     assert report["bytes_by_category"]["staging"] == 0
@@ -818,9 +829,15 @@ async def test_mcp_stdio_prune_tool_roundtrip(tmp_path):
         dry = await client.call_tool("sandbox_call", {"request": {"operation": "prune", "dry_run": True}})
         assert not dry.is_error
         dry_result = dry.structured_content["result"]
+        assert dry_result["owner_filter"] == "me"
         assert dry_result["reclaimed_bytes"] == 0
-        assert dry_result["reclaimable_bytes"] >= 2048
-        assert [item["id"] for item in dry_result["pruned"]] == ["sb-mcp-mine"]
+        assert dry_result["reclaimable_bytes"] == 0
+        assert dry_result["pruned"] == []
+        # QEMU without a QMP socket reports "unreachable" and must be retained as unconfirmed;
+        # other owners' instances are never evaluated or listed.
+        assert dry_result["skipped"] == [
+            {"category": "instances", "id": "sb-mcp-mine", "reason": "engine-state-unconfirmed"}
+        ]
         assert dry_result["bytes_by_category"]["orphaned_media"] == 0
         assert dry_result["bytes_by_category"]["staging"] == 0
         assert orphan_media.exists()
@@ -829,9 +846,13 @@ async def test_mcp_stdio_prune_tool_roundtrip(tmp_path):
         live = await client.call_tool("sandbox_call", {"request": {"operation": "prune", "dry_run": False}})
         assert not live.is_error
         live_result = live.structured_content["result"]
-        assert live_result["reclaimed_bytes"] == dry_result["reclaimable_bytes"]
-        assert [item["id"] for item in live_result["pruned"]] == ["sb-mcp-mine"]
-        assert store.instance("sb-mcp-mine").state == "destroyed"
+        assert live_result["owner_filter"] == "me"
+        assert live_result["reclaimed_bytes"] == 0
+        assert live_result["pruned"] == []
+        assert live_result["skipped"] == [
+            {"category": "instances", "id": "sb-mcp-mine", "reason": "engine-state-unconfirmed"}
+        ]
+        assert store.instance("sb-mcp-mine").state == "failed"
         assert store.instance("sb-mcp-other").state == "failed"
         assert orphan_media.exists()
         assert old_stage.exists()
@@ -839,39 +860,53 @@ async def test_mcp_stdio_prune_tool_roundtrip(tmp_path):
 
 def test_maybe_auto_prune_cooldown_opt_out_and_release_hook(prune_env, monkeypatch):
     root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
+    recent = current[0] - timedelta(hours=2)
     old_ts = (current[0] - timedelta(hours=25)).timestamp()
-    stage1 = root / "staging" / "old-1"
+    stage1 = root / "staging" / "export-old-1"
     stage1.mkdir(parents=True, mode=0o700)
     (stage1 / "data").write_bytes(b"1" * 100)
     os.utime(stage1 / "data", (old_ts, old_ts))
     os.utime(stage1, (old_ts, old_ts))
 
+    _make_instance(
+        store, "mac-base", "sb-auto-1", owner="alice", retention="destroy", state="failed", updated_at=recent
+    )
+
     # Respects opt-out env var.
     monkeypatch.setenv("SANDBOX_COMPUTER_AUTO_PRUNE", "0")
     assert prune_mod.maybe_auto_prune(store) is None
+    assert store.instance("sb-auto-1").state == "failed"
     assert stage1.exists()
     monkeypatch.delenv("SANDBOX_COMPUTER_AUTO_PRUNE", raising=False)
 
-    # First run cleans aged staging entry and writes cooldown timestamp.
+    # First run cleans eligible failed-ephemeral instance and writes cooldown timestamp,
+    # while NEVER pruning staging/ exports.
     first = prune_mod.maybe_auto_prune(store)
     assert first is not None
-    assert first["reclaimed_bytes"] == 100
-    assert not stage1.exists()
+    assert [item["id"] for item in first["pruned"]] == ["sb-auto-1"]
+    assert store.instance("sb-auto-1").state == "destroyed"
+    assert stage1.exists()
 
     # Within cooldown interval, does not run again.
-    stage2 = root / "staging" / "old-2"
-    stage2.mkdir(parents=True, mode=0o700)
-    (stage2 / "data").write_bytes(b"2" * 200)
-    os.utime(stage2 / "data", (old_ts, old_ts))
-    os.utime(stage2, (old_ts, old_ts))
+    _make_instance(
+        store, "mac-base", "sb-auto-2", owner="alice", retention="destroy", state="failed", updated_at=recent
+    )
     assert prune_mod.maybe_auto_prune(store) is None
-    assert stage2.exists()
+    assert store.instance("sb-auto-2").state == "failed"
 
-    # Advance past cooldown -> lifecycle release triggers auto-prune safely.
+    # Advance past cooldown -> lifecycle acquire/release triggers owner-scoped auto-prune safely.
     current[0] += timedelta(hours=2)
     inst = lib.acquire("mac-base", "auto-hook-test", "alice", retention="destroy", state_root=root)
+    assert store.instance("sb-auto-2").state == "destroyed"
+    assert stage1.exists()
+
+    current[0] += timedelta(hours=2)
+    _make_instance(
+        store, "mac-base", "sb-auto-3", owner="alice", retention="destroy", state="failed", updated_at=current[0]
+    )
     lib.lifecycle(inst.id, "release", "alice", state_root=root)
-    assert not stage2.exists()
+    assert store.instance("sb-auto-3").state == "destroyed"
+    assert stage1.exists()
 
 
 def test_unconfirmed_and_suspended_engine_states_are_retained(prune_env):
@@ -1060,7 +1095,7 @@ def test_maybe_auto_prune_only_cleans_unambiguous_garbage(prune_env):
     )
     _make_instance(store, "mac-base", "sb-creating-aged", retention="destroy", state="creating", updated_at=old_48h)
 
-    old_stage = root / "staging" / "aged-stage"
+    old_stage = root / "staging" / "export-aged"
     old_stage.mkdir(parents=True, mode=0o700)
     (old_stage / "f").write_bytes(b"S" * 512)
     os.utime(old_stage / "f", (old_ts, old_ts))
@@ -1080,19 +1115,19 @@ def test_maybe_auto_prune_only_cleans_unambiguous_garbage(prune_env):
         "sb-failed-ephem",
         "sb-incomplete-destroy",
         "sb-creating-aged",
-        "aged-stage",
         "registry-v6-before-v8.sqlite3",
     }
 
-    # Verify all protected items survived auto-prune.
+    # Verify all protected items (including staging/ exports) survived auto-prune.
     for kept in ("sb-crashed", "sb-abandoned-ephem", "sb-expired-stopped", "sb-rof-old", "sb-creating-fresh"):
         assert store.instance(kept).state != "destroyed"
         assert (root / "tart" / "vms" / kept).exists()
     assert orphan_vm.exists()
     assert orphan_media.exists()
+    assert old_stage.exists()
     assert b_new.exists()
 
-    # Explicit prune DOES clean crashed/abandoned/expired-lease/retain-on-failure/orphans.
+    # Explicit prune DOES clean crashed/abandoned/expired-lease/retain-on-failure/orphans/staging.
     explicit = lib.prune(state_root=root)
     explicit_ids = {item["id"] for item in explicit["pruned"]}
     assert {
@@ -1103,7 +1138,9 @@ def test_maybe_auto_prune_only_cleans_unambiguous_garbage(prune_env):
         "sb-creating-fresh",
         "sb-orphan-auto",
         "old-scratch.iso",
+        "export-aged",
     }.issubset(explicit_ids)
+    assert not old_stage.exists()
 
 
 def test_destruction_intent_persisted_before_engine_delete(prune_env, monkeypatch):
@@ -1143,3 +1180,214 @@ def test_destruction_intent_persisted_before_engine_delete(prune_env, monkeypatc
     # After mid-delete crash, pending_action='destroy' remains persisted for crash recovery!
     assert store.instance("sb-crash-mid").pending_action == "destroy"
     assert store.instance("sb-crash-mid").state == "failed"
+
+
+def test_lifecycle_auto_prune_two_owner_isolation(prune_env, monkeypatch):
+    """Owner A's acquire/release/destroy auto-prune never touches owner B's instances or global sweeps."""
+    root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
+    old = current[0] - timedelta(hours=2)
+    old_ts = (current[0] - timedelta(hours=25)).timestamp()
+
+    # Owner B's eligible failed instance (must NEVER be pruned or locked by owner A's lifecycle calls).
+    _make_instance(store, "mac-base", "sb-bob-failed", owner="bob", retention="destroy", state="failed", updated_at=old)
+
+    # Global aged staging export and global aged registry backups (must NEVER be touched by owner A).
+    old_stage = root / "staging" / "export-bob-old"
+    old_stage.mkdir(parents=True, mode=0o700)
+    (old_stage / "artifact").write_bytes(b"S" * 512)
+    os.utime(old_stage / "artifact", (old_ts, old_ts))
+    os.utime(old_stage, (old_ts, old_ts))
+
+    b_new = root / "registry-v7-before-v8.sqlite3"
+    b_old = root / "registry-v6-before-v8.sqlite3"
+    for path, days_ago in ((b_new, 20), (b_old, 30)):
+        path.write_bytes(b"B" * 256)
+        ts = (current[0] - timedelta(days=days_ago)).timestamp()
+        os.utime(path, (ts, ts))
+
+    locked_names: list[str] = []
+    real_lock = Store.lock
+
+    def spy_lock(self: Store, identity: str):
+        locked_names.append(identity)
+        return real_lock(self, identity)
+
+    monkeypatch.setattr(Store, "lock", spy_lock)
+
+    # 1. Owner A acquire -> cleans Alice's own failed instance, leaves Bob + global artifacts untouched.
+    _make_instance(
+        store, "mac-base", "sb-alice-fail-acq", owner="alice", retention="destroy", state="failed", updated_at=old
+    )
+    inst1 = lib.acquire("mac-base", "alice-op-1", "alice", retention="destroy", state_root=root)
+    assert store.instance("sb-alice-fail-acq").state == "destroyed"
+    assert store.instance("sb-bob-failed").state == "failed"
+    assert (root / "tart" / "vms" / "sb-bob-failed").exists()
+    assert old_stage.exists()
+    assert b_old.exists()
+
+    # 2. Owner A release (after cooldown) -> cleans Alice's failed instance, leaves Bob + globals untouched.
+    current[0] += timedelta(hours=2)
+    _make_instance(
+        store,
+        "mac-base",
+        "sb-alice-fail-rel",
+        owner="alice",
+        retention="destroy",
+        state="failed",
+        updated_at=current[0] - timedelta(minutes=30),
+    )
+    lib.lifecycle(inst1.id, "release", "alice", state_root=root)
+    assert store.instance("sb-alice-fail-rel").state == "destroyed"
+    assert store.instance("sb-bob-failed").state == "failed"
+    assert (root / "tart" / "vms" / "sb-bob-failed").exists()
+    assert old_stage.exists()
+    assert b_old.exists()
+
+    # 3. Owner A destroy (after cooldown) -> cleans Alice's failed instance, leaves Bob + globals untouched.
+    current[0] += timedelta(hours=2)
+    inst2 = lib.acquire("mac-base", "alice-op-2", "alice", retention="persistent", state_root=root)
+    current[0] += timedelta(hours=2)
+    _make_instance(
+        store,
+        "mac-base",
+        "sb-alice-fail-des",
+        owner="alice",
+        retention="destroy",
+        state="failed",
+        updated_at=current[0] - timedelta(minutes=30),
+    )
+    lib.lifecycle(inst2.id, "destroy", "alice", state_root=root)
+    assert store.instance("sb-alice-fail-des").state == "destroyed"
+    assert store.instance("sb-bob-failed").state == "failed"
+    assert (root / "tart" / "vms" / "sb-bob-failed").exists()
+    assert old_stage.exists()
+    assert b_old.exists()
+    assert "sb-bob-failed" not in locked_names
+
+
+def test_failed_clone_persists_destruction_intent_before_engine_delete(prune_env, monkeypatch):
+    """_cleanup_failed_ephemeral_clone must persist pending_action='destroy' + storage identity before engine.destroy()."""
+    from sandbox_computer.runtime.store import identity_for
+
+    root, store = prune_env["root"], prune_env["store"]
+    orig_clone = lifecycle.TartEngine.clone_image
+    orig_destroy = lifecycle.TartEngine.destroy
+
+    observed_during_destroy: dict[str, tuple[str | None, dict[str, str]]] = {}
+    crash_target: list[str | None] = [None]
+
+    def partial_failing_clone(self, source: str, destination: str) -> None:
+        orig_clone(self, source, destination)
+        raise SandboxComputerError("provider-operation-failed", "clone failed after vm creation", "inspect")
+
+    def spy_destroy(self, identity: str) -> None:
+        recorded = Store(root).instance(identity)
+        observed_during_destroy[identity] = (recorded.pending_action, dict(recorded.pending_context))
+        if identity == crash_target[0]:
+            raise SandboxComputerError("uncertain-provider-effect", "tart crashed mid-delete", "inspect")
+        orig_destroy(self, identity)
+
+    monkeypatch.setattr(lifecycle.TartEngine, "clone_image", partial_failing_clone)
+    monkeypatch.setattr(lifecycle.TartEngine, "destroy", spy_destroy)
+
+    # Case 1: clean delete on failed clone.
+    op_clean = "fail-clone-intent-clean"
+    id_clean = identity_for(op_clean)
+    with pytest.raises(SandboxComputerError) as err1:
+        lib.acquire("mac-base", op_clean, "alice", retention="destroy", state_root=root)
+    assert err1.value.code == "provider-operation-failed"
+    pending_action, pending_context = observed_during_destroy[id_clean]
+    assert pending_action == "destroy"
+    assert "storage_device" in pending_context
+    assert "storage_inode" in pending_context
+    assert store.instance(id_clean).state == "destroyed"
+    assert store.instance(id_clean).pending_action is None
+    assert not (root / "tart" / "vms" / id_clean).exists()
+    assert not store.directory(id_clean, verify=False).exists()
+
+    # Case 2: engine.destroy() crashes mid-delete -> pending_action='destroy' stays persisted for recovery!
+    op_crash = "fail-clone-intent-crash"
+    id_crash = identity_for(op_crash)
+    crash_target[0] = id_crash
+    with pytest.raises(SandboxComputerError) as err2:
+        lib.acquire("mac-base", op_crash, "alice", retention="destroy", state_root=root)
+    assert err2.value.code == "provider-operation-failed"
+    pending_action2, pending_context2 = observed_during_destroy[id_crash]
+    assert pending_action2 == "destroy"
+    assert "storage_device" in pending_context2
+    assert "storage_inode" in pending_context2
+    retained = store.instance(id_crash)
+    assert retained.state == "failed"
+    assert retained.pending_action == "destroy"
+    assert "storage_device" in retained.pending_context
+    assert "storage_inode" in retained.pending_context
+
+
+def test_qemu_unreachable_state_is_retained_in_prune_and_failed_start(tmp_path, monkeypatch):
+    """QEMU instances reporting 'unreachable' (even without a QMP socket) must be retained by prune and failed-start cleanup."""
+    from sandbox_computer.runtime.store import identity_for
+
+    root = tmp_path / "state"
+    current = [datetime(2026, 12, 10, 12, 0, tzinfo=UTC)]
+    monkeypatch.setattr(lease, "clock", lambda: current[0])
+
+    kernel = tmp_path / "vmlinuz"
+    kernel.write_bytes(b"K" * 64)
+    lib.baseline_import(
+        "linux-base",
+        BootSpec(
+            guest_os="linux",
+            architecture="arm64",
+            release="test",
+            fidelity="prepared",
+            source_url="test-only",
+            kernel=kernel,
+        ),
+        root,
+    )
+    store = Store(root)
+    old = current[0] - timedelta(hours=48)
+
+    # 1. Explicit prune retains QEMU instance whose status() returns "unreachable" (no QMP socket).
+    inst = ManagedInstance(
+        id="sb-qemu-unreachable",
+        operation_id="op-qemu-unreachable",
+        baseline_id="linux-base",
+        baseline_revision=1,
+        owner="alice",
+        state="failed",
+        retention="destroy",
+        created_at=old.isoformat(),
+        updated_at=old.isoformat(),
+    )
+    store.save_instance(inst, "fp-qemu-unreachable")
+    inst_dir = store.create_directory(inst.id)
+    (inst_dir / "disk.qcow2").write_bytes(b"Q" * 2048)
+
+    report = lib.prune(state_root=root)
+    assert report["pruned"] == []
+    assert report["reclaimed_bytes"] == 0
+    assert report["skipped"] == [
+        {"category": "instances", "id": "sb-qemu-unreachable", "reason": "engine-state-unconfirmed"}
+    ]
+    assert store.instance("sb-qemu-unreachable").state == "failed"
+    assert (inst_dir / "disk.qcow2").exists()
+
+    # 2. Failed-start cleanup also retains QEMU destroy-mode instance when status() returns "unreachable".
+    def fake_clone(self, source, destination: Path, size_gb: int = 16, *, architecture: str | None = None) -> None:
+        destination.write_bytes(b"Q" * 1024)
+
+    def failing_start(self, identity: str, directory: Path, spec: BootSpec, resume: bool = False, policy: str = "none"):
+        raise SandboxComputerError("provider-start-failed", "qemu exited before qmp", "inspect")
+
+    monkeypatch.setattr(lifecycle.QemuEngine, "clone", fake_clone)
+    monkeypatch.setattr(lifecycle.QemuEngine, "start", failing_start)
+
+    op_id = "qemu-fail-start-unreachable"
+    failed_id = identity_for(op_id)
+    with pytest.raises(SandboxComputerError) as err:
+        lib.acquire("linux-base", op_id, "alice", retention="destroy", state_root=root)
+    assert err.value.code == "provider-start-failed"
+    failed_inst = store.instance(failed_id)
+    assert failed_inst.state != "destroyed"
+    assert store.directory(failed_id, verify=False).exists()

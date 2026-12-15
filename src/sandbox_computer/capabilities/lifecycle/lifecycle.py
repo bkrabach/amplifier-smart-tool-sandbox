@@ -266,7 +266,7 @@ def acquire(
                 _cleanup_failed_ephemeral_start(value.id, owner, error, state_root)
             raise
     if created:
-        _trigger_auto_prune(state_root, exclude_instances={value.id})
+        _trigger_auto_prune(state_root, owner=owner, exclude_instances={value.id})
     return value
 
 
@@ -278,7 +278,6 @@ def _engine_confirmed_inactive(
     engine: QemuEngine | TartEngine,
     identity: str,
     *,
-    engine_name: str,
     directory: Path,
     value: ManagedInstance,
 ) -> tuple[bool, str | None]:
@@ -296,59 +295,52 @@ def _engine_confirmed_inactive(
         return False, "vm-suspended"
     if state in CONFIRMED_INACTIVE_ENGINE_STATES:
         return True, None
-    # Real QEMU has no persistent daemon, so a stopped QEMU VM has no QMP socket and
-    # QemuEngine.status() returns "unreachable". Confirm inactivity only when the QMP
-    # socket is absent, no saved session exists, and the registry state is not ambiguous.
-    if (
-        engine_name == "qemu"
-        and state == "unreachable"
-        and isinstance(engine, QemuEngine)
-        and not engine.socket(identity, "qmp").exists()
-        and (
-            value.state in ("stopped", "failed", "creating")
-            or (value.state == "starting" and value.error is not None)
-            or value.pending_action == "destroy"
-            or (
-                value.state == "running"
-                and value.pid is not None
-                and not _process_alive(value.pid, value.process_identity)
-            )
-        )
-    ):
-        return True, None
     return False, "engine-state-unconfirmed"
 
 
 def _cleanup_failed_ephemeral_clone(store: Store, value: ManagedInstance, baseline: ManagedBaseline) -> bool:
     """Clean up a confirmed-inactive destroy-mode clone that failed with a domain error."""
     try:
+        directory = store.directory(value.id, verify=False)
+        if directory.is_symlink():
+            return False
+        storage_exists = directory.exists()
+        if storage_exists:
+            store.directory(value.id)
+        tart_vm_dir: Path | None = None
+        tart_engine: TartEngine | None = None
+        tart_state = ""
         if baseline.spec.engine == "tart":
             tart_vm_dir = store.root / "tart" / "vms" / value.id
             if tart_vm_dir.is_symlink():
                 return False
             if tart_vm_dir.exists():
-                engine = TartEngine(store.root)
-                state = engine.status(value.id)
-                state_lower = state.lower() if isinstance(state, str) else ""
-                if state_lower not in CONFIRMED_INACTIVE_ENGINE_STATES:
+                tart_engine = TartEngine(store.root)
+                state = tart_engine.status(value.id)
+                tart_state = state.lower() if isinstance(state, str) else ""
+                if tart_state not in CONFIRMED_INACTIVE_ENGINE_STATES:
                     return False
-                if state_lower == "stopped":
-                    engine.destroy(value.id)
-                    if tart_vm_dir.exists():
-                        return False
-                else:
-                    from sandbox_computer.capabilities.maintenance.prune import _remove_tree_no_symlinks
-
-                    _remove_tree_no_symlinks(tart_vm_dir)
         else:
-            engine = QemuEngine(store.root)
-            if isinstance(engine, QemuEngine) and engine.socket(value.id, "qmp").exists():
+            qemu_engine = QemuEngine(store.root)
+            if isinstance(qemu_engine, QemuEngine) and qemu_engine.socket(value.id, "qmp").exists():
                 return False
-        directory = store.directory(value.id, verify=False)
-        if directory.is_symlink():
-            return False
-        if directory.exists():
-            store.directory(value.id)
+        pending_context: dict[str, str] = {"prior_state": value.state, "started_at": now()}
+        if storage_exists:
+            info = directory.stat()
+            pending_context["storage_device"] = str(info.st_dev)
+            pending_context["storage_inode"] = str(info.st_ino)
+        store.save_instance(value.model_copy(update={"pending_action": "destroy", "pending_context": pending_context}))
+        if tart_vm_dir is not None and tart_vm_dir.exists():
+            if tart_state == "stopped":
+                assert tart_engine is not None
+                tart_engine.destroy(value.id)
+                if tart_vm_dir.exists():
+                    return False
+            else:
+                from sandbox_computer.capabilities.maintenance.prune import _remove_tree_no_symlinks
+
+                _remove_tree_no_symlinks(tart_vm_dir)
+        if storage_exists:
             _remove_storage(directory)
         return True
     except Exception:
@@ -372,9 +364,7 @@ def _cleanup_failed_ephemeral_start(
                 return
             baseline = store.baseline(current.baseline_id, current.baseline_revision)
             engine = _engine(store, baseline.spec)
-            confirmed_inactive, _ = _engine_confirmed_inactive(
-                engine, identity, engine_name=baseline.spec.engine, directory=directory, value=current
-            )
+            confirmed_inactive, _ = _engine_confirmed_inactive(engine, identity, directory=directory, value=current)
             if not confirmed_inactive:
                 return
             if directory.exists():
@@ -397,12 +387,17 @@ def _cleanup_failed_ephemeral_start(
             )
 
 
-def _trigger_auto_prune(state_root: Path | None, *, exclude_instances: set[str] | None = None) -> None:
+def _trigger_auto_prune(
+    state_root: Path | None,
+    *,
+    owner: str | None = None,
+    exclude_instances: set[str] | None = None,
+) -> None:
     """Run bounded, cooldown-gated, non-blocking automatic storage pruning."""
     with suppress(Exception):
         from sandbox_computer.capabilities.maintenance import prune as prune_capability
 
-        prune_capability.maybe_auto_prune(Store(state_root), exclude_instances=exclude_instances)
+        prune_capability.maybe_auto_prune(Store(state_root), owner=owner, exclude_instances=exclude_instances)
 
 
 def _clone_instance(
@@ -521,10 +516,22 @@ def _clone_instance(
                 and _cleanup_failed_ephemeral_clone(store, value, baseline)
             ):
                 store.save_instance(
-                    value.model_copy(update={"state": "destroyed", "error": str(error), "updated_at": now()})
+                    store.instance(identity).model_copy(
+                        update={
+                            "state": "destroyed",
+                            "pending_action": None,
+                            "pending_context": {},
+                            "error": str(error),
+                            "updated_at": now(),
+                        }
+                    )
                 )
                 raise
-            store.save_instance(value.model_copy(update={"state": "failed", "error": str(error), "updated_at": now()}))
+            store.save_instance(
+                store.instance(identity).model_copy(
+                    update={"state": "failed", "error": str(error), "updated_at": now()}
+                )
+            )
             raise
 
 
@@ -726,7 +733,7 @@ def mutate(
             store.save_instance(retained)
             raise
     if action in ("release", "destroy"):
-        _trigger_auto_prune(state_root, exclude_instances={identity})
+        _trigger_auto_prune(state_root, owner=owner, exclude_instances={identity})
     return value
 
 

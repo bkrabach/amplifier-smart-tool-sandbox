@@ -24,11 +24,13 @@ startup-bound owner (`dry_run` and `retain_on_failure_ttl` only) and never sweep
 global `TART_HOME/vms/`, scratch media, `staging/` or registry backups.
 
 Lifecycle `launch` (via `acquire`) and `lifecycle` (`release`/`destroy`) trigger
-the library's bounded, cooldown-gated `maybe_auto_prune` hook on the shared
-private `state_root` to clean only unambiguous garbage (`failed-ephemeral`,
-`incomplete-destroy`, `abandoned-create` >24h, `staging/` >24h, and registry
-backups >14d keeping the newest 1). It never auto-prunes `crashed-ephemeral`,
-`abandoned-ephemeral`, `expired-lease-stopped` or `retain-on-failure` instances.
+the library's bounded, cooldown-gated `maybe_auto_prune` hook scoped strictly to
+the startup-bound owner, cleaning only that owner's unambiguous garbage
+instances (`failed-ephemeral`, `incomplete-destroy`, `abandoned-create` >24h).
+It never touches other owners' instances and never auto-prunes `staging/`
+exports, registry backups, orphaned Tart VMs, scratch media,
+`crashed-ephemeral`, `abandoned-ephemeral`, `expired-lease-stopped` or
+`retain-on-failure` instances.
 Set `SANDBOX_COMPUTER_AUTO_PRUNE=0` in the server environment to disable this
 automatic cleanup hook.
 
