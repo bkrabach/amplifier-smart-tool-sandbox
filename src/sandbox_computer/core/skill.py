@@ -45,6 +45,12 @@ CAPABILITIES = (
         "capabilities/maintenance/skills/skill_schedule.md",
     ),
     Capability(
+        "prune",
+        "Explicitly and safely prune expired/abandoned VMs, orphaned Tart dirs and scratch storage.",
+        False,
+        "capabilities/maintenance/skills/skill_prune.md",
+    ),
+    Capability(
         "adapter-call",
         "Dispatch a closed deterministic operation with startup-bound owner and state.",
         False,

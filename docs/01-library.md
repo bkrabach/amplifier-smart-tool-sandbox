@@ -248,9 +248,22 @@ contracts](measurements.md) and [live procedures](live-qualification.md).
 
 ## Prepared operations
 
-`diagnose`, `checkpoint` and `schedule` use existing ownership/policy and explicit
-no-replay journals. Read [diagnosis, consistency and scheduling](operations.md)
-before invoking guest probes or captures.
+`diagnose`, `checkpoint`, `schedule` and `prune` use existing ownership/policy and
+explicit lock-safe boundaries. `prune(dry_run=False, owner=None,
+retain_on_failure_ttl=86400, staging_ttl=86400, backup_ttl=1209600,
+keep_backups=1, state_root=None, media_ttl=86400)` reclaims confirmed-inactive
+expired/abandoned ephemeral instances, and when `owner=None` also sweeps
+confirmed-inactive orphaned private Tart VM directories (`TART_NO_AUTO_PRUNE=1`
+remains enforced, with no blind `rmtree` fallback), unreferenced `.cdr`/`.iso`
+scratch media older than `media_ttl`, old `staging/` entries and old
+`registry-v*-before-v*.sqlite3` migration backups (always keeping the newest one),
+while never pruning `persistent`/`park` instances, active leases or running,
+suspended or unconfirmed-state VMs. Owner-scoped `prune(owner=...)` evaluates only
+that owner's instances. Lifecycle `acquire`/`release`/`destroy` run a bounded
+`maybe_auto_prune` hook for unambiguous garbage only; disable with
+`SANDBOX_COMPUTER_AUTO_PRUNE=0`.
+Read [diagnosis, consistency, scheduling and pruning](operations.md)
+before invoking guest probes, captures or cleanup.
 
 ## Explicit remote hosts
 

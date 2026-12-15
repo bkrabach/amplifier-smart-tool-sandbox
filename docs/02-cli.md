@@ -169,9 +169,11 @@ workflow replay; see [the walkthrough](measurements.md).
 
 ## Prepared operations
 
-`diagnose`, `checkpoint` and `schedule` use existing ownership/policy and explicit
-no-replay journals. Read [diagnosis, consistency and scheduling](operations.md)
-before invoking guest probes or captures.
+`diagnose`, `checkpoint`, `schedule` and `prune` use existing ownership/policy and
+explicit lock-safe boundaries. Use `prune --dry-run` to preview reclaimable bytes
+before removing expired/abandoned ephemeral VMs, orphaned private Tart VM dirs or
+scratch storage. Read [diagnosis, consistency, scheduling and pruning](operations.md)
+before invoking guest probes, captures or cleanup.
 
 ## Explicit remote hosts
 

@@ -259,8 +259,145 @@ def acquire(
         baseline_id, operation_id, owner, revision, retention, network, state_root, start, profile
     )
     if created and start:
-        return mutate(value.id, "start", owner, state_root=state_root)
+        try:
+            value = mutate(value.id, "start", owner, state_root=state_root)
+        except SandboxComputerError as error:
+            if retention == "destroy":
+                _cleanup_failed_ephemeral_start(value.id, owner, error, state_root)
+            raise
+    if created:
+        _trigger_auto_prune(state_root, owner=owner, exclude_instances={value.id})
     return value
+
+
+ACTIVE_ENGINE_STATES = frozenset({"running", "paused", "postmigrate", "inmigrate", "prelaunch"})
+CONFIRMED_INACTIVE_ENGINE_STATES = frozenset({"stopped", "absent", "not-found"})
+
+
+def _engine_confirmed_inactive(
+    engine: QemuEngine | TartEngine,
+    identity: str,
+    *,
+    directory: Path,
+    value: ManagedInstance,
+) -> tuple[bool, str | None]:
+    """Return (True, None) only when engine state positively confirms the VM is stopped or absent."""
+    try:
+        actual = engine.status(identity)
+    except Exception:
+        return False, "engine-state-unconfirmed"
+    state = actual.lower() if isinstance(actual, str) else ""
+    if state in ACTIVE_ENGINE_STATES:
+        return False, "vm-running"
+    if state == "suspended" or value.state == "suspended":
+        return False, "vm-suspended"
+    if directory.exists() and (directory / "session.bin").exists():
+        return False, "vm-suspended"
+    if state in CONFIRMED_INACTIVE_ENGINE_STATES:
+        return True, None
+    return False, "engine-state-unconfirmed"
+
+
+def _cleanup_failed_ephemeral_clone(store: Store, value: ManagedInstance, baseline: ManagedBaseline) -> bool:
+    """Clean up a confirmed-inactive destroy-mode clone that failed with a domain error."""
+    try:
+        directory = store.directory(value.id, verify=False)
+        if directory.is_symlink():
+            return False
+        storage_exists = directory.exists()
+        if storage_exists:
+            store.directory(value.id)
+        tart_vm_dir: Path | None = None
+        tart_engine: TartEngine | None = None
+        tart_state = ""
+        if baseline.spec.engine == "tart":
+            tart_vm_dir = store.root / "tart" / "vms" / value.id
+            if tart_vm_dir.is_symlink():
+                return False
+            if tart_vm_dir.exists():
+                tart_engine = TartEngine(store.root)
+                state = tart_engine.status(value.id)
+                tart_state = state.lower() if isinstance(state, str) else ""
+                if tart_state not in CONFIRMED_INACTIVE_ENGINE_STATES:
+                    return False
+        else:
+            qemu_engine = QemuEngine(store.root)
+            if isinstance(qemu_engine, QemuEngine) and qemu_engine.socket(value.id, "qmp").exists():
+                return False
+        pending_context: dict[str, str] = {"prior_state": value.state, "started_at": now()}
+        if storage_exists:
+            info = directory.stat()
+            pending_context["storage_device"] = str(info.st_dev)
+            pending_context["storage_inode"] = str(info.st_ino)
+        store.save_instance(value.model_copy(update={"pending_action": "destroy", "pending_context": pending_context}))
+        if tart_vm_dir is not None and tart_vm_dir.exists():
+            if tart_state == "stopped":
+                assert tart_engine is not None
+                tart_engine.destroy(value.id)
+                if tart_vm_dir.exists():
+                    return False
+            else:
+                from sandbox_computer.capabilities.maintenance.prune import _remove_tree_no_symlinks
+
+                _remove_tree_no_symlinks(tart_vm_dir)
+        if storage_exists:
+            _remove_storage(directory)
+        return True
+    except Exception:
+        return False
+
+
+def _cleanup_failed_ephemeral_start(
+    identity: str, owner: str, error: SandboxComputerError, state_root: Path | None
+) -> None:
+    """Automatically destroy a confirmed-inactive destroy-mode instance after a failed start."""
+    if error.code == "uncertain-provider-effect":
+        return
+    with suppress(Exception):
+        store = Store(state_root)
+        with store.lock(identity):
+            current = store.instance(identity)
+            if current.retention != "destroy" or current.state == "destroyed" or current.owner != owner:
+                return
+            directory = store.directory(identity, verify=False)
+            if directory.is_symlink():
+                return
+            baseline = store.baseline(current.baseline_id, current.baseline_revision)
+            engine = _engine(store, baseline.spec)
+            confirmed_inactive, _ = _engine_confirmed_inactive(engine, identity, directory=directory, value=current)
+            if not confirmed_inactive:
+                return
+            if directory.exists():
+                for receipt_name in ("provider-process.json", "provider-process.json.new"):
+                    if process.verified(directory, receipt_name, identity) is not None:
+                        return
+            if current.pid is not None and _process_alive(current.pid, current.process_identity):
+                return
+            destroyed = _destroy(store, current, baseline)
+            store.save_instance(
+                destroyed.model_copy(
+                    update={
+                        "generation": current.generation + 1,
+                        "pending_action": None,
+                        "pending_context": {},
+                        "error": str(error),
+                        "updated_at": now(),
+                    }
+                )
+            )
+
+
+def _trigger_auto_prune(
+    state_root: Path | None,
+    *,
+    owner: str | None = None,
+    exclude_instances: set[str] | None = None,
+) -> None:
+    """Run bounded, cooldown-gated, non-blocking automatic storage pruning."""
+    with suppress(Exception):
+        from sandbox_computer.capabilities.maintenance import prune as prune_capability
+
+        prune_capability.maybe_auto_prune(Store(state_root), owner=owner, exclude_instances=exclude_instances)
 
 
 def _clone_instance(
@@ -372,7 +509,29 @@ def _clone_instance(
             store.save_instance(value)
             return value, True
         except Exception as error:
-            store.save_instance(value.model_copy(update={"state": "failed", "error": str(error), "updated_at": now()}))
+            if (
+                isinstance(error, SandboxComputerError)
+                and error.code != "uncertain-provider-effect"
+                and retention == "destroy"
+                and _cleanup_failed_ephemeral_clone(store, value, baseline)
+            ):
+                store.save_instance(
+                    store.instance(identity).model_copy(
+                        update={
+                            "state": "destroyed",
+                            "pending_action": None,
+                            "pending_context": {},
+                            "error": str(error),
+                            "updated_at": now(),
+                        }
+                    )
+                )
+                raise
+            store.save_instance(
+                store.instance(identity).model_copy(
+                    update={"state": "failed", "error": str(error), "updated_at": now()}
+                )
+            )
             raise
 
 
@@ -569,11 +728,13 @@ def mutate(
                 }
             )
             store.save_instance(value)
-            return value
         except SandboxComputerError as error:
             retained = store.instance(identity).model_copy(update={"error": str(error), "updated_at": now()})
             store.save_instance(retained)
             raise
+    if action in ("release", "destroy"):
+        _trigger_auto_prune(state_root, owner=owner, exclude_instances={identity})
+    return value
 
 
 def _begin(store: Store, value: ManagedInstance, action: str, prior: str) -> ManagedInstance:

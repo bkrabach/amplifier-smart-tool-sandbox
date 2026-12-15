@@ -12,7 +12,7 @@ sandbox-computer serve-mcp --owner me --state-root /private/tool-state
 Configure that executable and argument array in your harness's stdio MCP settings.
 The server offers `help`, `discover` and `sandbox_call`. The latter publishes a
 closed discriminated request schema for inventory, policy, select, launch, inspect,
-execute and lifecycle. Library entry point: `adapter_call(payload, owner, state_root)`;
+execute, lifecycle and prune. Library entry point: `adapter_call(payload, owner, state_root)`;
 `serve_mcp(owner, state_root)` owns protocol startup. Unknown fields/operations fail.
 Requests cannot override the startup-bound owner or state directory. Execute and
 lifecycle require a current explicit generation; the library enforces leases,
