@@ -14,11 +14,23 @@ service or engine installation is created. Use only trusted local clients.
 Tools are `help(capability?)`, `discover()` and `sandbox_call(request)`. Read the
 installed help, then inspect tools/list for the closed discriminated request
 schema. For example, `{"operation":"policy","profile":"automation"}` is
-deterministic. Inventory/select/launch/inspect/execute/lifecycle delegate to
+deterministic. Inventory/select/launch/inspect/execute/lifecycle/prune delegate to
 `lib.adapter_call`; requests cannot override the startup owner or state directory.
 Execute/lifecycle require an explicit positive current generation. Unknown fields,
 operations and unsupported policies fail before dispatch. Launch uses normal
 approval, licensing/cost, resource and policy eligibility; it downloads nothing.
+`prune` through the adapter is strictly scoped to instances owned by the
+startup-bound owner (`dry_run` and `retain_on_failure_ttl` only) and never sweeps
+global `TART_HOME/vms/`, scratch media, `staging/` or registry backups.
+
+Lifecycle `launch` (via `acquire`) and `lifecycle` (`release`/`destroy`) trigger
+the library's bounded, cooldown-gated `maybe_auto_prune` hook on the shared
+private `state_root` to clean only unambiguous garbage (`failed-ephemeral`,
+`incomplete-destroy`, `abandoned-create` >24h, `staging/` >24h, and registry
+backups >14d keeping the newest 1). It never auto-prunes `crashed-ephemeral`,
+`abandoned-ephemeral`, `expired-lease-stopped` or `retain-on-failure` instances.
+Set `SANDBOX_COMPUTER_AUTO_PRUNE=0` in the server environment to disable this
+automatic cleanup hook.
 
 An owner label coordinates existing state; the operating-system account's access
 authorizes it. This is not authentication between untrusted tenants or protection

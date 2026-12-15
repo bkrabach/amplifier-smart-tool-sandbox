@@ -518,12 +518,15 @@ def test_orphaned_tart_vm_dirs_pruned_while_protecting_baselines_sources_live_an
 def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_path):
     root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
     now_ts = current[0].timestamp()
+    old_ts = now_ts - (25 * 3600)
+    recent_ts = now_ts - (2 * 3600)
 
-    # --- 1. Orphaned .cdr/.iso vs referenced .iso ---
+    # --- 1. Orphaned .cdr/.iso (aged >24h vs fresh <24h vs referenced) ---
     sources_dir = root / "sources"
     sources_dir.mkdir(exist_ok=True, mode=0o700)
     referenced_iso = sources_dir / "referenced-seed.iso"
     referenced_iso.write_bytes(b"R" * 1024)
+    os.utime(referenced_iso, (old_ts, old_ts))
     # Import a baseline referencing referenced_iso via QEMU-style BootSpec with kernel + answer_iso.
     kernel = tmp_path / "kernel"
     kernel.write_bytes(b"K" * 64)
@@ -544,6 +547,7 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     # source_onboarding row referencing a cached seed in sources/.
     onboarding_iso = sources_dir / "active-onboarding.iso"
     onboarding_iso.write_bytes(b"A" * 512)
+    os.utime(onboarding_iso, (old_ts, old_ts))
     with store.connection() as db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS source_onboarding (operation_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, data TEXT NOT NULL)"
@@ -559,8 +563,17 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
 
     orphan_cdr = root / "scratch.cdr"
     orphan_cdr.write_bytes(b"C" * 2048)
+    os.utime(orphan_cdr, (old_ts, old_ts))
     orphan_iso = sources_dir / "orphan-seed.iso"
     orphan_iso.write_bytes(b"I" * 3072)
+    os.utime(orphan_iso, (old_ts, old_ts))
+    # Fresh unreferenced media (<24h) MUST be preserved!
+    fresh_iso = sources_dir / "fresh-seed.iso"
+    fresh_iso.write_bytes(b"F" * 1500)
+    os.utime(fresh_iso, (recent_ts, recent_ts))
+    fresh_cdr = root / "fresh.cdr"
+    fresh_cdr.write_bytes(b"G" * 700)
+    os.utime(fresh_cdr, (recent_ts, recent_ts))
     external_iso = tmp_path / "outside.iso"
     external_iso.write_bytes(b"E" * 256)
     (root / "linked.iso").symlink_to(external_iso)
@@ -570,7 +583,6 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     old_stage.mkdir(mode=0o700)
     old_file = old_stage / "artifact"
     old_file.write_bytes(b"S" * 4096)
-    old_ts = now_ts - (25 * 3600)
     os.utime(old_file, (old_ts, old_ts))
     os.utime(old_stage, (old_ts, old_ts))
 
@@ -578,7 +590,6 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     recent_stage.mkdir(mode=0o700)
     recent_file = recent_stage / "artifact"
     recent_file.write_bytes(b"N" * 512)
-    recent_ts = now_ts - (2 * 3600)
     os.utime(recent_file, (recent_ts, recent_ts))
     os.utime(recent_stage, (recent_ts, recent_ts))
 
@@ -591,8 +602,6 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     os.utime(active_stage, (old_ts, old_ts))
 
     # --- 3. registry-v*-before-v*.sqlite3 migration backups ---
-    # 3 backups: newest is 20 days old (still kept because keep_backups=1!),
-    # middle is 5 days old? Wait: let's test newest=20d, middle=25d, oldest=30d so newest is >14d AND still kept!
     b_newest = root / "registry-v7-before-v8.sqlite3"
     b_mid = root / "registry-v6-before-v8.sqlite3"
     b_oldest = root / "registry-v5-before-v8-abcdef01.sqlite3"
@@ -604,12 +613,17 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     # Dry run check first.
     dry = lib.prune(dry_run=True, state_root=root)
     assert dry["reclaimed_bytes"] == 0
-    expected_media = 2048 + 3072 + 1024  # referenced_iso was copied into baselines/, so sources/ copy is unreferenced
+    assert dry["policy"]["media_ttl_seconds"] == 86400
+    expected_media = (
+        2048 + 3072 + 1024
+    )  # referenced_iso was copied into baselines/, so aged sources/ copy is unreferenced
     assert dry["bytes_by_category"]["orphaned_media"] == expected_media
     assert dry["bytes_by_category"]["staging"] == 4096
     assert dry["bytes_by_category"]["registry_backups"] == 2000 + 3000
     assert dry["reclaimable_bytes"] == expected_media + 4096 + 5000
     assert orphan_cdr.exists()
+    assert fresh_iso.exists()
+    assert fresh_cdr.exists()
     assert old_stage.exists()
     assert b_oldest.exists()
 
@@ -618,6 +632,11 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     assert live["reclaimed_bytes"] == dry["reclaimable_bytes"]
     assert not orphan_cdr.exists()
     assert not orphan_iso.exists()
+    assert fresh_iso.exists()
+    assert fresh_cdr.exists()
+    skipped_media = {item["id"]: item["reason"] for item in live["skipped"] if item["category"] == "orphaned_media"}
+    assert skipped_media["fresh-seed.iso"] == "within-media-ttl"
+    assert skipped_media["fresh.cdr"] == "within-media-ttl"
     assert onboarding_iso.exists()
     assert external_iso.exists()
     assert not old_stage.exists()
@@ -628,18 +647,71 @@ def test_auxiliary_artifacts_media_staging_and_registry_backups(prune_env, tmp_p
     assert not b_oldest.exists()
     assert (root / "registry.sqlite3").exists()
 
+    # Explicit shorter media_ttl cleans the 2h-old unreferenced media.
+    short_ttl = lib.prune(media_ttl=3600, state_root=root)
+    assert short_ttl["bytes_by_category"]["orphaned_media"] == 1500 + 700
+    assert not fresh_iso.exists()
+    assert not fresh_cdr.exists()
+
 
 def test_owner_filter_and_validation_errors(prune_env):
     root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
     old = current[0] - timedelta(hours=2)
+    old_ts = (current[0] - timedelta(hours=25)).timestamp()
     _make_instance(store, "mac-base", "sb-alice", owner="alice", retention="destroy", state="failed", updated_at=old)
     _make_instance(store, "mac-base", "sb-bob", owner="bob", retention="destroy", state="failed", updated_at=old)
 
+    # Global artifacts that an owner-bound prune MUST NEVER touch!
+    orphan_vm = root / "tart" / "vms" / "sb-global-orphan"
+    orphan_vm.mkdir(parents=True)
+    (orphan_vm / "config.json").write_bytes(b"{}")
+    (orphan_vm / "disk.img").write_bytes(b"O" * 4096)
+
+    orphan_media = root / "global-old.iso"
+    orphan_media.write_bytes(b"M" * 2048)
+    os.utime(orphan_media, (old_ts, old_ts))
+
+    old_stage = root / "staging" / "global-old-stage"
+    old_stage.mkdir(parents=True, mode=0o700)
+    old_stage_file = old_stage / "data"
+    old_stage_file.write_bytes(b"S" * 1024)
+    os.utime(old_stage_file, (old_ts, old_ts))
+    os.utime(old_stage, (old_ts, old_ts))
+
+    b_new = root / "registry-v7-before-v8.sqlite3"
+    b_old = root / "registry-v6-before-v8.sqlite3"
+    for path, days_ago in ((b_new, 20), (b_old, 30)):
+        path.write_bytes(b"B" * 512)
+        ts = (current[0] - timedelta(days=days_ago)).timestamp()
+        os.utime(path, (ts, ts))
+
     report = lib.prune(owner="alice", state_root=root)
     assert [item["id"] for item in report["pruned"] if item["category"] == "instances"] == ["sb-alice"]
-    # Bob's instance AND Bob's Tart VM dir must both be preserved!
+    assert report["bytes_by_category"]["orphaned_tart_vms"] == 0
+    assert report["bytes_by_category"]["orphaned_media"] == 0
+    assert report["bytes_by_category"]["staging"] == 0
+    assert report["bytes_by_category"]["registry_backups"] == 0
+    # Bob's instance AND all global artifacts must be completely untouched!
     assert store.instance("sb-bob").state == "failed"
     assert (root / "tart" / "vms" / "sb-bob").exists()
+    assert orphan_vm.exists()
+    assert orphan_media.exists()
+    assert old_stage.exists()
+    assert b_old.exists()
+
+    # Owner-bound adapter_call (PruneCall) must also leave global artifacts untouched and reject global options.
+    _make_instance(store, "mac-base", "sb-alice-2", owner="alice", retention="destroy", state="failed", updated_at=old)
+    adapter_res = lib.adapter_call({"operation": "prune", "dry_run": False}, "alice", root)["result"]
+    assert [item["id"] for item in adapter_res["pruned"]] == ["sb-alice-2"]
+    assert orphan_vm.exists()
+    assert orphan_media.exists()
+    assert old_stage.exists()
+    assert b_old.exists()
+
+    for forbidden_opt in ({"staging_ttl": 0}, {"backup_ttl": 0}, {"keep_backups": 1}):
+        with pytest.raises(SandboxComputerError) as bad_call:
+            lib.adapter_call({"operation": "prune", **forbidden_opt}, "alice", root)
+        assert bad_call.value.code == "adapter-input-invalid"
 
     invalid_cases: tuple[dict[str, Any], ...] = (
         {"dry_run": "yes"},
@@ -647,6 +719,8 @@ def test_owner_filter_and_validation_errors(prune_env):
         {"retain_on_failure_ttl": -1},
         {"retain_on_failure_ttl": True},
         {"staging_ttl": -5},
+        {"media_ttl": -1},
+        {"media_ttl": True},
         {"backup_ttl": -1},
         {"keep_backups": 0},
     )
@@ -662,10 +736,11 @@ def test_cli_prune_and_adapter_call(prune_env):
     _make_instance(store, "mac-base", "sb-cli-dead", owner="alice", retention="destroy", state="failed", updated_at=old)
 
     runner = CliRunner()
-    dry_res = runner.invoke(app, ["prune", "--dry-run", "--state-root", str(root)])
+    dry_res = runner.invoke(app, ["prune", "--dry-run", "--media-ttl", "3600", "--state-root", str(root)])
     assert dry_res.exit_code == 0, dry_res.output
     dry_data = json.loads(dry_res.output)
     assert dry_data["dry_run"] is True
+    assert dry_data["policy"]["media_ttl_seconds"] == 3600
     assert dry_data["reclaimed_bytes"] == 0
     assert dry_data["reclaimable_bytes"] > 0
 
@@ -684,8 +759,49 @@ def test_cli_prune_and_adapter_call(prune_env):
 async def test_mcp_stdio_prune_tool_roundtrip(tmp_path):
     state_root = tmp_path / "state"
     store = Store(state_root)
-    orphan = store.root / "scratch.cdr"
-    orphan.write_bytes(b"M" * 1234)
+    kernel = tmp_path / "vmlinuz"
+    kernel.write_bytes(b"K" * 64)
+    lib.baseline_import(
+        "linux-base",
+        BootSpec(
+            guest_os="linux",
+            architecture="arm64",
+            release="test",
+            fidelity="prepared",
+            source_url="test-only",
+            kernel=kernel,
+        ),
+        state_root,
+    )
+    old = datetime(2025, 1, 1, 12, 0, tzinfo=UTC)
+    old_ts = old.timestamp()
+
+    # One failed instance owned by "me", one owned by "other", plus global artifacts.
+    for identity, owner in (("sb-mcp-mine", "me"), ("sb-mcp-other", "other")):
+        inst = ManagedInstance(
+            id=identity,
+            operation_id="op-" + identity,
+            baseline_id="linux-base",
+            baseline_revision=1,
+            owner=owner,
+            state="failed",
+            retention="destroy",
+            created_at=old.isoformat(),
+            updated_at=old.isoformat(),
+        )
+        store.save_instance(inst, "fp-" + identity)
+        d = store.create_directory(identity)
+        (d / "disk.qcow2").write_bytes(b"Q" * 2048)
+
+    orphan_media = store.root / "scratch.cdr"
+    orphan_media.write_bytes(b"M" * 1234)
+    os.utime(orphan_media, (old_ts, old_ts))
+    old_stage = store.root / "staging" / "old-export"
+    old_stage.mkdir(parents=True, mode=0o700)
+    (old_stage / "f").write_bytes(b"S" * 512)
+    os.utime(old_stage / "f", (old_ts, old_ts))
+    os.utime(old_stage, (old_ts, old_ts))
+
     environment = {
         key: value
         for key, value in os.environ.items()
@@ -701,41 +817,329 @@ async def test_mcp_stdio_prune_tool_roundtrip(tmp_path):
     ) as client:
         dry = await client.call_tool("sandbox_call", {"request": {"operation": "prune", "dry_run": True}})
         assert not dry.is_error
-        assert dry.structured_content["result"]["reclaimed_bytes"] == 0
-        assert dry.structured_content["result"]["reclaimable_bytes"] == 1234
-        assert orphan.exists()
+        dry_result = dry.structured_content["result"]
+        assert dry_result["reclaimed_bytes"] == 0
+        assert dry_result["reclaimable_bytes"] >= 2048
+        assert [item["id"] for item in dry_result["pruned"]] == ["sb-mcp-mine"]
+        assert dry_result["bytes_by_category"]["orphaned_media"] == 0
+        assert dry_result["bytes_by_category"]["staging"] == 0
+        assert orphan_media.exists()
+        assert old_stage.exists()
 
         live = await client.call_tool("sandbox_call", {"request": {"operation": "prune", "dry_run": False}})
         assert not live.is_error
-        assert live.structured_content["result"]["reclaimed_bytes"] == 1234
-        assert not orphan.exists()
+        live_result = live.structured_content["result"]
+        assert live_result["reclaimed_bytes"] == dry_result["reclaimable_bytes"]
+        assert [item["id"] for item in live_result["pruned"]] == ["sb-mcp-mine"]
+        assert store.instance("sb-mcp-mine").state == "destroyed"
+        assert store.instance("sb-mcp-other").state == "failed"
+        assert orphan_media.exists()
+        assert old_stage.exists()
 
 
 def test_maybe_auto_prune_cooldown_opt_out_and_release_hook(prune_env, monkeypatch):
     root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
-    orphan1 = root / "first.cdr"
-    orphan1.write_bytes(b"1" * 100)
+    old_ts = (current[0] - timedelta(hours=25)).timestamp()
+    stage1 = root / "staging" / "old-1"
+    stage1.mkdir(parents=True, mode=0o700)
+    (stage1 / "data").write_bytes(b"1" * 100)
+    os.utime(stage1 / "data", (old_ts, old_ts))
+    os.utime(stage1, (old_ts, old_ts))
 
     # Respects opt-out env var.
     monkeypatch.setenv("SANDBOX_COMPUTER_AUTO_PRUNE", "0")
     assert prune_mod.maybe_auto_prune(store) is None
-    assert orphan1.exists()
+    assert stage1.exists()
     monkeypatch.delenv("SANDBOX_COMPUTER_AUTO_PRUNE", raising=False)
 
-    # First run cleans orphan1 and writes cooldown timestamp.
+    # First run cleans aged staging entry and writes cooldown timestamp.
     first = prune_mod.maybe_auto_prune(store)
     assert first is not None
     assert first["reclaimed_bytes"] == 100
-    assert not orphan1.exists()
+    assert not stage1.exists()
 
     # Within cooldown interval, does not run again.
-    orphan2 = root / "second.cdr"
-    orphan2.write_bytes(b"2" * 200)
+    stage2 = root / "staging" / "old-2"
+    stage2.mkdir(parents=True, mode=0o700)
+    (stage2 / "data").write_bytes(b"2" * 200)
+    os.utime(stage2 / "data", (old_ts, old_ts))
+    os.utime(stage2, (old_ts, old_ts))
     assert prune_mod.maybe_auto_prune(store) is None
-    assert orphan2.exists()
+    assert stage2.exists()
 
     # Advance past cooldown -> lifecycle release triggers auto-prune safely.
     current[0] += timedelta(hours=2)
     inst = lib.acquire("mac-base", "auto-hook-test", "alice", retention="destroy", state_root=root)
     lib.lifecycle(inst.id, "release", "alice", state_root=root)
-    assert not orphan2.exists()
+    assert not stage2.exists()
+
+
+def test_unconfirmed_and_suspended_engine_states_are_retained(prune_env):
+    """Unreachable, unknown, suspended or erroring engine status must NEVER permit destruction."""
+    root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
+    old = current[0] - timedelta(hours=48)
+    vms_dir = root / "tart" / "vms"
+
+    for suffix, engine_state in (
+        ("unreachable", "unreachable"),
+        ("unknown", "unknown"),
+        ("suspended", "suspended"),
+    ):
+        inst_id = f"sb-inst-{suffix}"
+        _make_instance(store, "mac-base", inst_id, retention="destroy", state="failed", updated_at=old)
+        prune_env["statuses"][inst_id] = engine_state
+
+        orphan_id = f"sb-orphan-{suffix}"
+        orphan_dir = vms_dir / orphan_id
+        orphan_dir.mkdir(parents=True)
+        (orphan_dir / "config.json").write_bytes(b"{}")
+        (orphan_dir / "disk.img").write_bytes(b"O" * 4096)
+        prune_env["statuses"][orphan_id] = engine_state
+
+    # Confirmed absent/not-found instance with leftover dir IS eligible.
+    _make_instance(store, "mac-base", "sb-inst-absent", retention="destroy", state="failed", updated_at=old)
+    prune_env["statuses"]["sb-inst-absent"] = "absent"
+
+    report = lib.prune(state_root=root)
+    assert [item["id"] for item in report["pruned"]] == ["sb-inst-absent"]
+    assert store.instance("sb-inst-absent").state == "destroyed"
+    assert not (vms_dir / "sb-inst-absent").exists()
+
+    inst_skips = {item["id"]: item["reason"] for item in report["skipped"] if item["category"] == "instances"}
+    assert inst_skips["sb-inst-unreachable"] == "engine-state-unconfirmed"
+    assert inst_skips["sb-inst-unknown"] == "engine-state-unconfirmed"
+    assert inst_skips["sb-inst-suspended"] == "vm-suspended"
+
+    orphan_skips = {item["id"]: item["reason"] for item in report["skipped"] if item["category"] == "orphaned_tart_vms"}
+    assert orphan_skips["sb-orphan-unreachable"] == "engine-state-unconfirmed"
+    assert orphan_skips["sb-orphan-unknown"] == "engine-state-unconfirmed"
+    assert orphan_skips["sb-orphan-suspended"] == "vm-suspended"
+
+    for suffix in ("unreachable", "unknown", "suspended"):
+        assert store.instance(f"sb-inst-{suffix}").state == "failed"
+        assert (vms_dir / f"sb-inst-{suffix}").exists()
+        assert (vms_dir / f"sb-orphan-{suffix}").exists()
+
+
+def test_failed_start_and_clone_retain_on_unconfirmed_or_suspended_state(prune_env, monkeypatch):
+    """Lifecycle auto-cleanup on failed start/clone must retain on unreachable/unknown/suspended."""
+    from sandbox_computer.runtime.store import identity_for
+
+    root, store = prune_env["root"], prune_env["store"]
+
+    for bad_state in ("unreachable", "unknown", "suspended"):
+        op_id = f"fail-start-{bad_state}"
+        inst_id = identity_for(op_id)
+
+        def failing_start(
+            self,
+            identity: str,
+            directory: Path,
+            spec: BootSpec,
+            resume: bool = False,
+            provision: bool = False,
+            _state: str = bad_state,
+        ):
+            prune_env["statuses"][identity] = _state
+            raise SandboxComputerError("provider-start-failed", "tart failed", "inspect")
+
+        monkeypatch.setattr(lifecycle.TartEngine, "start", failing_start)
+        with pytest.raises(SandboxComputerError) as err:
+            lib.acquire("mac-base", op_id, "alice", retention="destroy", state_root=root)
+        assert err.value.code == "provider-start-failed"
+        inst = store.instance(inst_id)
+        assert inst.state != "destroyed"
+        assert (root / "tart" / "vms" / inst_id).exists()
+
+    # Failed clone with unreachable status must also retain VM dir and NOT call shutil.rmtree.
+    clone_op = "fail-clone-unreachable"
+    clone_id = identity_for(clone_op)
+    prune_env["statuses"][clone_id] = "unreachable"
+    orig_clone = lifecycle.TartEngine.clone_image
+
+    def partial_failing_clone(self, source: str, destination: str) -> None:
+        orig_clone(self, source, destination)
+        raise SandboxComputerError("provider-operation-failed", "clone interrupted", "inspect")
+
+    monkeypatch.setattr(lifecycle.TartEngine, "clone_image", partial_failing_clone)
+    with pytest.raises(SandboxComputerError) as clone_err:
+        lib.acquire("mac-base", clone_op, "alice", retention="destroy", state_root=root)
+    assert clone_err.value.code == "provider-operation-failed"
+    assert store.instance(clone_id).state == "failed"
+    assert (root / "tart" / "vms" / clone_id).exists()
+
+
+def test_missing_or_failing_tart_never_falls_back_to_rmtree(prune_env, monkeypatch):
+    """Missing/unsupported/failing Tart binary must NEVER trigger blind recursive deletion."""
+    root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
+    old = current[0] - timedelta(hours=48)
+    vms_dir = root / "tart" / "vms"
+
+    # Case 1: Real TartEngine with missing tart binary -> status() returns "unreachable" -> retained!
+    _make_instance(store, "mac-base", "sb-missing-tart", retention="destroy", state="failed", updated_at=old)
+    orphan_dir = vms_dir / "sb-orphan-missing-tart"
+    orphan_dir.mkdir(parents=True)
+    (orphan_dir / "config.json").write_bytes(b"{}")
+    (orphan_dir / "disk.img").write_bytes(b"D" * 4096)
+
+    monkeypatch.setattr(lifecycle, "TartEngine", TartEngine)
+    monkeypatch.setenv("SANDBOX_COMPUTER_TART", "")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+
+    report = lib.prune(state_root=root)
+    assert report["pruned"] == []
+    assert store.instance("sb-missing-tart").state == "failed"
+    assert (vms_dir / "sb-missing-tart" / "disk.img").exists()
+    assert (orphan_dir / "disk.img").exists()
+
+    # Case 2: status() returns "stopped", but tart delete fails with missing-prerequisite / unsupported-host / error ->
+    # MUST NOT fall back to rmtree, must record explicit error and preserve the VM directory!
+    class FailingDeleteTartEngine:
+        def __init__(self, state_root: Path) -> None:
+            self.home = state_root / "tart"
+
+        def status(self, identity: str) -> str:
+            return "stopped"
+
+        def destroy(self, identity: str) -> None:
+            raise SandboxComputerError("missing-prerequisite", "Tart binary vanished.", "Install Tart.")
+
+    monkeypatch.setattr(lifecycle, "TartEngine", FailingDeleteTartEngine)
+    report2 = lib.prune(state_root=root)
+    assert report2["pruned"] == []
+    err_ids = {item["id"]: item["code"] for item in report2["errors"]}
+    assert err_ids["sb-missing-tart"] == "missing-prerequisite"
+    assert err_ids["sb-orphan-missing-tart"] == "missing-prerequisite"
+    assert (vms_dir / "sb-missing-tart" / "disk.img").exists()
+    assert (orphan_dir / "disk.img").exists()
+
+
+def test_maybe_auto_prune_only_cleans_unambiguous_garbage(prune_env):
+    """auto=True preserves crashed/abandoned/expired-lease/retain-on-failure VMs and global Tart/media."""
+    root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
+    old_48h = current[0] - timedelta(hours=48)
+    recent_2h = current[0] - timedelta(hours=2)
+    expired = current[0] - timedelta(hours=6)
+    old_ts = (current[0] - timedelta(hours=25)).timestamp()
+
+    # --- Preserved by maybe_auto_prune (explicit prune only!) ---
+    _make_instance(store, "mac-base", "sb-crashed", retention="destroy", state="running", updated_at=old_48h)
+    _make_instance(store, "mac-base", "sb-abandoned-ephem", retention="destroy", state="stopped", updated_at=old_48h)
+    _make_instance(
+        store,
+        "mac-base",
+        "sb-expired-stopped",
+        retention="destroy",
+        state="stopped",
+        updated_at=old_48h,
+        lease_issued_at=old_48h,
+        lease_expires_at=expired,
+    )
+    _make_instance(store, "mac-base", "sb-rof-old", retention="retain-on-failure", state="failed", updated_at=old_48h)
+    _make_instance(store, "mac-base", "sb-creating-fresh", retention="destroy", state="creating", updated_at=recent_2h)
+
+    orphan_vm = root / "tart" / "vms" / "sb-orphan-auto"
+    orphan_vm.mkdir(parents=True)
+    (orphan_vm / "config.json").write_bytes(b"{}")
+    (orphan_vm / "disk.img").write_bytes(b"O" * 4096)
+
+    orphan_media = root / "old-scratch.iso"
+    orphan_media.write_bytes(b"I" * 2048)
+    os.utime(orphan_media, (old_ts, old_ts))
+
+    # --- Cleaned by maybe_auto_prune (unambiguous garbage!) ---
+    _make_instance(store, "mac-base", "sb-failed-ephem", retention="destroy", state="failed", updated_at=recent_2h)
+    _make_instance(
+        store,
+        "mac-base",
+        "sb-incomplete-destroy",
+        retention="destroy",
+        state="stopped",
+        pending_action="destroy",
+        updated_at=recent_2h,
+    )
+    _make_instance(store, "mac-base", "sb-creating-aged", retention="destroy", state="creating", updated_at=old_48h)
+
+    old_stage = root / "staging" / "aged-stage"
+    old_stage.mkdir(parents=True, mode=0o700)
+    (old_stage / "f").write_bytes(b"S" * 512)
+    os.utime(old_stage / "f", (old_ts, old_ts))
+    os.utime(old_stage, (old_ts, old_ts))
+
+    b_new = root / "registry-v7-before-v8.sqlite3"
+    b_old = root / "registry-v6-before-v8.sqlite3"
+    for path, days_ago in ((b_new, 20), (b_old, 30)):
+        path.write_bytes(b"B" * 256)
+        ts = (current[0] - timedelta(days=days_ago)).timestamp()
+        os.utime(path, (ts, ts))
+
+    auto_report = prune_mod.maybe_auto_prune(store)
+    assert auto_report is not None
+    auto_pruned_ids = {item["id"] for item in auto_report["pruned"]}
+    assert auto_pruned_ids == {
+        "sb-failed-ephem",
+        "sb-incomplete-destroy",
+        "sb-creating-aged",
+        "aged-stage",
+        "registry-v6-before-v8.sqlite3",
+    }
+
+    # Verify all protected items survived auto-prune.
+    for kept in ("sb-crashed", "sb-abandoned-ephem", "sb-expired-stopped", "sb-rof-old", "sb-creating-fresh"):
+        assert store.instance(kept).state != "destroyed"
+        assert (root / "tart" / "vms" / kept).exists()
+    assert orphan_vm.exists()
+    assert orphan_media.exists()
+    assert b_new.exists()
+
+    # Explicit prune DOES clean crashed/abandoned/expired-lease/retain-on-failure/orphans.
+    explicit = lib.prune(state_root=root)
+    explicit_ids = {item["id"] for item in explicit["pruned"]}
+    assert {
+        "sb-crashed",
+        "sb-abandoned-ephem",
+        "sb-expired-stopped",
+        "sb-rof-old",
+        "sb-creating-fresh",
+        "sb-orphan-auto",
+        "old-scratch.iso",
+    }.issubset(explicit_ids)
+
+
+def test_destruction_intent_persisted_before_engine_delete(prune_env, monkeypatch):
+    """_destroy_pruned_instance must persist pending_action='destroy' BEFORE calling engine.destroy()."""
+    root, store, current = prune_env["root"], prune_env["store"], prune_env["clock"]
+    old = current[0] - timedelta(hours=2)
+    _make_instance(store, "mac-base", "sb-crash-safe", retention="destroy", state="failed", updated_at=old)
+    _make_instance(store, "mac-base", "sb-crash-mid", retention="destroy", state="failed", updated_at=old)
+
+    observed_during_destroy: dict[str, tuple[str | None, dict[str, str]]] = {}
+    orig_destroy = lifecycle.TartEngine.destroy
+
+    def spy_destroy(self, identity: str) -> None:
+        recorded = Store(root).instance(identity)
+        observed_during_destroy[identity] = (recorded.pending_action, dict(recorded.pending_context))
+        if identity == "sb-crash-mid":
+            raise SandboxComputerError("uncertain-provider-effect", "tart crashed mid-delete", "inspect")
+        orig_destroy(self, identity)
+
+    monkeypatch.setattr(lifecycle.TartEngine, "destroy", spy_destroy)
+
+    report = lib.prune(state_root=root)
+    assert [item["id"] for item in report["pruned"]] == ["sb-crash-safe"]
+    assert [item["id"] for item in report["errors"]] == ["sb-crash-mid"]
+
+    # Both saw pending_action='destroy' + storage inode/device committed BEFORE engine.destroy() ran.
+    for identity in ("sb-crash-safe", "sb-crash-mid"):
+        pending_action, pending_context = observed_during_destroy[identity]
+        assert pending_action == "destroy"
+        assert "storage_device" in pending_context
+        assert "storage_inode" in pending_context
+
+    # After successful prune, pending_action is cleared and state is destroyed.
+    assert store.instance("sb-crash-safe").state == "destroyed"
+    assert store.instance("sb-crash-safe").pending_action is None
+
+    # After mid-delete crash, pending_action='destroy' remains persisted for crash recovery!
+    assert store.instance("sb-crash-mid").pending_action == "destroy"
+    assert store.instance("sb-crash-mid").state == "failed"

@@ -57,9 +57,6 @@ class PruneCall(DataModel):
     operation: Literal["prune"]
     dry_run: bool = False
     retain_on_failure_ttl: int = Field(default=86400, ge=0, le=365 * 86400)
-    staging_ttl: int = Field(default=86400, ge=0, le=365 * 86400)
-    backup_ttl: int = Field(default=14 * 86400, ge=0, le=365 * 86400)
-    keep_backups: int = Field(default=1, ge=1, le=100)
 
 
 AdapterCall = Annotated[
@@ -100,9 +97,6 @@ def call(payload: dict, owner: str, state_root: Path | None = None) -> dict:
                 dry_run=request.dry_run,
                 owner=owner,
                 retain_on_failure_ttl=request.retain_on_failure_ttl,
-                staging_ttl=request.staging_ttl,
-                backup_ttl=request.backup_ttl,
-                keep_backups=request.keep_backups,
                 state_root=state_root,
             )
         case InspectCall() | ExecuteCall() | LifecycleCall():

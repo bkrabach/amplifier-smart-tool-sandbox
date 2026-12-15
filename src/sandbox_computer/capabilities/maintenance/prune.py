@@ -18,14 +18,16 @@ from sandbox_computer.schemas import SandboxComputerError
 
 DEFAULT_RETAIN_ON_FAILURE_TTL_SECONDS = 86400
 DEFAULT_STAGING_TTL_SECONDS = 86400
+DEFAULT_MEDIA_TTL_SECONDS = 86400
 DEFAULT_REGISTRY_BACKUP_TTL_SECONDS = 14 * 86400
 DEFAULT_REGISTRY_BACKUP_KEEP = 1
 
 AUTO_PRUNE_INTERVAL_SECONDS = 3600
 AUTO_PRUNE_TIME_BUDGET_SECONDS = 2.0
-AUTO_PRUNE_PENDING_GRACE_SECONDS = 3600
+AUTO_PRUNE_ABANDONED_CREATE_TTL_SECONDS = 86400
 
-ACTIVE_ENGINE_STATES = frozenset({"running", "paused", "postmigrate", "inmigrate", "prelaunch"})
+ACTIVE_ENGINE_STATES = lifecycle.ACTIVE_ENGINE_STATES
+CONFIRMED_INACTIVE_ENGINE_STATES = lifecycle.CONFIRMED_INACTIVE_ENGINE_STATES
 PROTECTED_RETENTIONS = frozenset({"persistent", "park"})
 REGISTRY_BACKUP_RE = re.compile(r"^registry-v\d+-before-v\d+(?:-[0-9a-f]+)?\.sqlite3$")
 BASELINE_TART_VM_RE = re.compile(r"^base-([a-z0-9][a-z0-9-]{0,79})-r\d+$")
@@ -40,6 +42,7 @@ def _validate_options(
     staging_ttl: int,
     backup_ttl: int,
     keep_backups: int,
+    media_ttl: int,
 ) -> None:
     if type(dry_run) is not bool:
         raise SandboxComputerError("invalid-prune", "dry_run must be a boolean.", "Pass true or false for dry_run.")
@@ -55,6 +58,7 @@ def _validate_options(
         ("staging_ttl", staging_ttl, 0, max_ttl),
         ("backup_ttl", backup_ttl, 0, max_ttl),
         ("keep_backups", keep_backups, 1, 100),
+        ("media_ttl", media_ttl, 0, max_ttl),
     ):
         if type(value) is not int or not minimum <= value <= upper:
             raise SandboxComputerError(
@@ -201,17 +205,47 @@ def _instance_process_live(directory: Path, value: ManagedInstance) -> tuple[boo
 
 
 def _remove_tart_vm_dir(store: Store, name: str, vm_dir: Path) -> None:
-    """Delete an owned private Tart VM directory via Tart when available, with safe fallback."""
+    """Delete an owned private Tart VM directory only when Tart confirms inactivity and deletes cleanly."""
+    if vm_dir.is_symlink():
+        raise SandboxComputerError(
+            "unsafe-prune-target",
+            f"Refusing to remove symlinked Tart VM path {name}.",
+            "Inspect the private state directory; symlinks are never followed.",
+        )
     engine = lifecycle.TartEngine(store.root)
-    if engine.status(name) in ACTIVE_ENGINE_STATES:
-        raise SandboxComputerError("vm-running", f"Tart VM {name} is currently running.", "Stop the VM before pruning.")
     try:
-        engine.destroy(name)
-    except SandboxComputerError as error:
-        if error.code in ("missing-prerequisite", "unsupported-host") or not (vm_dir / "config.json").exists():
-            _remove_tree_no_symlinks(vm_dir)
-            return
+        raw_state = engine.status(name)
+    except SandboxComputerError:
         raise
+    except Exception as error:
+        raise SandboxComputerError(
+            "engine-state-unconfirmed",
+            f"Could not confirm Tart VM {name} state before pruning: {error}",
+            "Ensure Tart is available and reports a stopped or absent VM before pruning.",
+        ) from error
+    state = raw_state.lower() if isinstance(raw_state, str) else ""
+    if state in ACTIVE_ENGINE_STATES:
+        raise SandboxComputerError("vm-running", f"Tart VM {name} is currently running.", "Stop the VM before pruning.")
+    if state == "suspended":
+        raise SandboxComputerError(
+            "vm-suspended", f"Tart VM {name} is suspended.", "Resume or explicitly destroy the VM instead of pruning."
+        )
+    if state not in CONFIRMED_INACTIVE_ENGINE_STATES:
+        raise SandboxComputerError(
+            "engine-state-unconfirmed",
+            f"Tart VM {name} reported unconfirmed state {raw_state!r}; refusing blind removal.",
+            "Ensure Tart is available and reports a stopped or absent VM before pruning.",
+        )
+    if state == "stopped":
+        engine.destroy(name)
+        if vm_dir.exists():
+            raise SandboxComputerError(
+                "destroy-incomplete",
+                f"Tart VM directory {name} still exists after tart delete.",
+                "Inspect the retained VM directory manually; blind recursive deletion is not performed.",
+            )
+        return
+    # Positively confirmed absent/not-found by Tart.
     if vm_dir.exists():
         _remove_tree_no_symlinks(vm_dir)
 
@@ -219,13 +253,17 @@ def _remove_tart_vm_dir(store: Store, name: str, vm_dir: Path) -> None:
 def _destroy_pruned_instance(
     store: Store, value: ManagedInstance, baseline: ManagedBaseline, directory: Path
 ) -> ManagedInstance:
-    """Destroy a confirmed-inactive instance and commit its destroyed state."""
+    """Persist destruction intent before deleting a confirmed-inactive instance."""
     tart_vm_dir = store.root / "tart" / "vms" / value.id
+    if baseline.spec.engine == "tart" and tart_vm_dir.is_symlink():
+        raise SandboxComputerError(
+            "unsafe-prune-target",
+            f"Refusing to remove symlinked Tart VM path {value.id}.",
+            "Inspect the private state directory; symlinks are never followed.",
+        )
     if directory.exists():
         store.directory(value.id)
         if baseline.spec.engine == "tart":
-            if tart_vm_dir.exists():
-                _remove_tart_vm_dir(store, value.id, tart_vm_dir)
             info = directory.stat()
             pending = lifecycle._begin(store, value, "destroy", value.state)
             pending = pending.model_copy(
@@ -238,14 +276,17 @@ def _destroy_pruned_instance(
                 }
             )
             store.save_instance(pending)
+            if tart_vm_dir.exists():
+                _remove_tart_vm_dir(store, value.id, tart_vm_dir)
             lifecycle._remove_storage(directory)
             destroyed = pending.model_copy(update={"state": "destroyed", "pid": None, "process_identity": None})
         else:
             destroyed = lifecycle._destroy(store, value, baseline)
     else:
+        pending = lifecycle._begin(store, value, "destroy", value.state)
         if baseline.spec.engine == "tart" and tart_vm_dir.exists():
             _remove_tart_vm_dir(store, value.id, tart_vm_dir)
-        destroyed = value.model_copy(update={"state": "destroyed", "pid": None, "process_identity": None})
+        destroyed = pending.model_copy(update={"state": "destroyed", "pid": None, "process_identity": None})
     updated = destroyed.model_copy(
         update={
             "generation": value.generation + 1,
@@ -345,7 +386,14 @@ def _evaluate_instance(
             return None, f"pending-{value.pending_action}", None, 0
 
     baseline = store.baseline(value.baseline_id, value.baseline_revision)
-    actual = lifecycle._engine(store, baseline.spec).status(value.id)
+    if baseline.spec.engine == "tart" and (store.root / "tart" / "vms" / value.id).is_symlink():
+        return None, "symlink-skipped", baseline, 0
+    try:
+        engine = lifecycle._engine(store, baseline.spec)
+        raw_actual = engine.status(value.id)
+    except Exception:
+        return None, "engine-state-unconfirmed", baseline, 0
+    actual = raw_actual.lower() if isinstance(raw_actual, str) else ""
     if actual in ACTIVE_ENGINE_STATES:
         return None, "vm-running", baseline, 0
 
@@ -353,8 +401,27 @@ def _evaluate_instance(
     if live:
         return None, live_reason or "vm-process-alive", baseline, 0
 
-    if auto and value.state in ("creating", "starting") and age < timedelta(seconds=AUTO_PRUNE_PENDING_GRACE_SECONDS):
-        return None, "recent-pending-operation", baseline, 0
+    if (
+        actual == "suspended"
+        or value.state == "suspended"
+        or (directory.exists() and (directory / "session.bin").exists())
+    ):
+        return None, "vm-suspended", baseline, 0
+
+    qemu_confirmed_stopped = (
+        baseline.spec.engine == "qemu"
+        and actual == "unreachable"
+        and isinstance(engine, lifecycle.QemuEngine)
+        and not engine.socket(value.id, "qmp").exists()
+        and (
+            value.state in ("stopped", "failed", "creating")
+            or (value.state == "starting" and value.error is not None)
+            or value.pending_action == "destroy"
+            or (value.state == "running" and value.pid is not None)
+        )
+    )
+    if actual not in CONFIRMED_INACTIVE_ENGINE_STATES and not qemu_confirmed_stopped:
+        return None, "engine-state-unconfirmed", baseline, 0
 
     reclaimable = _entry_bytes(directory) if directory.exists() else 0
     if baseline.spec.engine == "tart":
@@ -365,6 +432,8 @@ def _evaluate_instance(
     lease_expired = value.lease_expires_at is not None and current >= lease.stamp(value.lease_expires_at)
 
     if value.retention == "retain-on-failure":
+        if auto:
+            return None, "explicit-prune-only", baseline, 0
         if age < timedelta(seconds=retain_on_failure_ttl):
             return None, "within-retain-on-failure-ttl", baseline, 0
         return "retain-on-failure-ttl-expired", None, baseline, reclaimable
@@ -374,12 +443,16 @@ def _evaluate_instance(
         return "failed-ephemeral", None, baseline, reclaimable
     if value.pending_action == "destroy":
         return "incomplete-destroy", None, baseline, reclaimable
+    if value.state == "creating":
+        if auto and age < timedelta(seconds=AUTO_PRUNE_ABANDONED_CREATE_TTL_SECONDS):
+            return None, "recent-pending-operation", baseline, 0
+        return "abandoned-create", None, baseline, reclaimable
+    if auto:
+        return None, "explicit-prune-only", baseline, 0
     if lease_expired:
         return "expired-lease-stopped", None, baseline, reclaimable
     if value.state == "running":
         return "crashed-ephemeral", None, baseline, reclaimable
-    if value.state == "creating":
-        return "abandoned-create", None, baseline, reclaimable
     if age >= timedelta(seconds=retain_on_failure_ttl):
         return "abandoned-ephemeral", None, baseline, reclaimable
     return None, "recent-stopped-ephemeral", baseline, 0
@@ -495,8 +568,20 @@ def _prune_orphaned_tart_vms(
                 live_instances = {i.id for i in store.instances() if i.state != "destroyed"}
                 if name in live_baselines or name in live_instances:
                     continue
-                if tart_engine.status(name) in ACTIVE_ENGINE_STATES:
+                try:
+                    raw_tart_state = tart_engine.status(name)
+                except Exception:
+                    skipped.append({"category": "orphaned_tart_vms", "id": name, "reason": "engine-state-unconfirmed"})
+                    continue
+                tart_state = raw_tart_state.lower() if isinstance(raw_tart_state, str) else ""
+                if tart_state in ACTIVE_ENGINE_STATES:
                     skipped.append({"category": "orphaned_tart_vms", "id": name, "reason": "vm-running"})
+                    continue
+                if tart_state == "suspended":
+                    skipped.append({"category": "orphaned_tart_vms", "id": name, "reason": "vm-suspended"})
+                    continue
+                if tart_state not in CONFIRMED_INACTIVE_ENGINE_STATES:
+                    skipped.append({"category": "orphaned_tart_vms", "id": name, "reason": "engine-state-unconfirmed"})
                     continue
                 item_bytes = _entry_bytes(entry)
                 if not dry_run:
@@ -526,6 +611,8 @@ def _prune_orphaned_media(
     store: Store,
     *,
     dry_run: bool,
+    media_ttl: int,
+    now_ts: float,
     deadline: float | None,
     pruned: list[dict],
     skipped: list[dict],
@@ -561,7 +648,12 @@ def _prune_orphaned_media(
             if abs_path in referenced_media or resolved in referenced_media:
                 skipped.append({"category": "orphaned_media", "id": entry.name, "reason": "referenced-media"})
                 continue
-            item_bytes = _entry_bytes(entry)
+            item_bytes, mtime = _walk_non_symlinks(entry)
+            if mtime is None:
+                continue
+            if now_ts - mtime < media_ttl:
+                skipped.append({"category": "orphaned_media", "id": entry.name, "reason": "within-media-ttl"})
+                continue
             try:
                 if not dry_run:
                     _remove_regular_file(entry)
@@ -704,13 +796,14 @@ def prune(
     backup_ttl: int = DEFAULT_REGISTRY_BACKUP_TTL_SECONDS,
     keep_backups: int = DEFAULT_REGISTRY_BACKUP_KEEP,
     state_root: Path | None = None,
+    media_ttl: int = DEFAULT_MEDIA_TTL_SECONDS,
     *,
     time_budget_seconds: float | None = None,
     exclude_instances: set[str] | None = None,
     auto: bool = False,
 ) -> dict:
     """Explicitly prune eligible instances, orphaned Tart VM dirs and scratch artifacts."""
-    _validate_options(dry_run, owner, retain_on_failure_ttl, staging_ttl, backup_ttl, keep_backups)
+    _validate_options(dry_run, owner, retain_on_failure_ttl, staging_ttl, backup_ttl, keep_backups, media_ttl)
     store = Store(state_root)
     deadline = time.monotonic() + time_budget_seconds if time_budget_seconds is not None else None
     excluded = exclude_instances or set()
@@ -731,40 +824,56 @@ def prune(
         skipped=skipped,
         errors=errors,
     )
-    tart_bytes = _prune_orphaned_tart_vms(
-        store,
-        dry_run=dry_run,
-        pruned_instance_ids=pruned_instance_ids,
-        deadline=deadline,
-        pruned=pruned,
-        skipped=skipped,
-        errors=errors,
-    )
-    media_bytes = _prune_orphaned_media(
-        store, dry_run=dry_run, deadline=deadline, pruned=pruned, skipped=skipped, errors=errors
-    )
-    now_ts = lease.clock().timestamp()
-    staging_bytes = _prune_staging(
-        store,
-        dry_run=dry_run,
-        staging_ttl=staging_ttl,
-        now_ts=now_ts,
-        deadline=deadline,
-        pruned=pruned,
-        skipped=skipped,
-        errors=errors,
-    )
-    backup_bytes = _prune_registry_backups(
-        store,
-        dry_run=dry_run,
-        backup_ttl=backup_ttl,
-        keep_backups=keep_backups,
-        now_ts=now_ts,
-        deadline=deadline,
-        pruned=pruned,
-        skipped=skipped,
-        errors=errors,
-    )
+    tart_bytes = 0
+    media_bytes = 0
+    staging_bytes = 0
+    backup_bytes = 0
+    # Global sweeps are strictly for administrative (owner is None) calls; owner-bound
+    # calls only prune instances owned by that owner. Automatic pruning only sweeps aged
+    # staging and registry backups, never orphaned Tart VM dirs or scratch media.
+    if owner is None:
+        now_ts = lease.clock().timestamp()
+        if not auto:
+            tart_bytes = _prune_orphaned_tart_vms(
+                store,
+                dry_run=dry_run,
+                pruned_instance_ids=pruned_instance_ids,
+                deadline=deadline,
+                pruned=pruned,
+                skipped=skipped,
+                errors=errors,
+            )
+            media_bytes = _prune_orphaned_media(
+                store,
+                dry_run=dry_run,
+                media_ttl=media_ttl,
+                now_ts=now_ts,
+                deadline=deadline,
+                pruned=pruned,
+                skipped=skipped,
+                errors=errors,
+            )
+        staging_bytes = _prune_staging(
+            store,
+            dry_run=dry_run,
+            staging_ttl=staging_ttl,
+            now_ts=now_ts,
+            deadline=deadline,
+            pruned=pruned,
+            skipped=skipped,
+            errors=errors,
+        )
+        backup_bytes = _prune_registry_backups(
+            store,
+            dry_run=dry_run,
+            backup_ttl=backup_ttl,
+            keep_backups=keep_backups,
+            now_ts=now_ts,
+            deadline=deadline,
+            pruned=pruned,
+            skipped=skipped,
+            errors=errors,
+        )
     bytes_by_category = {
         "instances": instance_bytes,
         "orphaned_tart_vms": tart_bytes,
@@ -773,6 +882,13 @@ def prune(
         "registry_backups": backup_bytes,
     }
     reclaimable_bytes = sum(bytes_by_category.values())
+    notes = [
+        "Persistent and park instances are never pruned.",
+        "Running, suspended or unconfirmed-state VMs are never destroyed.",
+        "Tart auto-prune stays disabled (TART_NO_AUTO_PRUNE=1); pruning is explicit and lock-safe.",
+    ]
+    if owner is not None:
+        notes.append("Owner-scoped prune only evaluates instances owned by that owner; global sweeps are skipped.")
     return {
         "schema": "sandbox-prune/v1",
         "pruned_at": now(),
@@ -782,6 +898,7 @@ def prune(
         "policy": {
             "retain_on_failure_ttl_seconds": retain_on_failure_ttl,
             "staging_ttl_seconds": staging_ttl,
+            "media_ttl_seconds": media_ttl,
             "backup_ttl_seconds": backup_ttl,
             "keep_backups": keep_backups,
             "tart_no_auto_prune": True,
@@ -792,11 +909,7 @@ def prune(
         "pruned": pruned,
         "skipped": skipped,
         "errors": errors,
-        "notes": [
-            "Persistent and park instances are never pruned.",
-            "Running VMs are never destroyed solely based on wall-clock lease expiry.",
-            "Tart auto-prune stays disabled (TART_NO_AUTO_PRUNE=1); pruning is explicit and lock-safe.",
-        ],
+        "notes": notes,
     }
 
 

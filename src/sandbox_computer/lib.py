@@ -107,10 +107,13 @@ def prune(
     backup_ttl: int = 14 * 86400,
     keep_backups: int = 1,
     state_root: Path | None = None,
+    media_ttl: int = 86400,
 ) -> dict:
     from sandbox_computer.capabilities.maintenance import prune as operation
 
-    return operation.prune(dry_run, owner, retain_on_failure_ttl, staging_ttl, backup_ttl, keep_backups, state_root)
+    return operation.prune(
+        dry_run, owner, retain_on_failure_ttl, staging_ttl, backup_ttl, keep_backups, state_root, media_ttl
+    )
 
 
 def discover() -> HostFacts:

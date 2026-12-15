@@ -88,30 +88,57 @@ procedures](live-qualification.md) and [dated evidence](verification/operations.
 
 ```sh
 sandbox-computer prune --dry-run
-sandbox-computer prune --retain-on-failure-ttl 86400 --staging-ttl 86400
+sandbox-computer prune --retain-on-failure-ttl 86400 --staging-ttl 86400 --media-ttl 86400
 ```
 
 `prune` keeps Tart's opaque auto-pruning disabled (`TART_NO_AUTO_PRUNE=1`) and
 reclaims private storage explicitly under per-instance registry locks:
 
 - `persistent` and `park` instances are never pruned.
-- Running VMs and instances with a live verified process are never destroyed, even
-  when a wall-clock lease expires (for example after host sleep).
+- Running, suspended, unreachable or unconfirmed-state VMs and instances with a
+  live verified process are never destroyed, even when a wall-clock lease expires
+  (for example after host sleep). Destruction requires a positively confirmed
+  stopped/absent engine state and persists `pending_action="destroy"` before any
+  irreversible engine deletion.
+- Missing, unsupported or failing `tart` binaries never fall back to recursive
+  `rmtree` on private Tart VM directories; unconfirmed or failed targets are
+  skipped/reported instead.
 - Instance state and leases are re-read inside `store.lock(instance_id)` before
   destruction so concurrent lease renewals are respected.
 - `retain-on-failure` instances are kept for `--retain-on-failure-ttl` (default
-  24 hours) after their last update while stopped/failed, then pruned.
-- Failed-start `destroy`-mode ephemeral instances are destroyed automatically when
-  confirmed not running; expired/abandoned stopped `destroy` instances are pruned.
-- Orphaned private `TART_HOME/vms/` directories without a matching live/retained
-  registry record, pinned baseline, `source-*` restore image or running VM state,
-  unreferenced `.cdr`/`.iso` scratch media, `staging/` entries older than
-  `--staging-ttl` (default 24 hours), and `registry-v*-before-v*.sqlite3` migration
-  backups older than `--backup-ttl` (default 14 days, keeping the newest
-  `--keep-backups`, default 1) are cleaned without following symlinks.
+  24 hours) after their last update while confirmed stopped/failed, then pruned.
+- Failed-start `destroy`-mode ephemeral instances are destroyed automatically
+  only when confirmed inactive; expired/abandoned stopped `destroy` instances are
+  pruned explicitly.
+- Owner-scoped calls (`--owner`, `adapter-call`, `serve-mcp`) prune only
+  instances owned by that owner and never sweep global `TART_HOME/vms/`,
+  `.cdr`/`.iso` media, `staging/` or registry migration backups.
+- Administrative explicit `prune` (`owner=None`) also cleans confirmed-inactive
+  orphaned private `TART_HOME/vms/` directories without a matching live/retained
+  registry record, pinned baseline or `source-*` restore image; unreferenced
+  `.cdr`/`.iso` scratch media older than `--media-ttl` (default 24 hours);
+  `staging/` entries older than `--staging-ttl` (default 24 hours); and
+  `registry-v*-before-v*.sqlite3` migration backups older than `--backup-ttl`
+  (default 14 days, keeping the newest `--keep-backups`, default 1) without
+  following symlinks.
+
+### Bounded automatic cleanup (`maybe_auto_prune`)
+
+Lifecycle `acquire`, `release` and `destroy` invoke a best-effort, cooldown-gated
+(1 hour), time-budgeted (2 seconds) `maybe_auto_prune` hook that cleans only
+unambiguous garbage: `failed-ephemeral` instances, `incomplete-destroy`
+instances, `abandoned-create` instances older than 24 hours, `staging/` entries
+older than 24 hours, and registry migration backups older than 14 days (keeping
+the newest 1). It never auto-prunes `crashed-ephemeral` (preserving host reboot
+recovery), `abandoned-ephemeral`, `expired-lease-stopped` (preserving normal-stop
+instances), `retain-on-failure` instances, orphaned Tart VM directories or
+scratch media — those remain strictly for explicit `sandbox-computer prune`.
+Set `SANDBOX_COMPUTER_AUTO_PRUNE=0` in the environment to disable automatic
+pruning completely.
 
 Library: `prune(dry_run=False, owner=None, retain_on_failure_ttl=86400,
-staging_ttl=86400, backup_ttl=1209600, keep_backups=1, state_root=None)`.
+staging_ttl=86400, backup_ttl=1209600, keep_backups=1, state_root=None,
+media_ttl=86400)`.
 Private report schema: `sandbox-prune/v1`. Also available through `adapter-call`
-and `serve-mcp` (`{"operation": "prune", "dry_run": true}`) scoped to the
-startup-bound owner and state root.
+and `serve-mcp` (`{"operation": "prune", "dry_run": true}`) scoped strictly to
+instances owned by the startup-bound owner and state root.
