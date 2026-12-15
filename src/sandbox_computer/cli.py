@@ -206,6 +206,28 @@ def schedule(
     _emit(lib.schedule(schedule_id, owner, action, instance_id, generation, job, due_at, reason, state_root))
 
 
+@app.command()
+def prune(
+    dry_run: Annotated[bool, typer.Option(help="Report eligible storage and bytes without deleting anything.")] = False,
+    owner: Annotated[str | None, typer.Option(help="Optional owner filter for managed instances.")] = None,
+    retain_on_failure_ttl: Annotated[
+        int, typer.Option(help="Seconds to keep stopped/failed retain-on-failure instances (default 86400).")
+    ] = 86400,
+    staging_ttl: Annotated[
+        int, typer.Option(help="Seconds to keep private staging directories (default 86400).")
+    ] = 86400,
+    backup_ttl: Annotated[
+        int, typer.Option(help="Seconds to keep registry migration backups beyond the newest kept (default 1209600).")
+    ] = 14 * 86400,
+    keep_backups: Annotated[
+        int, typer.Option(help="Minimum newest registry migration backups to always retain (default 1).")
+    ] = 1,
+    state_root: Annotated[Path | None, typer.Option(help="Private managed state directory.")] = None,
+) -> None:
+    """Explicitly prune expired/abandoned VMs, orphaned Tart dirs and scratch storage."""
+    _emit(lib.prune(dry_run, owner, retain_on_failure_ttl, staging_ttl, backup_ttl, keep_backups, state_root))
+
+
 @app.command("serve-mcp")
 def serve_mcp(
     owner: Annotated[str, typer.Option(help="Owner bound for this process.")],

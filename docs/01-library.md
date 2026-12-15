@@ -248,9 +248,16 @@ contracts](measurements.md) and [live procedures](live-qualification.md).
 
 ## Prepared operations
 
-`diagnose`, `checkpoint` and `schedule` use existing ownership/policy and explicit
-no-replay journals. Read [diagnosis, consistency and scheduling](operations.md)
-before invoking guest probes or captures.
+`diagnose`, `checkpoint`, `schedule` and `prune` use existing ownership/policy and
+explicit lock-safe boundaries. `prune(dry_run=False, owner=None,
+retain_on_failure_ttl=86400, staging_ttl=86400, backup_ttl=1209600,
+keep_backups=1, state_root=None)` reclaims expired/abandoned ephemeral instances,
+orphaned private Tart VM directories (`TART_NO_AUTO_PRUNE=1` remains enforced),
+unreferenced `.cdr`/`.iso` scratch media, old `staging/` entries and old
+`registry-v*-before-v*.sqlite3` migration backups (always keeping the newest one),
+while never pruning `persistent`/`park` instances, active leases or running VMs.
+Read [diagnosis, consistency, scheduling and pruning](operations.md)
+before invoking guest probes, captures or cleanup.
 
 ## Explicit remote hosts
 

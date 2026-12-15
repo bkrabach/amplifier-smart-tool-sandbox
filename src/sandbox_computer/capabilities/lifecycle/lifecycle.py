@@ -259,8 +259,87 @@ def acquire(
         baseline_id, operation_id, owner, revision, retention, network, state_root, start, profile
     )
     if created and start:
-        return mutate(value.id, "start", owner, state_root=state_root)
+        try:
+            value = mutate(value.id, "start", owner, state_root=state_root)
+        except SandboxComputerError as error:
+            if retention == "destroy":
+                _cleanup_failed_ephemeral_start(value.id, owner, error, state_root)
+            raise
+    if created:
+        _trigger_auto_prune(state_root, exclude_instances={value.id})
     return value
+
+
+def _cleanup_failed_ephemeral_clone(store: Store, value: ManagedInstance, baseline: ManagedBaseline) -> bool:
+    """Clean up a confirmed-inactive destroy-mode clone that failed with a domain error."""
+    try:
+        if baseline.spec.engine == "tart":
+            tart_vm_dir = store.root / "tart" / "vms" / value.id
+            if tart_vm_dir.exists() and not tart_vm_dir.is_symlink():
+                engine = TartEngine(store.root)
+                if engine.status(value.id) in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
+                    return False
+                try:
+                    engine.destroy(value.id)
+                except SandboxComputerError as err:
+                    if (
+                        err.code not in ("missing-prerequisite", "unsupported-host")
+                        and (tart_vm_dir / "config.json").exists()
+                    ):
+                        return False
+                    shutil.rmtree(tart_vm_dir)
+                if tart_vm_dir.exists():
+                    shutil.rmtree(tart_vm_dir)
+        directory = store.directory(value.id, verify=False)
+        if directory.exists():
+            store.directory(value.id)
+            _remove_storage(directory)
+        return True
+    except Exception:
+        return False
+
+
+def _cleanup_failed_ephemeral_start(
+    identity: str, owner: str, error: SandboxComputerError, state_root: Path | None
+) -> None:
+    """Automatically destroy a confirmed-inactive destroy-mode instance after a failed start."""
+    with suppress(Exception):
+        store = Store(state_root)
+        with store.lock(identity):
+            current = store.instance(identity)
+            if current.retention != "destroy" or current.state == "destroyed" or current.owner != owner:
+                return
+            baseline = store.baseline(current.baseline_id, current.baseline_revision)
+            engine = _engine(store, baseline.spec)
+            if engine.status(identity) in ("running", "paused", "postmigrate", "inmigrate", "prelaunch"):
+                return
+            directory = store.directory(identity, verify=False)
+            if directory.exists():
+                for receipt_name in ("provider-process.json", "provider-process.json.new"):
+                    if process.verified(directory, receipt_name, identity) is not None:
+                        return
+            if current.pid is not None and _process_alive(current.pid, current.process_identity):
+                return
+            destroyed = _destroy(store, current, baseline)
+            store.save_instance(
+                destroyed.model_copy(
+                    update={
+                        "generation": current.generation + 1,
+                        "pending_action": None,
+                        "pending_context": {},
+                        "error": str(error),
+                        "updated_at": now(),
+                    }
+                )
+            )
+
+
+def _trigger_auto_prune(state_root: Path | None, *, exclude_instances: set[str] | None = None) -> None:
+    """Run bounded, cooldown-gated, non-blocking automatic storage pruning."""
+    with suppress(Exception):
+        from sandbox_computer.capabilities.maintenance import prune as prune_capability
+
+        prune_capability.maybe_auto_prune(Store(state_root), exclude_instances=exclude_instances)
 
 
 def _clone_instance(
@@ -372,6 +451,15 @@ def _clone_instance(
             store.save_instance(value)
             return value, True
         except Exception as error:
+            if (
+                isinstance(error, SandboxComputerError)
+                and retention == "destroy"
+                and _cleanup_failed_ephemeral_clone(store, value, baseline)
+            ):
+                store.save_instance(
+                    value.model_copy(update={"state": "destroyed", "error": str(error), "updated_at": now()})
+                )
+                raise
             store.save_instance(value.model_copy(update={"state": "failed", "error": str(error), "updated_at": now()}))
             raise
 
@@ -569,11 +657,13 @@ def mutate(
                 }
             )
             store.save_instance(value)
-            return value
         except SandboxComputerError as error:
             retained = store.instance(identity).model_copy(update={"error": str(error), "updated_at": now()})
             store.save_instance(retained)
             raise
+    if action in ("release", "destroy"):
+        _trigger_auto_prune(state_root, exclude_instances={identity})
+    return value
 
 
 def _begin(store: Store, value: ManagedInstance, action: str, prior: str) -> ManagedInstance:

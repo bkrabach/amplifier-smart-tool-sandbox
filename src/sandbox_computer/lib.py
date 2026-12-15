@@ -99,6 +99,20 @@ def schedule(
     return operation.schedule(schedule_id, owner, action, instance_id, generation, job, due_at, reason, state_root)
 
 
+def prune(
+    dry_run: bool = False,
+    owner: str | None = None,
+    retain_on_failure_ttl: int = 86400,
+    staging_ttl: int = 86400,
+    backup_ttl: int = 14 * 86400,
+    keep_backups: int = 1,
+    state_root: Path | None = None,
+) -> dict:
+    from sandbox_computer.capabilities.maintenance import prune as operation
+
+    return operation.prune(dry_run, owner, retain_on_failure_ttl, staging_ttl, backup_ttl, keep_backups, state_root)
+
+
 def discover() -> HostFacts:
     """Read local OS, architecture and runtime facts; engine support remains unverified."""
     return discovery.discover(version())

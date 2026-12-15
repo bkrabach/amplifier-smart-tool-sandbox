@@ -83,3 +83,35 @@ generation=None, job="diagnose", due_at=None, reason=None, state_root=None)`.
 Private metadata uses `sandbox-schedule/v1`. These are trusted local-account
 coordination records, not untrusted tenant authentication. See [qualification
 procedures](live-qualification.md) and [dated evidence](verification/operations.json).
+
+## Prune abandoned VMs and scratch storage
+
+```sh
+sandbox-computer prune --dry-run
+sandbox-computer prune --retain-on-failure-ttl 86400 --staging-ttl 86400
+```
+
+`prune` keeps Tart's opaque auto-pruning disabled (`TART_NO_AUTO_PRUNE=1`) and
+reclaims private storage explicitly under per-instance registry locks:
+
+- `persistent` and `park` instances are never pruned.
+- Running VMs and instances with a live verified process are never destroyed, even
+  when a wall-clock lease expires (for example after host sleep).
+- Instance state and leases are re-read inside `store.lock(instance_id)` before
+  destruction so concurrent lease renewals are respected.
+- `retain-on-failure` instances are kept for `--retain-on-failure-ttl` (default
+  24 hours) after their last update while stopped/failed, then pruned.
+- Failed-start `destroy`-mode ephemeral instances are destroyed automatically when
+  confirmed not running; expired/abandoned stopped `destroy` instances are pruned.
+- Orphaned private `TART_HOME/vms/` directories without a matching live/retained
+  registry record, pinned baseline, `source-*` restore image or running VM state,
+  unreferenced `.cdr`/`.iso` scratch media, `staging/` entries older than
+  `--staging-ttl` (default 24 hours), and `registry-v*-before-v*.sqlite3` migration
+  backups older than `--backup-ttl` (default 14 days, keeping the newest
+  `--keep-backups`, default 1) are cleaned without following symlinks.
+
+Library: `prune(dry_run=False, owner=None, retain_on_failure_ttl=86400,
+staging_ttl=86400, backup_ttl=1209600, keep_backups=1, state_root=None)`.
+Private report schema: `sandbox-prune/v1`. Also available through `adapter-call`
+and `serve-mcp` (`{"operation": "prune", "dry_run": true}`) scoped to the
+startup-bound owner and state root.

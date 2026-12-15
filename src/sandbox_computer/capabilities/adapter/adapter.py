@@ -53,8 +53,17 @@ class LifecycleCall(DataModel):
     failed: bool = False
 
 
+class PruneCall(DataModel):
+    operation: Literal["prune"]
+    dry_run: bool = False
+    retain_on_failure_ttl: int = Field(default=86400, ge=0, le=365 * 86400)
+    staging_ttl: int = Field(default=86400, ge=0, le=365 * 86400)
+    backup_ttl: int = Field(default=14 * 86400, ge=0, le=365 * 86400)
+    keep_backups: int = Field(default=1, ge=1, le=100)
+
+
 AdapterCall = Annotated[
-    InventoryCall | PolicyCall | SelectCall | LaunchCall | InspectCall | ExecuteCall | LifecycleCall,
+    InventoryCall | PolicyCall | SelectCall | LaunchCall | InspectCall | ExecuteCall | LifecycleCall | PruneCall,
     Field(discriminator="operation"),
 ]
 CALLS = TypeAdapter(AdapterCall)
@@ -85,6 +94,16 @@ def call(payload: dict, owner: str, state_root: Path | None = None) -> dict:
         case LaunchCall():
             value = lib.launch(
                 request.request, request.operation_id, owner, state_root, request.retention, request.candidate_id
+            )
+        case PruneCall():
+            value = lib.prune(
+                dry_run=request.dry_run,
+                owner=owner,
+                retain_on_failure_ttl=request.retain_on_failure_ttl,
+                staging_ttl=request.staging_ttl,
+                backup_ttl=request.backup_ttl,
+                keep_backups=request.keep_backups,
+                state_root=state_root,
             )
         case InspectCall() | ExecuteCall() | LifecycleCall():
             observed = lib.inspect(request.instance_id, state_root)
