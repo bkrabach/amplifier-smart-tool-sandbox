@@ -1,31 +1,77 @@
-"""Owned, explicit Linux QEMU proxy networking and helper lifecycle."""
+"""Owned, explicit QEMU proxy networking and helper lifecycle (Linux and macOS)."""
 
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
 
+from sandbox_computer.engines import gateway
 from sandbox_computer.runtime import process
 from sandbox_computer.schemas import SandboxComputerError
 
 PROXY_URL = "socks5h://127.0.0.1:1080"
+HTTP_PROXY_URL = "http://127.0.0.1:1080"
 
 
 def supported() -> bool:
-    return platform.system() == "Linux" and shutil.which("ip") is not None and process._pidfd_api() is not None
+    if platform.system() not in ("Linux", "Darwin"):
+        return False
+    try:
+        gateway.host_addresses()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def _control_socket(endpoint: Path) -> Path:
+    return endpoint.with_name(f"{endpoint.name}-ctl")
+
+
+def _verify_private_socket(path: Path) -> None:
+    if path.is_symlink():
+        raise ValueError("Control socket is a symlink")
+    info = path.stat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Control socket is not a private owned Unix socket")
+
+
+def _control_call(
+    control_path: Path, execute: str, arguments: dict[str, object] | None = None, *, timeout: float = 2.0
+) -> dict:
+    _verify_private_socket(control_path)
+    payload: dict[str, object] = {"execute": execute}
+    if arguments is not None:
+        payload["arguments"] = arguments
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.settimeout(timeout)
+        channel.connect(str(control_path))
+        channel.sendall((json.dumps(payload) + "\n").encode())
+        buffer = bytearray()
+        while b"\n" not in buffer and len(buffer) < 4096:
+            chunk = channel.recv(4096 - len(buffer))
+            if not chunk:
+                break
+            buffer.extend(chunk)
+    if not buffer:
+        raise EOFError("Gateway control channel closed without a reply")
+    reply = json.loads(bytes(buffer).split(b"\n", 1)[0])
+    if not isinstance(reply, dict) or "return" not in reply or not isinstance(reply["return"], dict):
+        raise ValueError(f"Gateway control command {execute} failed: {reply}")
+    return reply["return"]
 
 
 def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
     if not supported():
         raise SandboxComputerError(
             "unsupported-policy",
-            "Restricted Internet currently requires Linux QEMU and the ip interface inspector.",
-            "Use a qualified Linux provider or explicitly request offline networking; no NAT fallback occurs.",
+            "Restricted Internet requires Linux or macOS QEMU with host interface inspection.",
+            "Use a qualified Linux or macOS host or explicitly request offline networking; no NAT fallback occurs.",
         )
     if process.verified(directory, "network-process.json", identity):
         raise SandboxComputerError(
@@ -33,22 +79,24 @@ def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
             "An owned network gateway is already running.",
             "Inspect and recover the existing instance before starting another gateway.",
         )
-    if endpoint.exists():
-        if endpoint.is_symlink() or not endpoint.is_socket():
+    control = _control_socket(endpoint)
+    for socket_path in (endpoint, control):
+        if any(character in str(socket_path) for character in (",", "\n", "\r", "\x00")):
             raise SandboxComputerError(
-                "unsafe-control-path", "Gateway path is not a private socket.", "Inspect the retained owned state."
+                "unsafe-network-path",
+                "Gateway executable/socket paths are incompatible with QEMU forwarding syntax.",
+                "Use a private state and installation path without commas or control characters.",
             )
-        endpoint.unlink()
+        if socket_path.exists() or socket_path.is_symlink():
+            if socket_path.is_symlink() or not socket_path.is_socket():
+                raise SandboxComputerError(
+                    "unsafe-control-path", "Gateway path is not a private socket.", "Inspect the retained owned state."
+                )
+            socket_path.unlink()
     worker = Path(__file__).with_name("gateway.py")
-    if any(character in str(endpoint) for character in (",", "\n", "\r", "\x00")):
-        raise SandboxComputerError(
-            "unsafe-network-path",
-            "Gateway executable/socket paths are incompatible with QEMU forwarding syntax.",
-            "Use a private state and installation path without commas or control characters.",
-        )
     with (directory / "network.log").open("ab") as log:
         child = subprocess.Popen(
-            [sys.executable, "-I", str(worker), str(endpoint), str(directory), identity],
+            [sys.executable, "-I", str(worker), str(endpoint), str(directory), identity, str(control)],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
@@ -58,17 +106,22 @@ def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and child.poll() is None:
         try:
-            with socket.socket(socket.AF_UNIX) as probe:
-                probe.settimeout(0.2)
-                probe.connect(str(endpoint))
-            return [
-                "-chardev",
-                f"socket,path={endpoint},id=restricted,reconnect=1",
-                "-device",
-                "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
-            ]
-        except OSError:
-            time.sleep(0.05)
+            if endpoint.is_socket() and control.is_socket():
+                info = _control_call(control, "query-identity", timeout=0.5)
+                if (
+                    info.get("instance_id") == identity
+                    and info.get("pid") == child.pid
+                    and process.verified(directory, "network-process.json", identity) is not None
+                ):
+                    return [
+                        "-chardev",
+                        f"socket,path={endpoint},id=restricted,reconnect=1",
+                        "-device",
+                        "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
+                    ]
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.05)
     raise SandboxComputerError(
         "network-gateway-unavailable",
         "The private restricted gateway did not become ready.",
@@ -76,7 +129,38 @@ def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
     )
 
 
+def _stop_via_control(control_path: Path, identity: str, value: dict) -> bool:
+    try:
+        info = _control_call(control_path, "query-identity")
+    except (OSError, ValueError):
+        return not process.alive(value["pid"], value["identity"])
+    if info.get("instance_id") != identity or info.get("pid") != value["pid"]:
+        raise SandboxComputerError(
+            "provider-identity-mismatch",
+            "Gateway control channel does not identify this owned helper.",
+            "Inspect retained control/process state; no stop request was sent.",
+        )
+    with suppress(OSError, ValueError):
+        _control_call(control_path, "quit", {"instance_id": identity})
+    deadline = time.monotonic() + 10
+    while process.alive(value["pid"], value["identity"]):
+        if time.monotonic() > deadline:
+            raise SandboxComputerError(
+                "resource-release-unverified",
+                "Owned helper did not exit after a verified shutdown request.",
+                "Retain storage and inspect the helper; no force escalation is automatic.",
+            )
+        time.sleep(0.05)
+    return True
+
+
 def stop(directory: Path, identity: str) -> None:
+    value = process.verified(directory, "network-process.json", identity)
+    if value is None:
+        return
+    control_raw = value.get("control_socket")
+    if isinstance(control_raw, str) and control_raw and _stop_via_control(Path(control_raw), identity, value):
+        return
     process.stop_verified(directory, "network-process.json", identity)
 
 
@@ -120,6 +204,7 @@ print(json.dumps(record))
         ) from error
     return {
         "network_proxy_url": PROXY_URL,
+        "network_http_proxy_url": HTTP_PROXY_URL,
         "network_transport": "disclosed-guest-helper-over-virtio-serial",
         "guest_proxy_pid": str(record["guest_proxy_pid"]),
         "guest_proxy_start": str(record["guest_proxy_start"]),

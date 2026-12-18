@@ -1,6 +1,5 @@
 """Cross-version contracts captured from the published 0.20 wheel, not live VM claims."""
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -36,20 +35,20 @@ def test_old_input_new_output_and_exact_legacy_wire_bytes():
     assert _request_data(request) == expected_request
 
 
-@pytest.mark.parametrize("network", [False, True])
-def test_old_saved_session_signature_survives_name_change(monkeypatch, network):
+def test_old_saved_session_signature_survives_name_change(monkeypatch):
     spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"]))
     monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
     monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
-    spec = spec.model_copy(update={"network_proxy": network})
-    assert (
-        saved_state.signature("unused", spec, "fixture-digest")
-        == FIXTURE["network_signature" if network else "offline_signature"]
-    )
+    assert saved_state.signature("unused", spec, "fixture-digest") == FIXTURE["offline_signature"]
     # A real configuration change must still refuse the previous signature.
     assert (
         saved_state.signature("unused", spec.model_copy(update={"memory_mb": 2048}), "fixture-digest")
-        != FIXTURE["network_signature" if network else "offline_signature"]
+        != FIXTURE["offline_signature"]
+    )
+    # Attaching the optional Reach virtio-serial channel changes the device tree and therefore the signature.
+    assert (
+        saved_state.signature("unused", spec, "fixture-digest", reach_channel=True)
+        != FIXTURE["offline_signature"]
     )
 
 
@@ -83,10 +82,21 @@ def test_old_discovery_command_is_hidden_but_help_still_works():
     assert "engines" in runner.invoke(app, ["-h"]).stdout
 
 
-def test_signed_network_sources_stay_byte_identical():
-    for name, digest in {
-        "network.py": "35c9c2a8b7ba274d88cc3138813fef437954b86886249cb67fe4c157f59cabe7",
-        "network_stream.py": "400621301f34d45af3cafe5e9260e1dae639dae22c8ed461a6bf87b4e3fdf95b",
-        "gateway.py": "cf6f16d04545add047365a6637ac129fd795f1ab74f70ea6d690cdec153c4f8c",
-    }.items():
-        assert hashlib.sha256(Path(saved_state.__file__).with_name(name).read_bytes()).hexdigest() == digest
+def test_network_saved_session_signature_binds_current_network_sources(monkeypatch):
+    spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(update={"network_proxy": True})
+    monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
+    monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
+    current = saved_state.signature("unused", spec, "fixture-digest")
+    # Network runtime evolved (cross-platform getifaddrs, control socket, HTTP CONNECT, MAX_STREAMS=64),
+    # so older v0.20 network saved states must not match the new runtime signature.
+    assert current != FIXTURE["network_signature"]
+    # Signature remains deterministic and sensitive to any change in the three signed network modules.
+    assert saved_state.signature("unused", spec, "fixture-digest") == current
+    original_digest = saved_state.digest
+    for name in ("network.py", "network_stream.py", "gateway.py"):
+        monkeypatch.setattr(
+            saved_state,
+            "digest",
+            lambda path, target=name: "0" * 64 if path.name == target else original_digest(path),
+        )
+        assert saved_state.signature("unused", spec, "fixture-digest") != current

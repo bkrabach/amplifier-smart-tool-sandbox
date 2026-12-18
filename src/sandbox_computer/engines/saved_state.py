@@ -15,7 +15,12 @@ from sandbox_computer.schemas import SandboxComputerError
 
 
 def signature(
-    binary: str, spec: BootSpec, executable_digest: str | None = None, *, engine_tools: dict | None = None
+    binary: str,
+    spec: BootSpec,
+    executable_digest: str | None = None,
+    *,
+    engine_tools: dict | None = None,
+    reach_channel: bool = False,
 ) -> str:
     boot_spec = spec.model_dump(mode="json", by_alias=True)
     if not spec.network_proxy:
@@ -34,6 +39,8 @@ def signature(
         }
     if engine_tools is not None:
         value["engine_tools"] = engine_tools
+    if reach_channel:
+        value["reach_channel"] = True
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -101,7 +108,9 @@ def read_receipt(directory: Path, partial: bool = False) -> dict:
         ) from error
 
 
-def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False) -> dict:
+def validate(
+    directory: Path, binary: str, spec: BootSpec, partial: bool = False, *, reach_channel: bool = False
+) -> dict:
     path = directory / ("session.partial" if partial else "session.bin")
     value = read_receipt(directory, partial)
     try:
@@ -118,7 +127,7 @@ def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False
             from sandbox_computer.engines import qemu_tools
 
             binary = str(qemu_tools.restore(tools, spec.architecture).system)
-        if value.get("signature") != signature(binary, spec, engine_tools=tools):
+        if value.get("signature") != signature(binary, spec, engine_tools=tools, reach_channel=reach_channel):
             raise SandboxComputerError(
                 "saved-state-incompatible",
                 "Saved state belongs to a different engine, kernel, architecture or boot configuration.",

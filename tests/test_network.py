@@ -2,10 +2,14 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import importlib
+import ipaddress
+import os
+from pathlib import Path
 import socket
 import struct
 import sys
 import threading
+import time
 
 import pytest
 
@@ -13,6 +17,7 @@ if sys.platform not in ("linux", "darwin"):
     pytest.skip("Private Unix gateway requires POSIX", allow_module_level=True)
 
 gateway = importlib.import_module("sandbox_computer.engines.gateway")
+network = importlib.import_module("sandbox_computer.engines.network")
 streams = importlib.import_module("sandbox_computer.engines.network_stream")
 
 
@@ -316,3 +321,254 @@ def test_portable_python_uses_atomic_libc_handles_for_owned_helper_cleanup(tmp_p
         if child.poll() is None:
             child.kill()
         child.wait(timeout=2)
+
+
+def test_live_host_addresses_getifaddrs_and_network_supported():
+    addrs = gateway.host_addresses()
+    assert "127.0.0.1" in addrs
+    for addr in addrs:
+        ipaddress.ip_address(addr)
+    assert network.supported() is True
+    for addr in addrs:
+        with pytest.raises(ValueError, match=r"Non-public|inspection failed|Only public|No allowed"):
+            gateway.public_addresses(addr, 443)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "127.0.0.1:443",
+        "192.168.1.1:443",
+        "10.0.0.1:443",
+        "172.16.0.1:443",
+        "100.64.0.1:443",
+        "100.100.100.200:443",
+        "169.254.169.254:80",
+        "168.63.129.16:80",
+        "224.0.0.1:443",
+        "[::1]:443",
+        "[fc00::1]:443",
+        "[fe80::1]:443",
+        "[::ffff:93.184.215.14]:443",
+        "localhost:443",
+        "service.local:443",
+        "metadata.internal:80",
+        "93.184.215.14:22",
+        "93.184.215.14:8080",
+        "93.184.215.14:1080",
+    ],
+)
+def test_http_connect_denies_private_host_cgnat_metadata_ipv6_and_non_web_ports(target):
+    client, server = socket.socketpair()
+    client.settimeout(3)
+    worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
+    worker.start()
+    try:
+        request = f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode()
+        client.sendall(request)
+        response = client.recv(1024)
+        assert response.startswith(b"HTTP/1.1 403 Forbidden\r\n"), f"Expected 403 for {target}, got {response!r}"
+    finally:
+        client.close()
+        worker.join(timeout=3)
+        server.close()
+
+
+def test_http_connect_enforces_post_connect_getpeername_check(monkeypatch):
+    monkeypatch.setattr(gateway, "host_addresses", lambda: {"127.0.0.1"})
+    monkeypatch.setattr(
+        gateway.socket,
+        "getaddrinfo",
+        lambda *_a: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
+    )
+
+    class MismatchedPeerSocket:
+        def settimeout(self, _timeout):
+            pass
+
+        def connect(self, _addr):
+            pass
+
+        def getpeername(self):
+            return ("127.0.0.1", 443)
+
+        def close(self):
+            pass
+
+    client, server = socket.socketpair()
+    client.settimeout(2)
+    monkeypatch.setattr(gateway.socket, "socket", lambda *_a, **_k: MismatchedPeerSocket())
+    worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
+    worker.start()
+    try:
+        client.sendall(b"CONNECT public.example:443 HTTP/1.1\r\nHost: public.example:443\r\n\r\n")
+        assert client.recv(1024).startswith(b"HTTP/1.1 403 Forbidden\r\n")
+    finally:
+        client.close()
+        worker.join(timeout=2)
+        server.close()
+
+
+def test_http_connect_rejects_non_connect_methods_and_malformed_authorities():
+    client, server = socket.socketpair()
+    client.settimeout(2)
+    worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
+    worker.start()
+    try:
+        client.sendall(b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n")
+        assert client.recv(1024).startswith(b"HTTP/1.1 405 Method Not Allowed\r\n")
+    finally:
+        client.close()
+        worker.join(timeout=2)
+        server.close()
+
+    for bad in (
+        b"CONNECT user@example.com:443 HTTP/1.1",
+        b"CONNECT example.com/path:443 HTTP/1.1",
+        b"CONNECT example.com:notaport HTTP/1.1",
+        b"CONNECT example.com:0 HTTP/1.1",
+        b"CONNECT example.com:99999 HTTP/1.1",
+        b"CONNECT example.com:443 HTTP/2.0",
+        b"CONNECT example.com:443\x00 HTTP/1.1",
+    ):
+        with pytest.raises(ValueError, match=r"Invalid|Only HTTP|Port"):
+            gateway.parse_connect_request(bad)
+
+
+def test_http_connect_and_socks5_both_multiplex_through_serve_client(monkeypatch):
+    def open_fixture(host, port):
+        assert host == "public.example"
+        assert port == 443
+        upstream, service = socket.socketpair()
+        upstream.settimeout(2)
+
+        def echo():
+            with service:
+                data = service.recv(1024)
+                service.sendall(b"echo:" + data)
+                service.shutdown(socket.SHUT_WR)
+
+        threading.Thread(target=echo, daemon=True).start()
+        return upstream
+
+    monkeypatch.setattr(gateway, "open_public", open_fixture)
+    left, right = socket.socketpair()
+
+    def accept(channel):
+        with channel:
+            gateway.serve_client(channel)
+
+    host = streams.Multiplexer(left.fileno(), accept)
+    guest = streams.Multiplexer(right.fileno())
+    threads = [threading.Thread(target=m.run, daemon=True) for m in (host, guest)]
+    for t in threads:
+        t.start()
+    try:
+        c1, p1 = socket.socketpair()
+        c1.settimeout(3)
+        guest.add_client(p1)
+        with c1:
+            c1.sendall(b"CONNECT public.example:443 HTTP/1.1\r\nHost: public.example:443\r\n\r\n")
+            reply = gateway.receive(c1, len(b"HTTP/1.1 200 Connection Established\r\n\r\n"))
+            assert reply == b"HTTP/1.1 200 Connection Established\r\n\r\n"
+            c1.sendall(b"hello-connect")
+            c1.shutdown(socket.SHUT_WR)
+            assert gateway.receive(c1, len(b"echo:hello-connect")) == b"echo:hello-connect"
+
+        c2, p2 = socket.socketpair()
+        c2.settimeout(3)
+        guest.add_client(p2)
+        with c2:
+            c2.sendall(b"\x05\x01\x00")
+            assert gateway.receive(c2, 2) == b"\x05\x00"
+            name = b"public.example"
+            c2.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + struct.pack("!H", 443))
+            assert gateway.receive(c2, 10)[1] == 0
+            c2.sendall(b"hello-socks")
+            c2.shutdown(socket.SHUT_WR)
+            assert gateway.receive(c2, len(b"echo:hello-socks")) == b"echo:hello-socks"
+    finally:
+        host.close()
+        guest.close()
+        left.close()
+        right.close()
+        for t in threads:
+            t.join(timeout=2)
+
+
+def test_max_streams_raised_to_64_supports_32_concurrent_streams():
+    assert streams.MAX_STREAMS == 64
+    left, right = socket.socketpair()
+
+    def echo(channel):
+        with channel:
+            data = channel.recv(64)
+            channel.sendall(b"ok:" + data)
+            channel.shutdown(socket.SHUT_WR)
+
+    host = streams.Multiplexer(left.fileno(), echo)
+    guest = streams.Multiplexer(right.fileno())
+    workers = [threading.Thread(target=m.run, daemon=True) for m in (host, guest)]
+    for w in workers:
+        w.start()
+
+    def run_one(index: int) -> bytes:
+        caller, proxy_sock = socket.socketpair()
+        caller.settimeout(5)
+        guest.add_client(proxy_sock)
+        payload = f"s{index:02d}".encode()
+        with caller:
+            caller.sendall(payload)
+            caller.shutdown(socket.SHUT_WR)
+            return gateway.receive(caller, len(payload) + 3)
+
+    try:
+        with ThreadPoolExecutor(max_workers=32) as pool:
+            results = list(pool.map(run_one, range(32)))
+        assert results == [f"ok:s{i:02d}".encode() for i in range(32)]
+    finally:
+        host.close()
+        guest.close()
+        left.close()
+        right.close()
+        for w in workers:
+            w.join(timeout=2)
+
+
+def test_live_gateway_control_socket_lifecycle_without_pidfd(tmp_path, monkeypatch):
+    from sandbox_computer.runtime import process
+
+    monkeypatch.setattr(process, "_pidfd_api", lambda: None)
+    state_dir = tmp_path / "inst"
+    state_dir.mkdir(mode=0o700)
+    sock_dir = Path("/tmp") / f"sc-test-{os.getuid()}-{os.getpid()}-{int(time.time() * 1000) % 100000}"
+    sock_dir.mkdir(mode=0o700, exist_ok=True)
+    endpoint = sock_dir / "gw"
+    control = endpoint.with_name("gw-ctl")
+    identity = "inst-gateway-ctl-test"
+    try:
+        args = network.start(identity, state_dir, endpoint)
+        assert any("org.sandbox-computer.network" in item for item in args)
+        assert endpoint.is_socket()
+        assert (endpoint.stat().st_mode & 0o777) == 0o600
+        assert control.is_socket()
+        assert (control.stat().st_mode & 0o777) == 0o600
+
+        receipt = process.verified(state_dir, "network-process.json", identity)
+        assert receipt is not None
+        assert receipt["control_socket"] == str(control)
+
+        with pytest.raises(ValueError, match="failed"):
+            network._control_call(control, "quit", {"instance_id": "wrong-id"})
+        assert process.verified(state_dir, "network-process.json", identity) is not None
+
+        network.stop(state_dir, identity)
+        assert process.verified(state_dir, "network-process.json", identity) is None
+        assert not endpoint.exists()
+        assert not control.exists()
+    finally:
+        if process.verified(state_dir, "network-process.json", identity) is not None:
+            network.stop(state_dir, identity)
+        for child in sock_dir.iterdir():
+            child.unlink(missing_ok=True)
+        sock_dir.rmdir()
