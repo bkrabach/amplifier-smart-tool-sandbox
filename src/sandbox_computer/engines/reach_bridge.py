@@ -1,12 +1,10 @@
-"""Experimental host-to-guest initiator-only bridge for the org.amplifier.reach virtio-serial channel.
-
-This is an experimental host-bridge primitive; end-to-end guest-side acceptor integration lands in Phase 3.
-"""
+"""Host-to-guest initiator-only bridge and guest systemd helpers for org.amplifier.reach."""
 
 from contextlib import suppress
 import errno
 import os
 from pathlib import Path
+import re
 import socket
 import stat
 import threading
@@ -14,9 +12,43 @@ import time
 from typing import Self
 
 from sandbox_computer.engines.network_stream import Multiplexer
+from sandbox_computer.engines.reach_guest import (
+    DEFAULT_TARGET_HOST,
+    DEFAULT_TARGET_PORT,
+    REACH_PORT_NAME,
+    ReachGuestAcceptor,
+    guest_acceptor_script,
+    validate_port_name,
+    validate_target,
+)
 from sandbox_computer.schemas import SandboxComputerError
 
-REACH_PORT_NAME = "org.amplifier.reach"
+DEFAULT_GUEST_LIB_DIR = "/usr/local/lib/sandbox-computer"
+DEFAULT_REACH_BINARY = "/usr/local/bin/amplifier-reach"
+DEFAULT_REACH_STATE_DIR = "/var/lib/amplifier-reach"
+DEFAULT_GUEST_USER = "sandbox"
+GUEST_HTTP_PROXY_URL = "http://127.0.0.1:1080"
+ALLOWED_POLICIES = ("none", "internet-only")
+_USER_NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+_LOOPBACK_PROXY_RE = re.compile(r"^(?:http|socks5h)://127\.0\.0\.1:([1-9][0-9]{0,4})$")
+
+__all__ = [
+    "ALLOWED_POLICIES",
+    "DEFAULT_GUEST_LIB_DIR",
+    "DEFAULT_GUEST_USER",
+    "DEFAULT_REACH_BINARY",
+    "DEFAULT_REACH_STATE_DIR",
+    "DEFAULT_TARGET_HOST",
+    "DEFAULT_TARGET_PORT",
+    "GUEST_HTTP_PROXY_URL",
+    "REACH_PORT_NAME",
+    "ReachBridge",
+    "ReachGuestAcceptor",
+    "bridge_systemd_unit",
+    "guest_acceptor_script",
+    "guest_reach_units",
+    "reach_systemd_unit",
+]
 
 
 def _verify_private_parent(path: Path) -> None:
@@ -243,3 +275,165 @@ class ReachBridge:
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+
+def _validate_policy(policy: str) -> str:
+    if not isinstance(policy, str) or policy not in ALLOWED_POLICIES:
+        raise ValueError(f"Unsupported guest Reach network policy: {policy!r} (expected one of {ALLOWED_POLICIES})")
+    return policy
+
+
+def _validate_systemd_path(value: str, label: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value.startswith("/")
+        or any(ch in value for ch in ("\r", "\n", "\x00", " ", "\t", '"', "'", "\\", "$", "`", "%"))
+    ):
+        raise ValueError(f"Invalid {label} path for systemd unit: {value!r}")
+    return value
+
+
+def _validate_user(user: str) -> str:
+    if not isinstance(user, str) or not _USER_NAME_RE.fullmatch(user):
+        raise ValueError(f"Invalid guest systemd user name: {user!r}")
+    return user
+
+
+def _validate_loopback_proxy_url(proxy_url: str) -> str:
+    if not isinstance(proxy_url, str):
+        raise ValueError(f"Invalid loopback proxy URL: {proxy_url!r}")
+    match = _LOOPBACK_PROXY_RE.fullmatch(proxy_url)
+    if not match or not (1 <= int(match.group(1)) <= 65535):
+        raise ValueError(f"Guest Reach proxy URL must be a credential-free 127.0.0.1 URL; got {proxy_url!r}")
+    return proxy_url
+
+
+def bridge_systemd_unit(
+    *,
+    port: int = DEFAULT_TARGET_PORT,
+    port_name: str = REACH_PORT_NAME,
+    script_path: str = f"{DEFAULT_GUEST_LIB_DIR}/reach_guest.py",
+    python_executable: str = "/usr/bin/python3",
+    user: str | None = None,
+) -> str:
+    """Generate the guest ``amplifier-reach-bridge.service`` systemd unit."""
+    _, validated_port = validate_target(DEFAULT_TARGET_HOST, port)
+    validated_port_name = validate_port_name(port_name)
+    validated_script = _validate_systemd_path(script_path, "script_path")
+    validated_python = _validate_systemd_path(python_executable, "python_executable")
+    user_lines: list[str] = []
+    if user is not None:
+        validated_user = _validate_user(user)
+        user_lines.extend([f"User={validated_user}", f"Group={validated_user}"])
+    lines = [
+        "[Unit]",
+        "Description=Sandbox host-to-guest Reach virtio-serial bridge",
+        "After=local-fs.target amplifier-reach.service",
+        "Wants=amplifier-reach.service",
+        "",
+        "[Service]",
+        "Type=simple",
+        *user_lines,
+        f"ExecStart={validated_python} -I {validated_script} --port {validated_port} --port-name {validated_port_name}",
+        "Restart=always",
+        "RestartSec=1",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def reach_systemd_unit(
+    *,
+    policy: str = "none",
+    port: int = DEFAULT_TARGET_PORT,
+    executable: str = DEFAULT_REACH_BINARY,
+    state_dir: str = DEFAULT_REACH_STATE_DIR,
+    user: str = DEFAULT_GUEST_USER,
+    proxy_url: str = GUEST_HTTP_PROXY_URL,
+) -> str:
+    """Generate the guest ``amplifier-reach.service`` systemd unit.
+
+    Sets ``AMPLIFIER_REACH_PROXY`` and ``AMPLIFIER_REACH_PROXY_RESOLVE=remote``
+    ONLY when ``policy == "internet-only"``; leaves proxy unset in clean-room
+    (``policy == "none"``) mode.
+    """
+    validated_policy = _validate_policy(policy)
+    _, validated_port = validate_target(DEFAULT_TARGET_HOST, port)
+    validated_exec = _validate_systemd_path(executable, "executable")
+    validated_state = _validate_systemd_path(state_dir, "state_dir")
+    validated_user = _validate_user(user)
+    env_lines: list[str] = []
+    if validated_policy == "internet-only":
+        validated_proxy = _validate_loopback_proxy_url(proxy_url)
+        env_lines.extend(
+            [
+                f"Environment=AMPLIFIER_REACH_PROXY={validated_proxy}",
+                "Environment=AMPLIFIER_REACH_PROXY_RESOLVE=remote",
+            ]
+        )
+    lines = [
+        "[Unit]",
+        "Description=Amplifier Reach guest loopback service",
+        "After=local-fs.target",
+        "",
+        "[Service]",
+        "Type=simple",
+        f"User={validated_user}",
+        f"Group={validated_user}",
+        *env_lines,
+        f"ExecStart={validated_exec} serve --host {DEFAULT_TARGET_HOST} --port {validated_port} --state-dir {validated_state}",
+        "Restart=on-failure",
+        "RestartSec=2",
+        "NoNewPrivileges=yes",
+        "PrivateTmp=yes",
+        "",
+        "[Install]",
+        "WantedBy=multi-user.target",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def guest_reach_units(
+    *,
+    policy: str = "none",
+    port: int = DEFAULT_TARGET_PORT,
+    port_name: str = REACH_PORT_NAME,
+    lib_dir: str = DEFAULT_GUEST_LIB_DIR,
+    executable: str = DEFAULT_REACH_BINARY,
+    state_dir: str = DEFAULT_REACH_STATE_DIR,
+    user: str = DEFAULT_GUEST_USER,
+    bridge_user: str | None = None,
+    proxy_url: str = GUEST_HTTP_PROXY_URL,
+) -> dict[str, str]:
+    """Return guest file paths and contents for embedding Reach + virtio-serial bridge in a baseline."""
+    validated_lib = _validate_systemd_path(lib_dir, "lib_dir").rstrip("/")
+    if not validated_lib:
+        raise ValueError("lib_dir cannot be filesystem root")
+    network_stream_path = Path(__file__).with_name("network_stream.py")
+    script_path = f"{validated_lib}/reach_guest.py"
+    return {
+        f"{validated_lib}/network_stream.py": network_stream_path.read_text(encoding="utf-8"),
+        script_path: guest_acceptor_script(port=port, port_name=port_name),
+        "/etc/systemd/system/amplifier-reach.service": reach_systemd_unit(
+            policy=policy,
+            port=port,
+            executable=executable,
+            state_dir=state_dir,
+            user=user,
+            proxy_url=proxy_url,
+        ),
+        "/etc/systemd/system/amplifier-reach-bridge.service": bridge_systemd_unit(
+            port=port,
+            port_name=port_name,
+            script_path=script_path,
+            user=bridge_user,
+        ),
+    }
