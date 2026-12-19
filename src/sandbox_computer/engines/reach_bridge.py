@@ -38,6 +38,10 @@ ALLOWED_POLICIES = ("none", "internet-only")
 MAX_HEALTH_RESPONSE_BYTES = 65536
 DEFAULT_HEALTH_TIMEOUT = 60.0
 DEFAULT_HEALTH_POLL_INTERVAL = 0.5
+_MAX_HEALTH_PROBE_SECONDS = 2.0
+_HEALTHY_STATUS_VALUES = frozenset({"ok", "healthy", "ready"})
+_REACH_HEALTH_NAME = "Amplifier Reach"
+_REACH_PROTOCOL_NAME = "amplifier-reach"
 _USER_NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _LOOPBACK_PROXY_RE = re.compile(r"^(?:http|socks5h)://127\.0\.0\.1:([1-9][0-9]{0,4})$")
 
@@ -267,7 +271,7 @@ class ReachBridge:
         timeout: float = DEFAULT_HEALTH_TIMEOUT,
         poll_interval: float = DEFAULT_HEALTH_POLL_INTERVAL,
     ) -> dict[str, Any]:
-        """Poll guest Reach ``GET /health`` over this bridge's local socket until 200 JSON."""
+        """Poll guest Reach ``GET /health`` over this bridge's local socket until affirmative 200 Reach JSON."""
         return _wait_for_reach_health(
             self.local_socket,
             target_port=target_port,
@@ -284,7 +288,7 @@ class ReachBridge:
         timeout: float = DEFAULT_HEALTH_TIMEOUT,
         poll_interval: float = DEFAULT_HEALTH_POLL_INTERVAL,
     ) -> dict[str, Any]:
-        """Poll guest Reach ``GET /health`` over an ``AF_UNIX`` bridge socket until 200 JSON."""
+        """Poll guest Reach ``GET /health`` over an ``AF_UNIX`` bridge socket until affirmative 200 Reach JSON."""
         return wait_for_reach_health(
             socket_path,
             target_port=target_port,
@@ -322,12 +326,48 @@ class ReachBridge:
         self.close()
 
 
+class _DeadlineSocket(socket.socket):
+    """Stream socket that clamps connect, send, and recv calls to an absolute monotonic deadline."""
+
+    def __init__(self, family: int, sock_type: int, *, deadline: float) -> None:
+        super().__init__(family, sock_type)
+        self._deadline = deadline
+
+    def _apply_deadline(self) -> None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("health probe exceeded deadline")
+        self.settimeout(max(0.001, remaining))
+
+    def connect(self, address: Any) -> None:
+        self._apply_deadline()
+        super().connect(address)
+
+    def send(self, data: Any, flags: int = 0) -> int:
+        self._apply_deadline()
+        return super().send(data, flags)
+
+    def sendall(self, data: Any, flags: int = 0) -> None:
+        self._apply_deadline()
+        super().sendall(data, flags)
+
+    def recv(self, bufsize: int, flags: int = 0) -> bytes:
+        self._apply_deadline()
+        return super().recv(bufsize, flags)
+
+    def recv_into(self, buffer: Any, nbytes: int | None = 0, flags: int = 0) -> int:
+        self._apply_deadline()
+        return super().recv_into(buffer, 0 if nbytes is None else nbytes, flags)
+
+
 class _UnixHTTPConnection(http.client.HTTPConnection):
     """Stdlib HTTP/1.1 connection over a host-private AF_UNIX bridge socket."""
 
-    def __init__(self, socket_path: Path, target_port: int, *, timeout: float) -> None:
-        super().__init__(DEFAULT_TARGET_HOST, target_port, timeout=timeout)
+    def __init__(self, socket_path: Path, target_port: int, *, deadline: float) -> None:
+        remaining = max(0.05, deadline - time.monotonic())
+        super().__init__(DEFAULT_TARGET_HOST, target_port, timeout=remaining)
         self._socket_path = str(socket_path)
+        self._deadline = deadline
 
     def connect(self) -> None:
         af_unix = getattr(socket, "AF_UNIX", None)
@@ -337,9 +377,12 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
                 "AF_UNIX sockets are not supported on this platform.",
                 "Use a POSIX host supporting host-private Unix bridge sockets.",
             )
-        sock = socket.socket(af_unix, socket.SOCK_STREAM)
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("health probe exceeded deadline before connect")
+        sock = _DeadlineSocket(af_unix, socket.SOCK_STREAM, deadline=self._deadline)
         try:
-            sock.settimeout(self.timeout)
+            sock.settimeout(max(0.001, remaining))
             sock.connect(self._socket_path)
         except BaseException:
             with suppress(OSError):
@@ -354,14 +397,78 @@ def _validate_positive_finite(value: float, label: str) -> float:
     return float(value)
 
 
-def _probe_reach_health(socket_path: Path, target_port: int, *, timeout: float) -> dict[str, Any]:
+def _read_bounded_body(
+    response: http.client.HTTPResponse,
+    sock: socket.socket | None,
+    *,
+    deadline: float,
+    max_bytes: int,
+) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    limit = max_bytes + 1
+    while total < limit:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("health probe exceeded deadline while reading response body")
+        if sock is not None:
+            sock.settimeout(max(0.001, remaining))
+        chunk = response.read1(min(4096, limit - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
+def _reject_unhealthy_health_fields(payload: dict[str, Any]) -> None:
+    if "error" in payload and payload["error"] is not None:
+        raise RuntimeError(f"health endpoint reported error={payload['error']!r}")
+    if "ok" in payload and payload["ok"] is not True:
+        raise RuntimeError(f"health endpoint reported ok={payload['ok']!r}")
+    if "status" in payload:
+        status = payload["status"]
+        if not isinstance(status, str) or status.strip().lower() not in _HEALTHY_STATUS_VALUES:
+            raise RuntimeError(f"health endpoint reported non-ready status={status!r}")
+
+
+def _validate_reach_health_payload(payload: object) -> dict[str, Any]:
+    """Validate an affirmative Amplifier Reach ``GET /health`` (``system.info``) JSON payload.
+
+    Amplifier Reach ``GET /health`` returns ``system.info`` JSON identifying the
+    helper (``name == "Amplifier Reach"``, ``protocol.name == "amplifier-reach"``,
+    integer ``protocol.version >= 1``, non-empty ``device_id`` and ``version``).
+    Empty objects, unrelated services, or payloads carrying error/non-ready status
+    fields fail closed.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError(f"health response must be a JSON object; got {type(payload).__name__}")
+    _reject_unhealthy_health_fields(payload)
+    if payload.get("name") != _REACH_HEALTH_NAME:
+        raise RuntimeError(
+            f"health response did not affirmatively identify {_REACH_HEALTH_NAME!r} (got name={payload.get('name')!r})"
+        )
+    protocol = payload.get("protocol")
+    if not isinstance(protocol, dict) or protocol.get("name") != _REACH_PROTOCOL_NAME:
+        raise RuntimeError(f"health response missing {_REACH_PROTOCOL_NAME!r} protocol metadata")
+    protocol_version = protocol.get("version")
+    if isinstance(protocol_version, bool) or not isinstance(protocol_version, int) or protocol_version < 1:
+        raise RuntimeError(f"health response protocol.version must be an integer >= 1 (got {protocol_version!r})")
+    for field in ("device_id", "version"):
+        value = payload.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise RuntimeError(f"health response missing non-empty {field}")
+    return payload
+
+
+def _probe_reach_health(socket_path: Path, target_port: int, *, deadline: float) -> dict[str, Any]:
     if socket_path.is_symlink():
         raise SandboxComputerError(
             "unsafe-control-path",
             "Reach bridge socket path cannot be a symlink.",
             "Inspect owned control state before retrying.",
         )
-    conn = _UnixHTTPConnection(socket_path, target_port, timeout=timeout)
+    conn = _UnixHTTPConnection(socket_path, target_port, deadline=deadline)
     try:
         conn.putrequest("GET", "/health", skip_host=True)
         conn.putheader("Host", f"{DEFAULT_TARGET_HOST}:{target_port}")
@@ -369,7 +476,7 @@ def _probe_reach_health(socket_path: Path, target_port: int, *, timeout: float) 
         conn.putheader("Connection", "close")
         conn.endheaders()
         response = conn.getresponse()
-        raw = response.read(MAX_HEALTH_RESPONSE_BYTES + 1)
+        raw = _read_bounded_body(response, conn.sock, deadline=deadline, max_bytes=MAX_HEALTH_RESPONSE_BYTES)
     finally:
         conn.close()
     if len(raw) > MAX_HEALTH_RESPONSE_BYTES:
@@ -377,11 +484,7 @@ def _probe_reach_health(socket_path: Path, target_port: int, *, timeout: float) 
     if response.status != 200:
         raise RuntimeError(f"HTTP {response.status} {response.reason}")
     payload = json.loads(raw.decode("utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError(f"health response must be a JSON object; got {type(payload).__name__}")
-    if payload.get("ok") is False:
-        raise RuntimeError("health endpoint reported ok=false")
-    return payload
+    return _validate_reach_health_payload(payload)
 
 
 def _normalize_socket_path(socket_path: Path | str) -> Path:
@@ -425,12 +528,16 @@ def _wait_for_reach_health(
         if stop_event is not None and stop_event.is_set():
             last_error = "bridge closed before guest Reach became healthy"
             break
-        remaining = deadline - time.monotonic()
+        now = time.monotonic()
+        remaining = deadline - now
         if attempts > 0 and remaining <= 0:
             break
         attempts += 1
+        probe_deadline = min(deadline, now + _MAX_HEALTH_PROBE_SECONDS)
+        if probe_deadline <= now:
+            probe_deadline = now + 0.05
         try:
-            return _probe_reach_health(path, validated_port, timeout=min(max(0.05, remaining), 2.0))
+            return _probe_reach_health(path, validated_port, deadline=probe_deadline)
         except SandboxComputerError:
             raise
         except (OSError, http.client.HTTPException, ValueError, RuntimeError, UnicodeDecodeError) as error:
@@ -463,7 +570,7 @@ def wait_for_reach_health(
     timeout: float = DEFAULT_HEALTH_TIMEOUT,
     poll_interval: float = DEFAULT_HEALTH_POLL_INTERVAL,
 ) -> dict[str, Any]:
-    """Poll guest Reach ``GET /health`` over an ``AF_UNIX`` bridge socket until 200 JSON."""
+    """Poll guest Reach ``GET /health`` over an ``AF_UNIX`` bridge socket until affirmative 200 Reach JSON."""
     return _wait_for_reach_health(
         socket_path,
         target_port=target_port,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -82,6 +82,34 @@ def _reserve_ephemeral_port() -> int:
         return int(probe.getsockname()[1])
 
 
+def _reach_health_payload(
+    *,
+    version: str = "0.6.10",
+    device_id: str = "0123456789abcdef0123456789abcdef",
+    **extra: Any,
+) -> dict[str, Any]:
+    """Return a payload matching real Amplifier Reach ``GET /health`` (``system.info``)."""
+    payload: dict[str, Any] = {
+        "name": "Amplifier Reach",
+        "access_mode": "full-computer",
+        "version": version,
+        "protocol": {
+            "name": "amplifier-reach",
+            "version": 1,
+            "features": ["scoped-links", "boot-identity"],
+        },
+        "device_id": device_id,
+        "boot_id": "fedcba9876543210",
+        "helper_started": "2026-12-19T00:00:00Z",
+        "platform": "Linux",
+        "architecture": "aarch64",
+        "hostname": "sandbox",
+        "build": {"source_install": True},
+    }
+    payload.update(extra)
+    return payload
+
+
 def _start_health_server(
     port: int,
     *,
@@ -121,7 +149,7 @@ def _start_health_server(
             body = (
                 response_body
                 if response_body is not None
-                else json.dumps({"ok": True, "service": "amplifier-reach", "attempt": call_num}).encode("utf-8")
+                else json.dumps(_reach_health_payload(attempt=call_num)).encode("utf-8")
             )
             self._write(response_status, body)
 
@@ -140,6 +168,66 @@ def _start_health_server(
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     return server, thread
+
+
+@contextmanager
+def _slow_trickle_tcp_server(*, mode: str) -> Generator[int]:
+    """Raw loopback TCP server that trickles bytes continuously faster than per-chunk timeouts."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    listener.settimeout(0.05)
+    port = int(listener.getsockname()[1])
+    stop = threading.Event()
+    workers: list[threading.Thread] = []
+
+    def _serve_client(conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(1.0)
+            with suppress(OSError):
+                # Drain initial HTTP request bytes so client advances to reading the response.
+                conn.recv(4096)
+                if mode == "body":
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\n"
+                        b"Content-Type: application/json\r\n"
+                        b"Content-Length: 4096\r\n"
+                        b"Connection: close\r\n\r\n"
+                        b"{"
+                    )
+                    chunk = b" "
+                else:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\n")
+                    chunk = b"X-Pad: a\r\n"
+                while not stop.is_set():
+                    conn.sendall(chunk)
+                    if stop.wait(0.04):
+                        break
+
+    def _accept_loop() -> None:
+        while not stop.is_set():
+            try:
+                client, _ = listener.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                break
+            worker = threading.Thread(target=_serve_client, args=(client,), daemon=True)
+            workers.append(worker)
+            worker.start()
+
+    accept_thread = threading.Thread(target=_accept_loop, daemon=True)
+    accept_thread.start()
+    try:
+        yield port
+    finally:
+        stop.set()
+        with suppress(OSError):
+            listener.close()
+        accept_thread.join(timeout=2.0)
+        for worker in workers:
+            worker.join(timeout=2.0)
 
 
 # ---------------------------------------------------------------------------
@@ -485,13 +573,14 @@ def test_wait_for_reach_health_polls_until_delayed_server_becomes_healthy() -> N
                     timeout=5.0,
                     poll_interval=0.05,
                 )
-                assert payload == {"ok": True, "service": "amplifier-reach", "attempt": 3}
+                assert payload == _reach_health_payload(attempt=3)
                 assert observed_hosts
                 assert all(host == f"127.0.0.1:{target_port}" for host in observed_hosts)
 
                 # Instance convenience method also succeeds once healthy.
                 second = bridge.wait_health(target_port=target_port, timeout=2.0, poll_interval=0.05)
-                assert second["ok"] is True
+                assert second["name"] == "Amplifier Reach"
+                assert second["protocol"]["name"] == "amplifier-reach"
                 assert second["attempt"] == 4
     finally:
         starter.join(timeout=2.0)
@@ -523,9 +612,14 @@ def test_wait_for_reach_health_times_out_cleanly_with_last_error_detail() -> Non
                 )
             elapsed = time.monotonic() - started
             assert failed.value.code == "reach-readiness-timeout"
-            assert failed.value.details["target_port"] == unused_port
-            assert failed.value.details["attempts"] >= 2
-            assert failed.value.details["last_error"]
+            assert failed.value.details.get("target_port") == unused_port
+            attempts = failed.value.details.get("attempts")
+            assert isinstance(attempts, int)
+            assert not isinstance(attempts, bool)
+            assert attempts >= 2
+            last_error = failed.value.details.get("last_error")
+            assert isinstance(last_error, str)
+            assert last_error
             assert elapsed < 2.0
 
         # Absent socket also times out cleanly with FileNotFoundError recorded.
@@ -537,7 +631,7 @@ def test_wait_for_reach_health_times_out_cleanly_with_last_error_detail() -> Non
                 poll_interval=0.05,
             )
         assert missing.value.code == "reach-readiness-timeout"
-        assert "FileNotFoundError" in str(missing.value.details["last_error"])
+        assert "FileNotFoundError" in str(missing.value.details.get("last_error"))
 
 
 @_POSIX_ONLY
@@ -550,11 +644,26 @@ def test_wait_for_reach_health_rejects_symlink_and_unhealthy_or_oversized_respon
             reach_bridge.wait_for_reach_health(sym_sock, timeout=1.0, poll_interval=0.05)
         assert sym_err.value.code == "unsafe-control-path"
 
-        for label, body in (
+        bad_bodies: tuple[tuple[str, bytes], ...] = (
             ("non-json", b"<html>not-json</html>"),
+            ("empty-object", b"{}"),
+            ("status-starting", b'{"status":"starting"}'),
             ("ok-false", b'{"ok":false}'),
+            ("ok-true-non-reach", b'{"ok":true}'),
+            ("status-ok-non-reach", b'{"status":"ok"}'),
+            ("partial-reach-name-only", b'{"name":"Amplifier Reach"}'),
+            ("reach-status-starting", json.dumps(_reach_health_payload(status="starting")).encode("utf-8")),
+            ("reach-ok-false", json.dumps(_reach_health_payload(ok=False)).encode("utf-8")),
+            ("reach-error", json.dumps(_reach_health_payload(error={"code": "starting"})).encode("utf-8")),
+            (
+                "reach-bool-proto-ver",
+                json.dumps(
+                    {**_reach_health_payload(), "protocol": {"name": "amplifier-reach", "version": True}}
+                ).encode("utf-8"),
+            ),
             ("oversized", b"{" + (b"a" * (reach_bridge.MAX_HEALTH_RESPONSE_BYTES + 128)) + b"}"),
-        ):
+        )
+        for label, body in bad_bodies:
             port = _reserve_ephemeral_port()
             server, thread = _start_health_server(port, response_status=200, response_body=body)
             try:
@@ -570,14 +679,42 @@ def test_wait_for_reach_health_rejects_symlink_and_unhealthy_or_oversized_respon
                         reach_bridge.wait_for_reach_health(
                             local_sock,
                             target_port=port,
-                            timeout=0.2,
-                            poll_interval=0.05,
+                            timeout=0.15,
+                            poll_interval=0.04,
                         )
-                    assert bad.value.code == "reach-readiness-timeout"
+                    assert bad.value.code == "reach-readiness-timeout", label
             finally:
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2.0)
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("trickle_mode", ["body", "headers"])
+def test_wait_for_reach_health_enforces_overall_deadline_on_slow_trickle(trickle_mode: str) -> None:
+    with _slow_trickle_tcp_server(mode=trickle_mode) as port, _private_socket_dir() as sock_dir:
+        local_sock = sock_dir / f"trickle-{trickle_mode}.sock"
+        host_chan, guest_chan = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        with (
+            reach_guest.ReachGuestAcceptor(target_port=port, channel=guest_chan, connect_timeout=1.0) as guest,
+            reach_bridge.ReachBridge(None, local_sock, vm_channel=host_chan, connect_timeout=1.0) as bridge,
+        ):
+            assert bridge.wait_ready(timeout=3.0)
+            assert guest.wait_ready(timeout=3.0)
+            started = time.monotonic()
+            with pytest.raises(SandboxComputerError) as timed_out:
+                reach_bridge.wait_for_reach_health(
+                    local_sock,
+                    target_port=port,
+                    timeout=0.35,
+                    poll_interval=0.05,
+                )
+            elapsed = time.monotonic() - started
+            assert timed_out.value.code == "reach-readiness-timeout"
+            assert elapsed < 1.2, f"slow-trickle {trickle_mode} exceeded overall deadline ({elapsed:.3f}s)"
+            last_error = timed_out.value.details.get("last_error")
+            assert isinstance(last_error, str)
+            assert "TimeoutError" in last_error
 
 
 def test_wait_for_reach_health_validates_arguments_fail_closed(tmp_path: Path) -> None:
