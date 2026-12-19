@@ -171,15 +171,18 @@ def _host_interfaces_getifaddrs() -> tuple[set[str], list[_IPNetwork]]:
                     if ip_obj.is_loopback:
                         saw_loopback = True
                     addresses.add(str(ip_obj))
-                    if entry.ifa_netmask:
-                        mask_bytes = extract_mask(entry.ifa_netmask, family)
-                        if mask_bytes is not None:
-                            prefixlen = _mask_to_prefixlen(mask_bytes)
-                            if prefixlen is not None and prefixlen > 0:
-                                net = ipaddress.ip_network((ip_obj, prefixlen), strict=False)
-                                if net not in seen_networks:
-                                    seen_networks.add(net)
-                                    networks.append(net)
+                    if not entry.ifa_netmask:
+                        raise ValueError("Host interface subnet inspection incomplete")
+                    mask_bytes = extract_mask(entry.ifa_netmask, family)
+                    if mask_bytes is None:
+                        raise ValueError("Host interface subnet inspection incomplete")
+                    prefixlen = _mask_to_prefixlen(mask_bytes)
+                    if prefixlen is None or prefixlen <= 0 or prefixlen > ip_obj.max_prefixlen:
+                        raise ValueError("Host interface subnet inspection incomplete")
+                    net = ipaddress.ip_network((ip_obj, prefixlen), strict=False)
+                    if net not in seen_networks:
+                        seen_networks.add(net)
+                        networks.append(net)
             current = entry.ifa_next
     finally:
         freeifaddrs(head)
@@ -207,16 +210,25 @@ def _host_interfaces_ip_command() -> tuple[set[str], list[_IPNetwork]]:
         for address in interface.get("addr_info", ()):
             if address.get("family") not in ("inet", "inet6"):
                 continue
-            ip_obj = ipaddress.ip_address(address["local"])
+            local = address.get("local")
+            if not isinstance(local, str):
+                raise ValueError("Host interface inspection incomplete")
+            ip_obj = ipaddress.ip_address(local)
             if ip_obj.is_loopback:
                 saw_loopback = True
             addresses.add(str(ip_obj))
             prefixlen = address.get("prefixlen")
-            if isinstance(prefixlen, int) and prefixlen > 0:
-                net = ipaddress.ip_network((ip_obj, prefixlen), strict=False)
-                if net not in seen_networks:
-                    seen_networks.add(net)
-                    networks.append(net)
+            if (
+                isinstance(prefixlen, bool)
+                or not isinstance(prefixlen, int)
+                or prefixlen <= 0
+                or prefixlen > ip_obj.max_prefixlen
+            ):
+                raise ValueError("Host interface subnet inspection incomplete")
+            net = ipaddress.ip_network((ip_obj, prefixlen), strict=False)
+            if net not in seen_networks:
+                seen_networks.add(net)
+                networks.append(net)
     if not saw_loopback or not addresses or "127.0.0.1" not in addresses:
         raise ValueError("Host interface inspection incomplete")
     return addresses, networks
@@ -464,9 +476,7 @@ def _read_control_line(channel: socket.socket) -> bytes:
     return bytes(buffer).split(b"\n", 1)[0]
 
 
-def _handle_control_client(
-    client: socket.socket, identity: str, trigger_shutdown
-) -> bool:
+def _handle_control_client(client: socket.socket, identity: str, trigger_shutdown) -> bool:
     client.settimeout(2)
     try:
         raw = _read_control_line(client)
@@ -508,7 +518,7 @@ def _serve_control_loop(
         if shutdown_flag is not None and shutdown_flag[0]:
             trigger_shutdown()
             break
-        watch: list[object] = [control_listener]
+        watch: list[socket.socket | int] = [control_listener]
         if wake_fd is not None:
             watch.append(wake_fd)
         try:

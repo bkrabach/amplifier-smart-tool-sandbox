@@ -87,8 +87,6 @@ class ManagedInstance(DataModel):
     state: Literal["creating", "stopped", "starting", "running", "suspended", "failed", "unknown", "destroyed"]
     retention: Literal["destroy", "retain-on-failure", "persistent", "park"] = "destroy"
     network: Literal["none", "internet-only"] = "none"
-    # Experimental host-bridge primitive (virtio-serial org.amplifier.reach); guest-side acceptor lands in Phase 3.
-    reach_channel: bool = False
     profile: ThreatProfile = "installer"
     pid: int | None = None
     process_identity: str | None = None

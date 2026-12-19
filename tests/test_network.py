@@ -425,6 +425,190 @@ def test_mask_to_prefixlen_and_missing_loopback_fail_closed(monkeypatch):
         gateway._host_interfaces_ip_command()
 
 
+def _install_fake_getifaddrs(monkeypatch, entries):
+    import ctypes
+
+    def fake_getifaddrs(head_ptr):
+        addr = ctypes.c_void_p(ctypes.addressof(entries[0]) if entries else 0)
+        ctypes.memmove(head_ptr, ctypes.byref(addr), ctypes.sizeof(ctypes.c_void_p))
+        return 0
+
+    class _Callable:
+        def __init__(self, fn):
+            self._fn = fn
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self._fn(*args)
+
+    class FakeLibC:
+        def __init__(self):
+            self.getifaddrs = _Callable(fake_getifaddrs)
+            self.freeifaddrs = _Callable(lambda _head: None)
+
+    fake_libc = FakeLibC()
+    monkeypatch.setattr(gateway.ctypes, "CDLL", lambda *_a, **_k: fake_libc)
+
+
+def _make_sockaddr_in(octets: tuple[int, int, int, int], *, sa_len: int | None = None, family: int = socket.AF_INET):
+    import ctypes
+
+    arr = (ctypes.c_ubyte * 4)(*octets)
+    if sys.platform == "darwin":
+        length = ctypes.sizeof(gateway._SockAddrInDarwin) if sa_len is None else sa_len
+        return gateway._SockAddrInDarwin(sin_len=length, sin_family=family, sin_port=0, sin_addr=arr)
+    return gateway._SockAddrInLinux(sin_family=family, sin_port=0, sin_addr=arr)
+
+
+@pytest.mark.parametrize("case", ["missing_netmask", "non_contiguous", "zero_netmask", "unreadable_netmask"])
+def test_getifaddrs_fails_closed_on_incomplete_or_invalid_netmask(monkeypatch, case):
+    import ctypes
+
+    lo_addr = _make_sockaddr_in((127, 0, 0, 1))
+    lo_mask = _make_sockaddr_in((255, 0, 0, 0))
+    lan_addr = _make_sockaddr_in((198, 51, 100, 10))
+    if case == "missing_netmask":
+        lan_mask = None
+        lan_mask_ptr = 0
+    elif case == "non_contiguous":
+        lan_mask = _make_sockaddr_in((255, 0, 255, 0))
+        lan_mask_ptr = ctypes.addressof(lan_mask)
+    elif case == "zero_netmask":
+        lan_mask = _make_sockaddr_in((0, 0, 0, 0))
+        lan_mask_ptr = ctypes.addressof(lan_mask)
+    else:
+        if sys.platform == "darwin":
+            lan_mask = _make_sockaddr_in((255, 255, 255, 0), sa_len=0)
+        else:
+            lan_mask = _make_sockaddr_in((255, 255, 255, 0), family=99)
+        lan_mask_ptr = ctypes.addressof(lan_mask)
+
+    lan_entry = gateway._IfAddrs(
+        ifa_next=None,
+        ifa_name=b"en0",
+        ifa_flags=0x1,
+        ifa_addr=ctypes.addressof(lan_addr),
+        ifa_netmask=lan_mask_ptr,
+    )
+    lo_entry = gateway._IfAddrs(
+        ifa_next=ctypes.pointer(lan_entry),
+        ifa_name=b"lo0",
+        ifa_flags=0x1 | gateway._IFF_LOOPBACK,
+        ifa_addr=ctypes.addressof(lo_addr),
+        ifa_netmask=ctypes.addressof(lo_mask),
+    )
+    # Keep backing ctypes structs alive for the duration of the call.
+    _keepalive = (lo_addr, lo_mask, lan_addr, lan_mask, lan_entry, lo_entry)
+    _install_fake_getifaddrs(monkeypatch, [lo_entry, lan_entry])
+    monkeypatch.setattr(
+        gateway.socket, "getaddrinfo", lambda *_a: pytest.fail("Must not resolve after failed inspection")
+    )
+
+    with pytest.raises(ValueError, match="Host interface subnet inspection incomplete"):
+        gateway.host_networks()
+    with pytest.raises(ValueError, match="Host interface subnet inspection incomplete"):
+        gateway.open_public("example.com", 443)
+    assert _keepalive is not None
+
+
+def test_getifaddrs_accepts_valid_host_prefix_32(monkeypatch):
+    import ctypes
+
+    lo_addr = _make_sockaddr_in((127, 0, 0, 1))
+    lo_mask = _make_sockaddr_in((255, 0, 0, 0))
+    p2p_addr = _make_sockaddr_in((198, 51, 100, 10))
+    p2p_mask = _make_sockaddr_in((255, 255, 255, 255))
+    p2p_entry = gateway._IfAddrs(
+        ifa_next=None,
+        ifa_name=b"utun0",
+        ifa_flags=0x11,
+        ifa_addr=ctypes.addressof(p2p_addr),
+        ifa_netmask=ctypes.addressof(p2p_mask),
+    )
+    lo_entry = gateway._IfAddrs(
+        ifa_next=ctypes.pointer(p2p_entry),
+        ifa_name=b"lo0",
+        ifa_flags=0x1 | gateway._IFF_LOOPBACK,
+        ifa_addr=ctypes.addressof(lo_addr),
+        ifa_netmask=ctypes.addressof(lo_mask),
+    )
+    _keepalive = (lo_addr, lo_mask, p2p_addr, p2p_mask, p2p_entry, lo_entry)
+    _install_fake_getifaddrs(monkeypatch, [lo_entry, p2p_entry])
+
+    nets = gateway.host_networks()
+    assert ipaddress.ip_network("127.0.0.0/8") in nets
+    assert ipaddress.ip_network("198.51.100.10/32") in nets
+    assert _keepalive is not None
+
+
+@pytest.mark.parametrize(
+    "bad_addr",
+    [
+        {"family": "inet", "local": "198.51.100.10"},
+        {"family": "inet", "local": "198.51.100.10", "prefixlen": None},
+        {"family": "inet", "local": "198.51.100.10", "prefixlen": "24"},
+        {"family": "inet", "local": "198.51.100.10", "prefixlen": True},
+        {"family": "inet", "local": "198.51.100.10", "prefixlen": 0},
+        {"family": "inet", "local": "198.51.100.10", "prefixlen": -1},
+        {"family": "inet", "local": "198.51.100.10", "prefixlen": 33},
+        {"family": "inet6", "local": "2606:4700:4700::1", "prefixlen": 129},
+        {"family": "inet6", "local": "2606:4700:4700::1"},
+    ],
+)
+def test_ip_json_fails_closed_on_missing_or_malformed_prefixlen(monkeypatch, bad_addr):
+    import json
+    import subprocess as _subprocess
+
+    payload = json.dumps(
+        [
+            {"flags": ["UP", "LOOPBACK"], "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},
+            {"flags": ["UP"], "addr_info": [bad_addr]},
+        ]
+    ).encode()
+    monkeypatch.setattr(
+        gateway.subprocess,
+        "run",
+        lambda *_a, **_k: _subprocess.CompletedProcess(["ip"], 0, stdout=payload),
+    )
+    monkeypatch.setattr(gateway, "_host_interfaces_getifaddrs", lambda: (_ for _ in ()).throw(OSError("no libc")))
+    monkeypatch.setattr(gateway.sys, "platform", "linux")
+    monkeypatch.setattr(
+        gateway.socket, "getaddrinfo", lambda *_a: pytest.fail("Must not resolve after failed inspection")
+    )
+
+    with pytest.raises(ValueError, match="Host interface subnet inspection incomplete"):
+        gateway.host_networks()
+    with pytest.raises(ValueError, match="Host interface subnet inspection incomplete"):
+        gateway.open_public("example.com", 443)
+
+
+def test_ip_json_accepts_valid_host_prefixes_32_and_128(monkeypatch):
+    import json
+    import subprocess as _subprocess
+
+    payload = json.dumps(
+        [
+            {"flags": ["UP", "LOOPBACK"], "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},
+            {
+                "flags": ["UP", "POINTOPOINT"],
+                "addr_info": [
+                    {"family": "inet", "local": "198.51.100.10", "prefixlen": 32},
+                    {"family": "inet6", "local": "2606:4700:4700::1", "prefixlen": 128},
+                ],
+            },
+        ]
+    ).encode()
+    monkeypatch.setattr(
+        gateway.subprocess,
+        "run",
+        lambda *_a, **_k: _subprocess.CompletedProcess(["ip"], 0, stdout=payload),
+    )
+    _, nets = gateway._host_interfaces_ip_command()
+    assert ipaddress.ip_network("198.51.100.10/32") in nets
+    assert ipaddress.ip_network("2606:4700:4700::1/128") in nets
+
+
 @pytest.mark.parametrize(
     ("version", "expected"),
     [
@@ -685,8 +869,9 @@ def test_live_gateway_control_socket_lifecycle_without_pidfd(tmp_path, monkeypat
         assert receipt2 is not None
         os.kill(receipt2["pid"], signal.SIGTERM)
         deadline = time.monotonic() + 5
-        while process.verified(state_dir, "network-process.json", identity) is not None and time.monotonic() < deadline:
+        while process.alive(receipt2["pid"], receipt2["identity"]) and time.monotonic() < deadline:
             time.sleep(0.05)
+        assert not process.alive(receipt2["pid"], receipt2["identity"])
         assert process.verified(state_dir, "network-process.json", identity) is None
         assert not endpoint.exists()
         assert not control.exists()

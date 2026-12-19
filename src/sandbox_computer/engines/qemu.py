@@ -357,9 +357,7 @@ class QemuEngine:
             args += ["-incoming", "defer"]
         if policy == "internet-only":
             # -nic none disables implicit NICs; restricted proxy uses virtio-serial only.
-            args += network.start(
-                identity, directory, self.socket(identity, "network"), qemu_version=tools.version
-            )
+            args += network.start(identity, directory, self.socket(identity, "network"), qemu_version=tools.version)
         log = (directory / "provider.log").open("ab")
         try:
             child = subprocess.Popen(

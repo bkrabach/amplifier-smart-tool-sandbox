@@ -106,7 +106,10 @@ def test_macos_socket_paths_stay_under_104_bytes_for_deep_tempdir_and_long_ident
 def test_migrate_via_fd_uses_add_fd_file_fdset_and_removes_fd():
     calls = []
 
-    class FakeQMP:
+    class FakeQMP(QMP):
+        def __init__(self) -> None:
+            pass
+
         def call(self, execute, arguments=None, fd=None):
             calls.append((execute, arguments, fd))
             if execute == "add-fd":
@@ -138,7 +141,10 @@ def test_migrate_via_fd_uses_add_fd_file_fdset_and_removes_fd():
 def test_migrate_via_fd_falls_back_to_getfd_only_on_unsupported_file_uri():
     calls = []
 
-    class OldQemuQMP:
+    class OldQemuQMP(QMP):
+        def __init__(self) -> None:
+            pass
+
         def call(self, execute, arguments=None, fd=None):
             calls.append((execute, arguments, fd))
             if execute == "add-fd":
@@ -163,7 +169,10 @@ def test_migrate_via_fd_falls_back_to_getfd_only_on_unsupported_file_uri():
 def test_migrate_via_fd_does_not_fallback_on_generic_unsupported_error():
     calls = []
 
-    class UnsupportedDeviceQMP:
+    class UnsupportedDeviceQMP(QMP):
+        def __init__(self) -> None:
+            pass
+
         def call(self, execute, arguments=None, fd=None):
             calls.append((execute, arguments, fd))
             if execute == "add-fd":
@@ -251,7 +260,8 @@ def test_qemu_start_attaches_reach_channel_in_clean_room_and_internet_only_modes
         assert f"virtserialport,chardev=reach,name={reach_bridge.REACH_PORT_NAME}" in argv
         assert f"socket,path={engine.socket(directory.name, 'reach-vm')},server=on,wait=off,id=reach" in argv
         if policy == "none":
-            assert "-nic" in argv and argv[argv.index("-nic") + 1] == "none"
+            assert "-nic" in argv
+            assert argv[argv.index("-nic") + 1] == "none"
             assert not any("org.sandbox-computer.network" in item for item in argv)
         else:
             assert seen_versions == ["11.1.4"]
@@ -387,7 +397,8 @@ def test_live_apple_silicon_hvf_boot_suspend_and_resume(tmp_path):
         assert mismatched.value.code == "saved-state-incompatible"
 
         resumed_pid = engine.start(identity, directory, spec, resume=True, policy="none", reach_channel=True)
-        assert resumed_pid > 0 and resumed_pid != pid
+        assert resumed_pid > 0
+        assert resumed_pid != pid
         assert engine.status(identity) == "running"
         assert engine.socket(identity, "reach-vm").is_socket()
     finally:
@@ -449,12 +460,20 @@ def test_reach_bridge_refuses_live_socket_conflict_and_preserves_other_owners_so
             engine.sockets.rmdir()
 
 
-def test_reach_channel_recovery_agrees_with_direct_resume(tmp_path, monkeypatch):
+def test_reach_channel_stays_out_of_persisted_instance_schema_and_bound_in_saved_state(tmp_path, monkeypatch):
+    import json
+
+    from pydantic import ValidationError
+
     from sandbox_computer import lib
     from sandbox_computer.capabilities.lifecycle import lifecycle
     from sandbox_computer.capabilities.recovery import recovery
     from sandbox_computer.engines import saved_state
+    from sandbox_computer.runtime.models import ManagedInstance
     from sandbox_computer.runtime.store import Store
+
+    # Persisted ManagedInstance schema stays backward-compatible with older readers (no reach_channel field).
+    assert "reach_channel" not in ManagedInstance.model_fields
 
     state = tmp_path / "state"
     binary = tmp_path / "qemu-reach-test"
@@ -490,31 +509,35 @@ def test_reach_channel_recovery_agrees_with_direct_resume(tmp_path, monkeypatch)
     )
     baseline = lib.baseline_import("reach-base", spec, state)
     instance = lib.acquire("reach-base", "op-reach-rec", "owner", state_root=state, start=False)
+    assert "reach_channel" not in instance.model_dump()
+    with pytest.raises(ValidationError):
+        ManagedInstance.model_validate({**instance.model_dump(), "reach_channel": True})
+
     store = Store(state)
     directory = store.directory(instance.id)
 
-    # Mark persisted instance with reach_channel=True and seal a reach_channel=True saved state.
-    with_reach = instance.model_copy(update={"state": "unknown", "pending_action": "suspend", "reach_channel": True})
-    store.save_instance(with_reach)
+    # Sealing with reach_channel=False omits reach_channel from session.json for v0.20 compatibility.
+    (directory / "session.partial").write_bytes(b"saved-ram-standard")
+    saved_state.seal(directory, str(binary), baseline.spec, reach_channel=False)
+    standard_receipt = json.loads((directory / "session.json").read_text())
+    assert "reach_channel" not in standard_receipt
+
+    # Sealing with reach_channel=True records reach_channel=True and validates only when reach_channel=True.
+    (directory / "session.json").unlink()
     (directory / "session.partial").write_bytes(b"saved-ram-with-reach")
     saved_state.seal(directory, str(binary), baseline.spec, reach_channel=True)
+    reach_receipt = json.loads((directory / "session.json").read_text())
+    assert reach_receipt["reach_channel"] is True
+    assert (
+        saved_state.validate(directory, str(binary), baseline.spec, partial=True, reach_channel=True)["reach_channel"]
+        is True
+    )
 
-    # finalize-suspend validates cleanly when persisted instance has reach_channel=True.
-    finalized = lib.recover(instance.id, "owner", with_reach.generation, "finalize-suspend", state).instance
-    assert finalized.state == "suspended"
-    assert (directory / "session.bin").is_file()
-
-    # Reconciling a suspended session.bin with reach_channel=True also validates cleanly.
-    interrupted_resume = finalized.model_copy(update={"state": "unknown", "pending_action": "resume"})
-    store.save_instance(interrupted_resume)
-    reconciled = lib.recover(instance.id, "owner", interrupted_resume.generation, "reconcile", state).instance
-    assert reconciled.state == "suspended"
-
-    # Mismatched persisted reach_channel=False MUST be rejected with saved-state-incompatible.
-    mismatched = reconciled.model_copy(update={"state": "unknown", "pending_action": "resume", "reach_channel": False})
-    store.save_instance(mismatched)
+    # Standard lifecycle recovery (which never attaches reach_channel) refuses a reach_channel=True saved state.
+    pending = instance.model_copy(update={"state": "unknown", "pending_action": "suspend"})
+    store.save_instance(pending)
     with pytest.raises(SandboxComputerError) as failed:
-        lib.recover(instance.id, "owner", mismatched.generation, "reconcile", state)
+        lib.recover(instance.id, "owner", pending.generation, "finalize-suspend", state)
     assert failed.value.code == "saved-state-incompatible"
 
 

@@ -13,7 +13,6 @@ from sandbox_computer.runtime.process import sync_directory
 from sandbox_computer.runtime.store import digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
-
 # Published wire-compatible network runtimes whose suspended internet-only sessions
 # can be safely resumed by the current runtime (guest proxy is quiesced before
 # suspend and freshly prepared after resume; virtio-serial device layout is unchanged).

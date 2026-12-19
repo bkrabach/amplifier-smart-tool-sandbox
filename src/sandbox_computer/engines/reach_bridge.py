@@ -42,12 +42,8 @@ def _socket_has_live_owner(path: Path) -> bool:
     try:
         probe.setblocking(False)
         err = probe.connect_ex(str(path))
-        if err in (0, errno.EINPROGRESS, errno.EAGAIN, errno.EWOULDBLOCK):
-            return True
-        if err in (errno.ECONNREFUSED, errno.ENOENT):
-            return False
-        # EACCES or any unexpected errno: fail closed rather than unlinking another owner's socket.
-        return True
+        # Only ECONNREFUSED/ENOENT prove the socket is stale; any other errno (0, EINPROGRESS, EACCES, etc.) fails closed.
+        return err not in (errno.ECONNREFUSED, errno.ENOENT)
     except OSError:
         return True
     finally:

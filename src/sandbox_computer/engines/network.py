@@ -1,5 +1,6 @@
 """Owned, explicit QEMU proxy networking and helper lifecycle (Linux and macOS)."""
 
+from collections.abc import Mapping
 from contextlib import suppress
 import json
 import os
@@ -53,7 +54,7 @@ def _verify_private_socket(path: Path) -> None:
 
 
 def _control_call(
-    control_path: Path, execute: str, arguments: dict[str, object] | None = None, *, timeout: float = 2.0
+    control_path: Path, execute: str, arguments: Mapping[str, object] | None = None, *, timeout: float = 2.0
 ) -> dict:
     _verify_private_socket(control_path)
     payload: dict[str, object] = {"execute": execute}
