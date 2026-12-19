@@ -82,15 +82,49 @@ def test_old_discovery_command_is_hidden_but_help_still_works():
     assert "engines" in runner.invoke(app, ["-h"]).stdout
 
 
-def test_network_saved_session_signature_binds_current_network_sources(monkeypatch):
+def test_v020_network_saved_session_remains_resumable_and_bound(tmp_path, monkeypatch):
     spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(update={"network_proxy": True})
     monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
     monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
     current = saved_state.signature("unused", spec, "fixture-digest")
-    # Network runtime evolved (cross-platform getifaddrs, control socket, HTTP CONNECT, MAX_STREAMS=64),
-    # so older v0.20 network saved states must not match the new runtime signature.
-    assert current != FIXTURE["network_signature"]
-    # Signature remains deterministic and sensitive to any change in the three signed network modules.
+    accepted = saved_state.compatible_signatures("unused", spec, "fixture-digest")
+    assert current in accepted
+    # Published v0.20 internet-only saved states remain explicitly resumable.
+    assert FIXTURE["network_signature"] in accepted
+    # Any real boot configuration change or added device tree (reach_channel) must still reject v0.20.
+    assert (
+        FIXTURE["network_signature"]
+        not in saved_state.compatible_signatures(
+            "unused", spec.model_copy(update={"memory_mb": 2048}), "fixture-digest"
+        )
+    )
+    assert (
+        FIXTURE["network_signature"]
+        not in saved_state.compatible_signatures("unused", spec, "fixture-digest", reach_channel=True)
+    )
+
+    # End-to-end saved_state.validate check on a v0.20-sealed internet-only session receipt.
+    binary = tmp_path / "qemu-binary"
+    binary.write_bytes(b"v020-qemu-fixture")
+    bin_digest = saved_state.digest(binary)
+    v020_sig = saved_state.signature(
+        str(binary),
+        spec,
+        bin_digest,
+        network_runtime=saved_state.COMPATIBLE_NETWORK_RUNTIMES[0],
+    )
+    session_dir = tmp_path / "inst"
+    session_dir.mkdir(mode=0o700)
+    (session_dir / "session.partial").write_bytes(b"v020-saved-ram")
+    saved_state.seal(session_dir, str(binary), spec, runtime_signature=v020_sig)
+    (session_dir / "session.partial").rename(session_dir / "session.bin")
+    validated = saved_state.validate(session_dir, str(binary), spec)
+    assert validated["signature"] == v020_sig
+    with pytest.raises(saved_state.SandboxComputerError) as mismatched:
+        saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
+    assert mismatched.value.code == "saved-state-incompatible"
+
+    # Current signature remains deterministic and sensitive to any change in the three signed network modules.
     assert saved_state.signature("unused", spec, "fixture-digest") == current
     original_digest = saved_state.digest
     for name in ("network.py", "network_stream.py", "gateway.py"):

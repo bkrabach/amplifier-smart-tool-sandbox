@@ -1,6 +1,10 @@
-"""Host-to-guest initiator-only bridge for the org.amplifier.reach virtio-serial channel."""
+"""Experimental host-to-guest initiator-only bridge for the org.amplifier.reach virtio-serial channel.
+
+This is an experimental host-bridge primitive; end-to-end guest-side acceptor integration lands in Phase 3.
+"""
 
 from contextlib import suppress
+import errno
 import os
 from pathlib import Path
 import socket
@@ -32,6 +36,25 @@ def _verify_private_parent(path: Path) -> None:
         )
 
 
+def _socket_has_live_owner(path: Path) -> bool:
+    """Return True if a process is actively listening on path (or ownership cannot be probed safely)."""
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.setblocking(False)
+        err = probe.connect_ex(str(path))
+        if err in (0, errno.EINPROGRESS, errno.EAGAIN, errno.EWOULDBLOCK):
+            return True
+        if err in (errno.ECONNREFUSED, errno.ENOENT):
+            return False
+        # EACCES or any unexpected errno: fail closed rather than unlinking another owner's socket.
+        return True
+    except OSError:
+        return True
+    finally:
+        with suppress(OSError):
+            probe.close()
+
+
 def _prepare_local_socket(path: Path) -> None:
     _verify_private_parent(path)
     if path.is_symlink():
@@ -41,17 +64,30 @@ def _prepare_local_socket(path: Path) -> None:
             "Inspect owned control state before retrying.",
         )
     if path.exists():
-        if not path.is_socket():
+        info = path.lstat()
+        if not stat.S_ISSOCK(info.st_mode):
             raise SandboxComputerError(
                 "unsafe-control-path",
                 "Reach bridge path is not a Unix socket.",
                 "Inspect owned control state before retrying.",
             )
-        path.unlink()
+        if info.st_uid != os.getuid():
+            raise SandboxComputerError(
+                "unsafe-control-path",
+                "Reach bridge socket is not owned by the current user.",
+                "Inspect owned control state before retrying.",
+            )
+        if _socket_has_live_owner(path):
+            raise SandboxComputerError(
+                "reach-bridge-conflict",
+                "An active Reach bridge is already listening on this socket.",
+                "Close the existing Reach bridge or inspect its owner before starting another one.",
+            )
+        path.unlink(missing_ok=True)
 
 
 class ReachBridge:
-    """Exposes a private mode-0600 Unix socket that dials into a guest over virtio-serial.
+    """Experimental host-bridge primitive exposing a private mode-0600 Unix socket over virtio-serial.
 
     The host Multiplexer always runs with accept=None (initiator-only), so a guest
     cannot initiate outbound streams toward the host even if compromised.
@@ -74,21 +110,34 @@ class ReachBridge:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._listener: socket.socket | None = None
+        self._bound_id: tuple[int, int] | None = None
         self._vm_channel: socket.socket | None = None
         self._mux: Multiplexer | None = None
         self._threads: list[threading.Thread] = []
+
+    def _unlink_owned_socket(self) -> None:
+        bound_id = self._bound_id
+        self._bound_id = None
+        if bound_id is None:
+            return
+        with suppress(OSError):
+            current = self.local_socket.lstat()
+            if stat.S_ISSOCK(current.st_mode) and (current.st_dev, current.st_ino) == bound_id:
+                self.local_socket.unlink(missing_ok=True)
 
     def start(self) -> Path:
         _prepare_local_socket(self.local_socket)
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             listener.bind(str(self.local_socket))
+            info = self.local_socket.lstat()
+            self._bound_id = (info.st_dev, info.st_ino)
             listener.listen(64)
             self.local_socket.chmod(0o600)
             listener.settimeout(0.2)
         except Exception:
             listener.close()
-            self.local_socket.unlink(missing_ok=True)
+            self._unlink_owned_socket()
             raise
         self._listener = listener
         transport_thread = threading.Thread(target=self._transport_loop, daemon=True)
@@ -152,6 +201,7 @@ class ReachBridge:
                 continue
             except OSError:
                 break
+            client.settimeout(self.connect_timeout)
             if not self._attach_client(client):
                 with suppress(OSError):
                     client.close()
@@ -189,7 +239,7 @@ class ReachBridge:
         for thread in self._threads:
             thread.join(timeout=2)
         self._threads = []
-        self.local_socket.unlink(missing_ok=True)
+        self._unlink_owned_socket()
 
     def __enter__(self) -> Self:
         self.start()

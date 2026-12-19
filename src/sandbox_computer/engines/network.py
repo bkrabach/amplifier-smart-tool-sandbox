@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import socket
 import stat
 import subprocess
@@ -19,11 +20,21 @@ PROXY_URL = "socks5h://127.0.0.1:1080"
 HTTP_PROXY_URL = "http://127.0.0.1:1080"
 
 
+def _reconnect_option(qemu_version: str | None) -> str:
+    """QEMU 9.2+ uses reconnect-ms (reconnect was removed in QEMU 11); older QEMU uses reconnect."""
+    if qemu_version:
+        match = re.match(r"^(\d+)\.(\d+)", qemu_version.strip())
+        if match and (int(match[1]), int(match[2])) >= (9, 2):
+            return "reconnect-ms=1000"
+    return "reconnect=1"
+
+
 def supported() -> bool:
     if platform.system() not in ("Linux", "Darwin"):
         return False
     try:
         gateway.host_addresses()
+        gateway.host_networks()
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
     return True
@@ -66,7 +77,7 @@ def _control_call(
     return reply["return"]
 
 
-def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
+def start(identity: str, directory: Path, endpoint: Path, *, qemu_version: str | None = None) -> list[str]:
     if not supported():
         raise SandboxComputerError(
             "unsupported-policy",
@@ -115,7 +126,7 @@ def start(identity: str, directory: Path, endpoint: Path) -> list[str]:
                 ):
                     return [
                         "-chardev",
-                        f"socket,path={endpoint},id=restricted,reconnect=1",
+                        f"socket,path={endpoint},id=restricted,{_reconnect_option(qemu_version)}",
                         "-device",
                         "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
                     ]

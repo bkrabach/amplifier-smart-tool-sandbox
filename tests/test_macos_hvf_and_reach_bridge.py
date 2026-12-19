@@ -160,21 +160,52 @@ def test_migrate_via_fd_falls_back_to_getfd_only_on_unsupported_file_uri():
     ]
 
 
+def test_migrate_via_fd_does_not_fallback_on_generic_unsupported_error():
+    calls = []
+
+    class UnsupportedDeviceQMP:
+        def call(self, execute, arguments=None, fd=None):
+            calls.append((execute, arguments, fd))
+            if execute == "add-fd":
+                return {"fdset-id": 5, "fd": 14}
+            if execute == "migrate" and arguments == {"uri": "file:/dev/fdset/5"}:
+                raise SandboxComputerError(
+                    "provider-operation-failed",
+                    "migrate: Device virtio-gpu migration is unsupported",
+                    "inspect",
+                )
+            return {}
+
+    with pytest.raises(SandboxComputerError) as failed:
+        qemu._migrate_via_fd(UnsupportedDeviceQMP(), 14, incoming=False, timeout=5)
+    assert failed.value.code == "provider-operation-failed"
+    assert calls == [
+        ("add-fd", None, 14),
+        ("migrate", {"uri": "file:/dev/fdset/5"}, None),
+        ("remove-fd", {"fdset-id": 5}, None),
+    ]
+    assert qemu._unsupported_file_uri("Parameter 'uri' expects a valid migration protocol") is True
+    assert qemu._unsupported_file_uri("migrate: invalid uri: file:/dev/fdset/3") is True
+    assert qemu._unsupported_file_uri("Device virtio-gpu migration is unsupported") is False
+
+
 @pytest.mark.parametrize("policy", ["none", "internet-only"])
 def test_qemu_start_attaches_reach_channel_in_clean_room_and_internet_only_modes(tmp_path, monkeypatch, policy):
     tools = _fake_toolset(tmp_path, architecture="x86_64")
     monkeypatch.setattr(qemu_tools, "resolve", lambda *_a, **_k: tools)
     monkeypatch.setattr(network, "supported", lambda: True)
-    monkeypatch.setattr(
-        network,
-        "start",
-        lambda _id, _dir, ep: [
+    seen_versions = []
+
+    def fake_network_start(_id, _dir, ep, *, qemu_version=None):
+        seen_versions.append(qemu_version)
+        return [
             "-chardev",
-            f"socket,path={ep},id=restricted,reconnect=1",
+            f"socket,path={ep},id=restricted,{network._reconnect_option(qemu_version)}",
             "-device",
             "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
-        ],
-    )
+        ]
+
+    monkeypatch.setattr(network, "start", fake_network_start)
 
     directory = tmp_path / "guest"
     directory.mkdir()
@@ -223,9 +254,15 @@ def test_qemu_start_attaches_reach_channel_in_clean_room_and_internet_only_modes
             assert "-nic" in argv and argv[argv.index("-nic") + 1] == "none"
             assert not any("org.sandbox-computer.network" in item for item in argv)
         else:
+            assert seen_versions == ["11.1.4"]
             assert any("org.sandbox-computer.network" in item for item in argv)
+            assert any("reconnect-ms=1000" in item for item in argv)
     finally:
         engine.socket(directory.name, "qmp").unlink(missing_ok=True)
+        if engine.sockets.exists():
+            for child in engine.sockets.iterdir():
+                child.unlink(missing_ok=True)
+            engine.sockets.rmdir()
 
 
 def test_reach_bridge_is_host_initiator_only_and_rejects_guest_outbound_streams(tmp_path):
@@ -359,6 +396,198 @@ def test_live_apple_silicon_hvf_boot_suspend_and_resume(tmp_path):
         deadline = time.monotonic() + 5
         while engine.status(identity) != "unreachable" and time.monotonic() < deadline:
             time.sleep(0.05)
+        if engine.sockets.exists():
+            for child in engine.sockets.iterdir():
+                child.unlink(missing_ok=True)
+            engine.sockets.rmdir()
+
+
+def test_reach_bridge_refuses_live_socket_conflict_and_preserves_other_owners_socket(tmp_path):
+    engine = qemu.QemuEngine(tmp_path / "state")
+    identity = "inst-reach-ownership"
+    local_sock = engine.reach_socket(identity)
+    vm_sock = engine.socket(identity, "reach-vm")
+    try:
+        # Stale leftover socket (no live listener) is safely cleaned up on start.
+        stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        stale.bind(str(local_sock))
+        stale.close()
+        assert local_sock.is_socket()
+
+        bridge1 = reach_bridge.ReachBridge(vm_sock, local_sock, connect_timeout=1)
+        bridge1.start()
+        try:
+            ino1 = local_sock.lstat().st_ino
+            # A second bridge targeting the same live socket MUST refuse without unlinking bridge1's socket.
+            bridge2 = reach_bridge.ReachBridge(vm_sock, local_sock, connect_timeout=1)
+            with pytest.raises(SandboxComputerError) as conflict:
+                bridge2.start()
+            assert conflict.value.code == "reach-bridge-conflict"
+            bridge2.close()
+            assert local_sock.is_socket()
+            assert local_sock.lstat().st_ino == ino1
+
+            # Inode guard: if another owner replaced the path with a new socket, closing bridge1 must NOT unlink it.
+            local_sock.unlink()
+            other_owner = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            other_owner.bind(str(local_sock))
+            other_owner.listen(1)
+            try:
+                other_ino = local_sock.lstat().st_ino
+                bridge1.close()
+                assert local_sock.is_socket()
+                assert local_sock.lstat().st_ino == other_ino
+            finally:
+                other_owner.close()
+                local_sock.unlink(missing_ok=True)
+        finally:
+            bridge1.close()
+    finally:
+        if engine.sockets.exists():
+            for child in engine.sockets.iterdir():
+                child.unlink(missing_ok=True)
+            engine.sockets.rmdir()
+
+
+def test_reach_channel_recovery_agrees_with_direct_resume(tmp_path, monkeypatch):
+    from sandbox_computer import lib
+    from sandbox_computer.capabilities.lifecycle import lifecycle
+    from sandbox_computer.capabilities.recovery import recovery
+    from sandbox_computer.engines import saved_state
+    from sandbox_computer.runtime.store import Store
+
+    state = tmp_path / "state"
+    binary = tmp_path / "qemu-reach-test"
+    binary.write_bytes(b"fake-qemu-reach-binary")
+
+    class FakeEngine:
+        def __init__(self, _root):
+            pass
+
+        def clone(self, _src, destination, _size_gb, *, architecture=None):
+            destination.write_bytes(b"disk")
+
+        def status(self, _identity):
+            return "unreachable"
+
+        def binary(self, _spec, _directory=None):
+            return str(binary)
+
+    monkeypatch.setattr(lifecycle, "QemuEngine", FakeEngine)
+    monkeypatch.setattr(lifecycle, "_process_alive", lambda *_a: False)
+    monkeypatch.setattr(recovery, "_process", lambda *_a: None)
+
+    kernel = tmp_path / "kernel"
+    kernel.write_bytes(b"kernel")
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="test",
+        fidelity="prepared",
+        source_url="test",
+        kernel=kernel,
+        guest_agent=True,
+    )
+    baseline = lib.baseline_import("reach-base", spec, state)
+    instance = lib.acquire("reach-base", "op-reach-rec", "owner", state_root=state, start=False)
+    store = Store(state)
+    directory = store.directory(instance.id)
+
+    # Mark persisted instance with reach_channel=True and seal a reach_channel=True saved state.
+    with_reach = instance.model_copy(update={"state": "unknown", "pending_action": "suspend", "reach_channel": True})
+    store.save_instance(with_reach)
+    (directory / "session.partial").write_bytes(b"saved-ram-with-reach")
+    saved_state.seal(directory, str(binary), baseline.spec, reach_channel=True)
+
+    # finalize-suspend validates cleanly when persisted instance has reach_channel=True.
+    finalized = lib.recover(instance.id, "owner", with_reach.generation, "finalize-suspend", state).instance
+    assert finalized.state == "suspended"
+    assert (directory / "session.bin").is_file()
+
+    # Reconciling a suspended session.bin with reach_channel=True also validates cleanly.
+    interrupted_resume = finalized.model_copy(update={"state": "unknown", "pending_action": "resume"})
+    store.save_instance(interrupted_resume)
+    reconciled = lib.recover(instance.id, "owner", interrupted_resume.generation, "reconcile", state).instance
+    assert reconciled.state == "suspended"
+
+    # Mismatched persisted reach_channel=False MUST be rejected with saved-state-incompatible.
+    mismatched = reconciled.model_copy(update={"state": "unknown", "pending_action": "resume", "reach_channel": False})
+    store.save_instance(mismatched)
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.recover(instance.id, "owner", mismatched.generation, "reconcile", state)
+    assert failed.value.code == "saved-state-incompatible"
+
+
+@pytest.mark.skipif(
+    platform.system() != "Darwin" or platform.machine().lower() not in ("arm64", "aarch64"),
+    reason="Live Apple Silicon HVF internet-only test requires arm64 macOS",
+)
+def test_live_apple_silicon_hvf_internet_only_boots_and_stops_cleanly(tmp_path):
+    from sandbox_computer.runtime import process
+
+    try:
+        tools = qemu_tools.resolve("arm64")
+    except SandboxComputerError:
+        pytest.skip("No arm64 QEMU tool set available in PATH or SANDBOX_COMPUTER_ENGINE_PREFIX")
+
+    state_root = tmp_path / "state"
+    state_root.mkdir(mode=0o700)
+    engine = qemu.QemuEngine(state_root)
+    identity = "inst-live-hvf-inet-" + "y" * 30
+    directory = state_root / identity
+    directory.mkdir(mode=0o700)
+    engine.clone(None, directory / "disk.qcow2", size_gb=1, architecture="arm64")
+
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="hvf-internet-only-live-probe",
+        fidelity="prepared",
+        source_url="live-test",
+        accelerator="hvf",
+        guest_agent=True,
+        network_proxy=True,
+        memory_mb=256,
+        cpus=1,
+    )
+
+    try:
+        pid = engine.start(identity, directory, spec, policy="internet-only", reach_channel=True)
+        assert pid > 0
+        assert engine.status(identity) == "running"
+
+        receipt = process.verified(directory, "network-process.json", identity)
+        assert receipt is not None
+        control = Path(receipt["control_socket"])
+        info = network._control_call(control, "query-identity")
+        assert info == {"instance_id": identity, "pid": receipt["pid"]}
+
+        with QMP(engine.socket(identity, "qmp")) as qmp:
+            chardevs = qmp.call("query-chardev")
+            labels = {item.get("label") for item in chardevs}
+            assert "restricted" in labels
+            assert "reach" in labels
+            restricted = next(item for item in chardevs if item.get("label") == "restricted")
+            assert str(engine.socket(identity, "network")) in restricted.get("filename", "")
+
+        engine.stop(identity, force=True)
+        deadline = time.monotonic() + 5
+        while engine.status(identity) != "unreachable" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert engine.status(identity) == "unreachable"
+
+        network.stop(directory, identity)
+        assert process.verified(directory, "network-process.json", identity) is None
+        assert not engine.socket(identity, "network").exists()
+        assert not control.exists()
+        assert tools.version
+    finally:
+        if engine.status(identity) != "unreachable":
+            engine.stop(identity, force=True)
+        deadline = time.monotonic() + 5
+        while engine.status(identity) != "unreachable" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        network.stop(directory, identity)
         if engine.sockets.exists():
             for child in engine.sockets.iterdir():
                 child.unlink(missing_ok=True)

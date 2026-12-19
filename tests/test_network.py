@@ -325,13 +325,119 @@ def test_portable_python_uses_atomic_libc_handles_for_owned_helper_cleanup(tmp_p
 
 def test_live_host_addresses_getifaddrs_and_network_supported():
     addrs = gateway.host_addresses()
+    nets = gateway.host_networks()
     assert "127.0.0.1" in addrs
+    assert any(net.version == 4 and ipaddress.IPv4Address("127.0.0.1") in net for net in nets)
+    assert all(net.prefixlen > 0 for net in nets)
     for addr in addrs:
         ipaddress.ip_address(addr)
     assert network.supported() is True
     for addr in addrs:
         with pytest.raises(ValueError, match=r"Non-public|inspection failed|Only public|No allowed"):
             gateway.public_addresses(addr, 443)
+
+
+def test_connected_public_lan_subnet_is_denied_even_for_non_host_peer(monkeypatch):
+    monkeypatch.setattr(gateway, "host_addresses", lambda: {"127.0.0.1", "198.51.100.10"})
+    monkeypatch.setattr(
+        gateway,
+        "host_networks",
+        lambda: [
+            ipaddress.ip_network("127.0.0.0/8"),
+            ipaddress.ip_network("198.51.100.0/24"),
+            ipaddress.ip_network("2606:4700:4700::/64"),
+        ],
+    )
+    # Non-host peer inside a globally routable corporate LAN /24 must be denied.
+    monkeypatch.setattr(
+        gateway.socket,
+        "getaddrinfo",
+        lambda *_a: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.51.100.42", 443))],
+    )
+    with pytest.raises(ValueError, match=r"Non-public or host"):
+        gateway.public_addresses("corp-peer.example", 443)
+
+    # IPv6 answer inside a connected IPv6 subnet invalidates the whole resolution.
+    monkeypatch.setattr(
+        gateway.socket,
+        "getaddrinfo",
+        lambda *_a: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:4700:4700::1234", 443)),
+        ],
+    )
+    with pytest.raises(ValueError, match=r"Non-public or host"):
+        gateway.public_addresses("dualstack-lan.example", 443)
+
+    # External public IPv4 outside every connected subnet remains allowed.
+    monkeypatch.setattr(
+        gateway.socket,
+        "getaddrinfo",
+        lambda *_a: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 443))],
+    )
+    assert gateway.public_addresses("external.example", 443) == ["93.184.215.14"]
+
+    # Post-connect check in open_public also re-checks host_networks() against subnet shifts.
+    net_calls = [0]
+
+    def shifting_networks():
+        net_calls[0] += 1
+        if net_calls[0] == 1:
+            return [ipaddress.ip_network("127.0.0.0/8")]
+        return [ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("93.184.215.0/24")]
+
+    class FakeChannel:
+        def settimeout(self, _t):
+            pass
+
+        def connect(self, _addr):
+            pass
+
+        def getpeername(self):
+            return ("93.184.215.14", 443)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(gateway, "host_networks", shifting_networks)
+    monkeypatch.setattr(gateway.socket, "socket", lambda *_a, **_k: FakeChannel())
+    with pytest.raises(OSError, match=r"Allowed destination unavailable"):
+        gateway.open_public("external.example", 443)
+
+
+def test_mask_to_prefixlen_and_missing_loopback_fail_closed(monkeypatch):
+    assert gateway._mask_to_prefixlen(bytes([255, 255, 255, 0])) == 24
+    assert gateway._mask_to_prefixlen(bytes([0, 0, 0, 0])) == 0
+    assert gateway._mask_to_prefixlen(bytes([255, 0, 255, 0])) is None
+    assert gateway._mask_to_prefixlen(b"\xff" * 8 + b"\x00" * 8) == 64
+
+    # _host_interfaces_ip_command fails closed when no loopback interface/address is present.
+    import subprocess as _subprocess
+
+    monkeypatch.setattr(
+        gateway.subprocess,
+        "run",
+        lambda *_a, **_k: _subprocess.CompletedProcess(
+            ["ip"], 0, stdout=b'[{"flags":["UP"],"addr_info":[{"family":"inet","local":"10.0.0.5","prefixlen":24}]}]'
+        ),
+    )
+    with pytest.raises(ValueError, match="Host interface inspection incomplete"):
+        gateway._host_interfaces_ip_command()
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        (None, "reconnect=1"),
+        ("8.2.2", "reconnect=1"),
+        ("9.1.9", "reconnect=1"),
+        ("9.2.0", "reconnect-ms=1000"),
+        ("10.0.0", "reconnect-ms=1000"),
+        ("11.1.4", "reconnect-ms=1000"),
+    ],
+)
+def test_reconnect_option_selects_reconnect_ms_on_qemu_9_2_and_newer(version, expected):
+    assert network._reconnect_option(version) == expected
 
 
 @pytest.mark.parametrize(
@@ -536,6 +642,8 @@ def test_max_streams_raised_to_64_supports_32_concurrent_streams():
 
 
 def test_live_gateway_control_socket_lifecycle_without_pidfd(tmp_path, monkeypatch):
+    import signal
+
     from sandbox_computer.runtime import process
 
     monkeypatch.setattr(process, "_pidfd_api", lambda: None)
@@ -547,8 +655,9 @@ def test_live_gateway_control_socket_lifecycle_without_pidfd(tmp_path, monkeypat
     control = endpoint.with_name("gw-ctl")
     identity = "inst-gateway-ctl-test"
     try:
-        args = network.start(identity, state_dir, endpoint)
+        args = network.start(identity, state_dir, endpoint, qemu_version="11.1.4")
         assert any("org.sandbox-computer.network" in item for item in args)
+        assert any("reconnect-ms=1000" in item for item in args)
         assert endpoint.is_socket()
         assert (endpoint.stat().st_mode & 0o777) == 0o600
         assert control.is_socket()
@@ -558,11 +667,26 @@ def test_live_gateway_control_socket_lifecycle_without_pidfd(tmp_path, monkeypat
         assert receipt is not None
         assert receipt["control_socket"] == str(control)
 
-        with pytest.raises(ValueError, match="failed"):
-            network._control_call(control, "quit", {"instance_id": "wrong-id"})
+        # quit MUST require an explicit matching instance_id (missing, None, or wrong all fail).
+        for bad_args in (None, {}, {"instance_id": None}, {"instance_id": "wrong-id"}):
+            with pytest.raises(ValueError, match="identity-mismatch"):
+                network._control_call(control, "quit", bad_args)
         assert process.verified(state_dir, "network-process.json", identity) is not None
 
         network.stop(state_dir, identity)
+        assert process.verified(state_dir, "network-process.json", identity) is None
+        assert not endpoint.exists()
+        assert not control.exists()
+
+        # Verify lock-free SIGTERM shutdown cleans up promptly too.
+        args_sig = network.start(identity, state_dir, endpoint, qemu_version="8.2.2")
+        assert any("reconnect=1" in item for item in args_sig)
+        receipt2 = process.verified(state_dir, "network-process.json", identity)
+        assert receipt2 is not None
+        os.kill(receipt2["pid"], signal.SIGTERM)
+        deadline = time.monotonic() + 5
+        while process.verified(state_dir, "network-process.json", identity) is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
         assert process.verified(state_dir, "network-process.json", identity) is None
         assert not endpoint.exists()
         assert not control.exists()

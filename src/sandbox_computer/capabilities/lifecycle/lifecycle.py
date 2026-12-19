@@ -638,7 +638,11 @@ def mutate(
                 _verify_baseline(store, baseline)
                 value = _begin(store, value, action, actual.state)
                 store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
-                options = {"policy": value.network} if value.network != "none" else {}
+                options: dict[str, object] = {}
+                if value.network != "none":
+                    options["policy"] = value.network
+                if value.reach_channel and baseline.spec.engine == "qemu":
+                    options["reach_channel"] = True
                 pid = engine.start(identity, directory, baseline.spec, resume=action == "resume", **options)
                 value = value.model_copy(
                     update={"pid": pid, "process_identity": _process_identity(pid), "state": "running", "error": None}

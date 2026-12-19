@@ -135,6 +135,8 @@ class Multiplexer:
         self.drop(identity)
 
     def add_client(self, channel: socket.socket) -> None:
+        if channel.gettimeout() is None:
+            channel.settimeout(5)
         if not self.ready.wait(5):
             channel.close()
             return
@@ -189,6 +191,7 @@ class Multiplexer:
                             continue
                         left, right = socket.socketpair()
                         left.settimeout(5)
+                        right.settimeout(5)
                         self.streams[identity] = left
                         self.workers[identity] = 2
                     threading.Thread(target=self.serve, args=(identity, right), daemon=True).start()

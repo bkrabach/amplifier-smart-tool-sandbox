@@ -99,9 +99,11 @@ class QemuEngine:
         return candidate
 
     def reach_socket(self, identity: str) -> Path:
+        """Experimental host-bridge local socket path (guest-side acceptor lands in Phase 3)."""
         return self.socket(identity, "reach")
 
     def open_reach_bridge(self, identity: str, *, connect_timeout: float = 5.0) -> ReachBridge:
+        """Experimental host-to-guest Reach bridge primitive; guest-side acceptor lands in Phase 3."""
         return ReachBridge(
             self.socket(identity, "reach-vm"),
             self.reach_socket(identity),
@@ -204,7 +206,7 @@ class QemuEngine:
                 "TPM requires x86-64 UEFI with a private VARS template and swtpm.",
                 "Install swtpm and supply matching UEFI code and VARS files.",
             )
-        for name in ("qmp", "agent", "vnc", "serial", "tpm", "reach-vm", "reach"):
+        for name in ("qmp", "agent", "vnc", "serial", "tpm", "reach-vm"):
             path = self.socket(identity, name)
             if path.exists() or path.is_symlink():
                 if path.is_symlink() or not path.is_socket():
@@ -355,7 +357,9 @@ class QemuEngine:
             args += ["-incoming", "defer"]
         if policy == "internet-only":
             # -nic none disables implicit NICs; restricted proxy uses virtio-serial only.
-            args += network.start(identity, directory, self.socket(identity, "network"))
+            args += network.start(
+                identity, directory, self.socket(identity, "network"), qemu_version=tools.version
+            )
         log = (directory / "provider.log").open("ab")
         try:
             child = subprocess.Popen(
@@ -382,12 +386,15 @@ class QemuEngine:
             engine_tools=tool_identity,
             reach_channel=reach_channel,
         )
+        process_extra: dict[str, object] = {"runtime_signature": runtime, "engine_tools": tool_identity}
+        if reach_channel:
+            process_extra["reach_channel"] = True
         process.record(
             directory,
             "provider-process.json",
             identity,
             child.pid,
-            {"runtime_signature": runtime, "engine_tools": tool_identity},
+            process_extra,
         )
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
@@ -481,6 +488,7 @@ class QemuEngine:
                     spec,
                     runtime_signature=receipt["runtime_signature"],
                     engine_tools=receipt.get("engine_tools"),
+                    reach_channel=bool(receipt.get("reach_channel", False)),
                 )
                 qmp.call("quit")
             os.fsync(fd)
@@ -581,8 +589,15 @@ def _run(argv: list[str], timeout: float = 120) -> subprocess.CompletedProcess[s
 
 
 def _unsupported_file_uri(message: str) -> bool:
+    """Match only QEMU < 8.2 errors rejecting the file:/dev/fdset migration URI protocol."""
     lowered = message.lower()
-    return "unknown migration protocol" in lowered or "invalid uri" in lowered or "unsupported" in lowered
+    return (
+        "unknown migration protocol" in lowered
+        or "unsupported migration protocol" in lowered
+        or "invalid migration uri" in lowered
+        or "parameter 'uri' expects a valid migration protocol" in lowered
+        or ("invalid uri" in lowered and ("file:" in lowered or "migration" in lowered or "migrate" in lowered))
+    )
 
 
 def _migrate_via_fd(qmp: QMP, fd: int, *, incoming: bool, timeout: float = 180) -> None:
