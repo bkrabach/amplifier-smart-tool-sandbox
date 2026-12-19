@@ -18,19 +18,23 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shlex
+import shutil
 import stat
+import subprocess
 import tarfile
-from typing import IO
+from typing import IO, Any
 
 from sandbox_computer.capabilities.sources import ubuntu_command
-from sandbox_computer.engines import reach_bridge, reach_guest
+from sandbox_computer.engines import qemu_tools, reach_bridge, reach_guest
 from sandbox_computer.runtime.models import BootSpec
+from sandbox_computer.runtime.store import digest
 from sandbox_computer.schemas import SandboxComputerError
 
 DEFAULT_INSTALL_DIR = "/opt/amplifier-reach"
 DEFAULT_ARCHIVE_EXECUTABLE = "amplifier-reach/amplifier-reach"
 DEFAULT_ARCHIVE_DIR = "/var/lib/sandbox-computer"
-DEFAULT_STAGE_DIR = "/run/amplifier-reach-install"
+DEFAULT_STAGE_DIR = "/var/lib/amplifier-reach-stage"
+REACH_SEED_FORMAT = 1
 SEED_ARCHIVE_DIR = "reach"
 NOCLOUD_SEED_DIR = "/var/lib/cloud/seed/nocloud"
 CIDATA_DEVICE = "/dev/disk/by-label/CIDATA"
@@ -64,7 +68,50 @@ _RESERVED_USR_LOCAL_DIRS = frozenset(
         "/usr/local/src",
     }
 )
+_RESERVED_INSTALL_PREFIXES: tuple[str, ...] = (
+    reach_bridge.DEFAULT_GUEST_LIB_DIR,
+    "/usr/local/bin",
+    "/usr/local/sbin",
+)
 _ALLOWED_SYMLINK_ROOTS = (PurePosixPath("/usr/local/bin"), PurePosixPath("/opt"))
+_RESERVED_SYMLINK_NAMES = frozenset(
+    {
+        "apt",
+        "apt-get",
+        "bash",
+        "chmod",
+        "chown",
+        "cp",
+        "curl",
+        "dash",
+        "dpkg",
+        "env",
+        "git",
+        "install",
+        "ln",
+        "mkdir",
+        "mount",
+        "mv",
+        "pip",
+        "pip3",
+        "python",
+        "python3",
+        "qemu-ga",
+        "rm",
+        "sh",
+        "sha256sum",
+        "ssh",
+        "sshd",
+        "su",
+        "sudo",
+        "systemctl",
+        "tar",
+        "umount",
+        "wget",
+        "zsh",
+    }
+)
+_VERSIONED_PYTHON_BIN_RE = re.compile(r"^python\d+(?:\.\d+)*$")
 
 __all__ = [
     "CIDATA_DEVICE",
@@ -75,12 +122,14 @@ __all__ = [
     "FILE_OWNER",
     "NOCLOUD_SEED_DIR",
     "REACH_ARCHIVE_FILENAMES",
+    "REACH_SEED_FORMAT",
     "REACH_SERVICES",
     "SCRIPT_PERMISSIONS",
     "SEED_ARCHIVE_DIR",
     "UNIT_PERMISSIONS",
     "ReachArchiveSpec",
     "boot_spec",
+    "build_reach_seed_iso",
     "reach_archive_filename",
     "reach_archive_install_script",
     "reach_provision_script",
@@ -89,6 +138,7 @@ __all__ = [
     "render_reach_cloud_config",
     "seed_archive_key",
     "seed_files",
+    "seed_recipe_digest",
     "validate_archive_relpath",
     "validate_guest_abs_path",
     "validate_sha256",
@@ -156,6 +206,9 @@ def _validate_install_dir(value: str) -> str:
         raise ValueError(
             f"Invalid install_dir path (must be strictly beneath /opt or /usr/local and not a reserved FHS dir): {value!r}"
         )
+    for reserved in _RESERVED_INSTALL_PREFIXES:
+        if _paths_overlap(install, reserved) or _paths_overlap(reserved, install):
+            raise ValueError(f"Invalid install_dir path (cannot overlap reserved directory {reserved!r}): {value!r}")
     return install
 
 
@@ -163,6 +216,9 @@ def _validate_symlink_path(value: str) -> str:
     symlink = validate_guest_abs_path(value, "symlink_path", min_depth=2)
     if not _is_strictly_beneath(symlink, _ALLOWED_SYMLINK_ROOTS):
         raise ValueError(f"Invalid symlink_path path (must be strictly beneath /usr/local/bin or /opt): {value!r}")
+    name = PurePosixPath(symlink).name
+    if name in _RESERVED_SYMLINK_NAMES or _VERSIONED_PYTHON_BIN_RE.fullmatch(name):
+        raise ValueError(f"Invalid symlink_path path (cannot target reserved system binary {name!r}): {value!r}")
     return symlink
 
 
@@ -613,9 +669,24 @@ def reach_write_files(
     validated_port_name = reach_guest.validate_port_name(port_name)
     validated_lib = validate_guest_abs_path(lib_dir, "lib_dir")
     validated_state = validate_guest_abs_path(state_dir, "state_dir")
+    if _paths_overlap(validated_state, DEFAULT_STAGE_DIR) or _paths_overlap(DEFAULT_STAGE_DIR, validated_state):
+        raise ValueError(f"state_dir {validated_state!r} cannot overlap staging dir {DEFAULT_STAGE_DIR!r}")
     validated_proxy = _validate_proxy_url(proxy_url)
-    if reach_archive is not None and not isinstance(reach_archive, ReachArchiveSpec):
-        raise ValueError(f"Expected reach_archive to be ReachArchiveSpec or None; got {type(reach_archive).__name__}")
+    if reach_archive is not None:
+        if not isinstance(reach_archive, ReachArchiveSpec):
+            raise ValueError(
+                f"Expected reach_archive to be ReachArchiveSpec or None; got {type(reach_archive).__name__}"
+            )
+        staging_dir = f"{reach_archive.install_dir}.staging"
+        if (
+            _paths_overlap(validated_lib, reach_archive.install_dir)
+            or _paths_overlap(reach_archive.install_dir, validated_lib)
+            or _paths_overlap(validated_lib, staging_dir)
+            or _paths_overlap(staging_dir, validated_lib)
+        ):
+            raise ValueError(
+                f"lib_dir {validated_lib!r} cannot overlap install_dir {reach_archive.install_dir!r} or its staging path"
+            )
     raw_exec = (
         executable
         if executable is not None
@@ -862,11 +933,224 @@ def seed_files(
     return result
 
 
+def seed_recipe_digest(
+    recipe: dict[str, Any],
+    *,
+    policy: str = "none",
+    port: int = reach_bridge.DEFAULT_TARGET_PORT,
+    port_name: str = reach_bridge.REACH_PORT_NAME,
+    lib_dir: str = reach_bridge.DEFAULT_GUEST_LIB_DIR,
+    executable: str | None = None,
+    state_dir: str = reach_bridge.DEFAULT_REACH_STATE_DIR,
+    user: str = reach_bridge.DEFAULT_GUEST_USER,
+    bridge_user: str | None = None,
+    proxy_url: str = reach_bridge.GUEST_PROXY_URL,
+    reach_archive: ReachArchiveSpec | None = None,
+    start_services: bool | None = None,
+    seed_tool: dict[str, Any] | None = None,
+) -> str:
+    """Compute a deterministic SHA-256 covering the base recipe and all Reach seed inputs."""
+    if not isinstance(recipe, dict):
+        raise ValueError(f"Expected recipe to be a dict; got {type(recipe).__name__}")
+    validated_policy = _validate_policy(policy)
+    entries = reach_write_files(
+        policy=validated_policy,
+        port=port,
+        port_name=port_name,
+        lib_dir=lib_dir,
+        executable=executable,
+        state_dir=state_dir,
+        user=user,
+        bridge_user=bridge_user,
+        proxy_url=proxy_url,
+        reach_archive=reach_archive,
+    )
+    archive_seed_key = seed_archive_key(reach_archive) if reach_archive is not None else None
+    provision_script = reach_provision_script(
+        reach_archive=reach_archive,
+        start_services=start_services,
+        seed_relpath=archive_seed_key,
+    )
+    archive_meta = (
+        {
+            "archive_path": reach_archive.archive_path,
+            "sha256": reach_archive.sha256,
+            "install_dir": reach_archive.install_dir,
+            "executable_relpath": reach_archive.executable_relpath,
+            "symlink_path": reach_archive.symlink_path,
+            "expected_bytes": reach_archive.expected_bytes,
+            "seed_relpath": archive_seed_key,
+        }
+        if reach_archive is not None
+        else None
+    )
+    payload = {
+        "format": REACH_SEED_FORMAT,
+        "base_format": ubuntu_command.SEED_FORMAT,
+        "base_templates": [
+            ubuntu_command.USER_DATA,
+            ubuntu_command.INSTALL,
+            ubuntu_command.META_DATA,
+            ubuntu_command.NETWORK_CONFIG,
+            ubuntu_command.BUILD_OPTIONS,
+        ],
+        "recipe": recipe,
+        "seed_tool": seed_tool,
+        "policy": validated_policy,
+        "port": port,
+        "port_name": port_name,
+        "lib_dir": lib_dir,
+        "executable": executable,
+        "state_dir": state_dir,
+        "user": user,
+        "bridge_user": bridge_user,
+        "proxy_url": proxy_url,
+        "start_services": start_services,
+        "stage_dir": DEFAULT_STAGE_DIR,
+        "nocloud_seed_dir": NOCLOUD_SEED_DIR,
+        "cidata_device": CIDATA_DEVICE,
+        "reach_archive": archive_meta,
+        "write_files": entries,
+        "provision_script": provision_script,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _resolve_xorriso(xorriso: Path | None, architecture: str | None) -> tuple[Path, dict[str, str]]:
+    if xorriso is not None:
+        try:
+            resolved = qemu_tools._program(xorriso)
+            version = qemu_tools._version(resolved, "xorriso")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise SandboxComputerError(
+                "missing-prerequisite",
+                f"Specified xorriso executable could not be verified: {error}",
+                "Supply a verified xorriso 1.5.6 or later executable.",
+                details={"missing": ["xorriso"]},
+            ) from error
+        return resolved, {"path": str(resolved), "sha256": digest(resolved), "version": version}
+
+    try:
+        tools = qemu_tools.resolve(architecture, seed=True)
+        assert tools.xorriso is not None
+        return tools.xorriso, tools.seed_identity()
+    except SandboxComputerError:
+        pass
+
+    installed = shutil.which("xorriso")
+    if installed:
+        try:
+            resolved = qemu_tools._program(installed)
+            version = qemu_tools._version(resolved, "xorriso")
+            return resolved, {"path": str(resolved), "sha256": digest(resolved), "version": version}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+
+    supplied = os.environ.get(qemu_tools.PREFIX_ENV)
+    if supplied:
+        try:
+            prefix = Path(supplied)
+            if not prefix.is_absolute() or ".." in prefix.parts:
+                raise ValueError("Included engine prefix must be an exact absolute path")
+            prefix = prefix.resolve(strict=True)
+            resolved = qemu_tools._program(prefix / "bin" / "xorriso", prefix)
+            version = qemu_tools._version(resolved, "xorriso")
+            return resolved, {"path": str(resolved), "sha256": digest(resolved), "version": version}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise SandboxComputerError(
+                "missing-prerequisite",
+                f"Included xorriso executable could not be verified: {error}",
+                "Supply compatible installed xorriso or a verified SANDBOX_COMPUTER_ENGINE_PREFIX.",
+                details={"missing": ["xorriso"]},
+            ) from error
+
+    raise SandboxComputerError(
+        "missing-prerequisite",
+        "Reach seed ISO creation requires xorriso 1.5.6 or later.",
+        "Install xorriso or set SANDBOX_COMPUTER_ENGINE_PREFIX to a verified engine prefix.",
+        details={"missing": ["xorriso"]},
+    )
+
+
+def build_reach_seed_iso(
+    recipe: dict[str, Any],
+    packages: list[bytes],
+    output: Path,
+    *,
+    xorriso: Path | None = None,
+    architecture: str | None = None,
+    policy: str = "none",
+    port: int = reach_bridge.DEFAULT_TARGET_PORT,
+    port_name: str = reach_bridge.REACH_PORT_NAME,
+    lib_dir: str = reach_bridge.DEFAULT_GUEST_LIB_DIR,
+    executable: str | None = None,
+    state_dir: str = reach_bridge.DEFAULT_REACH_STATE_DIR,
+    user: str = reach_bridge.DEFAULT_GUEST_USER,
+    bridge_user: str | None = None,
+    proxy_url: str = reach_bridge.GUEST_PROXY_URL,
+    reach_archive: ReachArchiveSpec | None = None,
+    archive_source: Path | bytes | None = None,
+    start_services: bool | None = None,
+    staging_dir: Path | None = None,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    """Build a deterministic read-only CIDATA NoCloud ISO with embedded Reach units and archive."""
+    xorriso_path, seed_tool = _resolve_xorriso(xorriso, architecture)
+    recipe_sha256 = seed_recipe_digest(
+        recipe,
+        policy=policy,
+        port=port,
+        port_name=port_name,
+        lib_dir=lib_dir,
+        executable=executable,
+        state_dir=state_dir,
+        user=user,
+        bridge_user=bridge_user,
+        proxy_url=proxy_url,
+        reach_archive=reach_archive,
+        start_services=start_services,
+        seed_tool=seed_tool,
+    )
+    files = seed_files(
+        recipe,
+        packages,
+        policy=policy,
+        port=port,
+        port_name=port_name,
+        lib_dir=lib_dir,
+        executable=executable,
+        state_dir=state_dir,
+        user=user,
+        bridge_user=bridge_user,
+        proxy_url=proxy_url,
+        reach_archive=reach_archive,
+        archive_source=archive_source,
+        start_services=start_services,
+    )
+    target = Path(output)
+    iso_sha256 = ubuntu_command.build_seed_iso(
+        xorriso_path,
+        files,
+        target,
+        staging_dir=staging_dir,
+        timeout=timeout,
+    )
+    return {
+        "path": str(target),
+        "iso_sha256": iso_sha256,
+        "seed_recipe_sha256": recipe_sha256,
+        "seed_tool": seed_tool,
+        "policy": policy,
+        "files": sorted(files),
+    }
+
+
 def boot_spec(
     base: BootSpec,
     *,
     policy: str = "none",
     reach_archive: ReachArchiveSpec | None = None,
+    answer_iso: Path | None = None,
 ) -> BootSpec:
     """Return a copy of ``base`` configured for opt-in Reach clean-room or internet-only booting."""
     if not isinstance(base, BootSpec):
@@ -890,9 +1174,10 @@ def boot_spec(
             f"Verified offline Reach archive install into {reach_archive.install_dir} "
             "(SHA-256 pinned; no guest download)."
         )
-    return base.model_copy(
-        update={
-            "network_proxy": validated_policy == "internet-only",
-            "deviations": deviations,
-        }
-    )
+    updates: dict[str, Any] = {
+        "network_proxy": validated_policy == "internet-only",
+        "deviations": deviations,
+    }
+    if answer_iso is not None:
+        updates["answer_iso"] = Path(answer_iso)
+    return base.model_copy(update=updates)
