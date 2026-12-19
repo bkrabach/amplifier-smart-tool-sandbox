@@ -237,6 +237,7 @@ def test_systemd_units_enforce_policy_proxy_split_and_keep_schema_unchanged() ->
     )
     assert "User=sandbox" in clean_room
     assert "StateDirectory=amplifier-reach" in clean_room
+    assert "StateDirectoryMode=0700" in clean_room
 
     internet_only = reach_bridge.reach_systemd_unit(policy="internet-only", port=7331)
     assert "Environment=AMPLIFIER_REACH_PROXY=socks5h://127.0.0.1:1080" in internet_only
@@ -246,6 +247,7 @@ def test_systemd_units_enforce_policy_proxy_split_and_keep_schema_unchanged() ->
         "--host 127.0.0.1 --port 7331" in internet_only
     )
     assert "StateDirectory=amplifier-reach" in internet_only
+    assert "StateDirectoryMode=0700" in internet_only
 
     # Verify generated ExecStart= parses cleanly with Reach's root --state-dir + serve subparser.
     reach_parser = _build_reach_cli_parser()
@@ -265,8 +267,10 @@ def test_systemd_units_enforce_policy_proxy_split_and_keep_schema_unchanged() ->
 
     custom_var_lib = reach_bridge.reach_systemd_unit(policy="none", state_dir="/var/lib/custom-reach")
     assert "StateDirectory=custom-reach" in custom_var_lib
+    assert "StateDirectoryMode=0700" in custom_var_lib
     custom_other = reach_bridge.reach_systemd_unit(policy="none", state_dir="/srv/custom-reach")
     assert "StateDirectory=" not in custom_other
+    assert "StateDirectoryMode=" not in custom_other
 
     bridge_unit = reach_bridge.bridge_systemd_unit(port=7331)
     assert (
