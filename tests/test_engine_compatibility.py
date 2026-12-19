@@ -46,8 +46,9 @@ def test_old_saved_session_signature_survives_name_change(monkeypatch):
         saved_state.signature("unused", spec.model_copy(update={"memory_mb": 2048}), "fixture-digest")
         != FIXTURE["offline_signature"]
     )
-    # Attaching the optional Reach virtio-serial channel changes the device tree and therefore the signature.
+    # Attaching optional virtio-serial channels changes the device tree and therefore the signature.
     assert saved_state.signature("unused", spec, "fixture-digest", reach_channel=True) != FIXTURE["offline_signature"]
+    assert saved_state.signature("unused", spec, "fixture-digest", preview_channel=True) != FIXTURE["offline_signature"]
 
 
 def test_duplicate_old_and_new_input_names_are_rejected():
@@ -96,6 +97,9 @@ def test_v020_network_saved_session_remains_resumable_and_bound(monkeypatch):
     assert FIXTURE["network_signature"] not in saved_state.compatible_signatures(
         "unused", spec, "fixture-digest", reach_channel=True
     )
+    assert FIXTURE["network_signature"] not in saved_state.compatible_signatures(
+        "unused", spec, "fixture-digest", preview_channel=True
+    )
 
     # Current signature remains deterministic and sensitive to any change in the three signed network modules.
     assert saved_state.signature("unused", spec, "fixture-digest") == current
@@ -134,3 +138,6 @@ def test_v020_network_saved_session_seal_and_validate(tmp_path, monkeypatch):
     with pytest.raises(saved_state.SandboxComputerError) as mismatched:
         saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
     assert mismatched.value.code == "saved-state-incompatible"
+    with pytest.raises(saved_state.SandboxComputerError) as mismatched_preview:
+        saved_state.validate(session_dir, str(binary), spec, preview_channel=True)
+    assert mismatched_preview.value.code == "saved-state-incompatible"

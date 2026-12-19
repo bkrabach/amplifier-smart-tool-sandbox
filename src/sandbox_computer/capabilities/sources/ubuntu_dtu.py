@@ -5,15 +5,28 @@ Standard library only (plus internal sandbox_computer helpers). Keeps the defaul
 while providing fail-closed cloud-init ``write_files`` / ``runcmd`` generation for:
 
 - Guest-local ``dockerd`` configuration (``/etc/docker/daemon.json``) with
-  loopback-only container port binding, bounded log rotation, and no TCP daemon
-  socket exposure.
+  loopback-only container port binding for both the default bridge (``ip``) and
+  Docker Compose user-defined bridge networks
+  (``default-network-opts.bridge["com.docker.network.bridge.host_binding_ipv4"]``),
+  bounded log rotation, and no TCP daemon socket exposure.
 - A ``docker.service`` proxy drop-in (``/etc/systemd/system/docker.service.d/sandbox-proxy.conf``)
-  configured strictly when ``policy="internet-only"`` (routing image pulls through
-  Sandbox's fail-closed host gateway HTTP ``CONNECT`` proxy at
-  ``http://127.0.0.1:1080``) and omitted/removed when ``policy="none"``.
+  configured strictly when ``policy="internet-only"`` (routing ``dockerd`` daemon
+  image pulls through Sandbox's fail-closed host gateway HTTP ``CONNECT`` proxy at
+  ``http://127.0.0.1:1080``) and omitted/removed when ``policy="none"``. Container
+  build-time and runtime egress is not automatically proxied by ``docker.service``
+  and requires explicit guest-proxy configuration.
 - A host-initiator-only virtio-serial preview port forwarder
   (``sandbox-preview-bridge.service``) reusing ``reach_guest.py`` on
-  ``org.amplifier.preview`` -> guest ``127.0.0.1:<preview_port>``.
+  ``org.amplifier.preview`` -> guest ``127.0.0.1:<preview_port>``. The matching
+  opt-in host transport is wired in ``QemuEngine.start(..., preview_channel=True)``
+  and ``QemuEngine.open_preview_bridge(identity)``.
+
+Scope note: this module configures guest ``dockerd``, its proxy drop-in, and the
+preview bridge; it does not install ``docker.io`` or ``digital-twin-universe``
+packages at boot. Use a guest image with ``docker.io`` and
+``digital-twin-universe`` preinstalled, and pass ``require_docker=True`` to fail
+cloud-init loudly before ``qemu-guest-agent.service`` readiness if
+``docker.service`` is absent.
 """
 
 from __future__ import annotations
@@ -29,8 +42,10 @@ from sandbox_computer.engines import network, network_stream, reach_bridge, reac
 from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.schemas import SandboxComputerError
 
-PREVIEW_PORT_NAME = "org.amplifier.preview"
+PREVIEW_PORT_NAME = reach_bridge.PREVIEW_PORT_NAME
 DEFAULT_PREVIEW_PORT = 8080
+GUEST_PROXY_PORT = 1080
+RESERVED_PREVIEW_PORTS = frozenset({GUEST_PROXY_PORT, reach_guest.DEFAULT_TARGET_PORT})
 DEFAULT_DOCKER_HTTP_PROXY_URL = network.HTTP_PROXY_URL
 DEFAULT_DOCKER_NO_PROXY = "127.0.0.1,localhost"
 DEFAULT_DOCKER_BIND_IP = "127.0.0.1"
@@ -71,9 +86,11 @@ __all__ = [
     "DOCKER_PROXY_DROPIN_PATH",
     "DOCKER_SERVICE",
     "FILE_OWNER",
+    "GUEST_PROXY_PORT",
     "PREVIEW_BRIDGE_SERVICE",
     "PREVIEW_BRIDGE_UNIT_PATH",
     "PREVIEW_PORT_NAME",
+    "RESERVED_PREVIEW_PORTS",
     "SCRIPT_PERMISSIONS",
     "UNIT_PERMISSIONS",
     "boot_spec",
@@ -108,6 +125,26 @@ def _validate_http_proxy_url(proxy_url: str) -> str:
             f"Guest Docker HTTP proxy URL must be a credential-free http://127.0.0.1:<port> URL; got {proxy_url!r}"
         )
     return proxy_url
+
+
+def _proxy_port(validated_proxy_url: str) -> int:
+    match = _HTTP_LOOPBACK_PROXY_RE.fullmatch(validated_proxy_url)
+    assert match is not None
+    return int(match.group(1))
+
+
+def _validate_preview_port(preview_port: int, *, proxy_url: str | None = None) -> int:
+    _, validated_port = reach_guest.validate_target(reach_guest.DEFAULT_TARGET_HOST, preview_port)
+    if validated_port in RESERVED_PREVIEW_PORTS:
+        raise ValueError(
+            f"Preview port {validated_port} is reserved for internal guest proxy/Reach services "
+            f"({sorted(RESERVED_PREVIEW_PORTS)})."
+        )
+    if proxy_url is not None:
+        validated_proxy = _validate_http_proxy_url(proxy_url)
+        if validated_port == _proxy_port(validated_proxy):
+            raise ValueError(f"Preview port {validated_port} conflicts with guest Docker proxy port.")
+    return validated_port
 
 
 def _validate_no_proxy(no_proxy: str) -> str:
@@ -155,15 +192,22 @@ def docker_daemon_config(
 ) -> str:
     """Return safe guest ``/etc/docker/daemon.json`` JSON text.
 
-    Binds published container ports to loopback ``127.0.0.1`` by default, bounds
-    ``json-file`` log growth, and intentionally omits ``hosts`` so Ubuntu's
+    Binds published container ports to loopback ``127.0.0.1`` by default for both
+    the default bridge (``ip``) and Docker Compose user-defined bridge networks
+    (``default-network-opts.bridge["com.docker.network.bridge.host_binding_ipv4"]``),
+    bounds ``json-file`` log growth, and intentionally omits ``hosts`` so Ubuntu's
     ``docker.service`` ``-H fd://`` Unix-socket activation stays intact without
     exposing any TCP ``dockerd`` listener.
     """
     validated_ip = _validate_bind_ip(bind_ip)
     validated_size, validated_files = _validate_log_options(log_max_size, log_max_file)
-    payload = {
+    payload: dict[str, object] = {
         "ip": validated_ip,
+        "default-network-opts": {
+            "bridge": {
+                "com.docker.network.bridge.host_binding_ipv4": validated_ip,
+            }
+        },
         "log-driver": "json-file",
         "log-opts": {
             "max-size": validated_size,
@@ -181,8 +225,12 @@ def docker_proxy_dropin(
 ) -> str | None:
     """Return the ``docker.service`` systemd proxy drop-in strictly for ``policy="internet-only"``.
 
-    Validates ``proxy_url`` and ``no_proxy`` fail-closed even when ``policy="none"``,
-    returning ``None`` for ``policy="none"`` so offline guests receive zero proxy settings.
+    Proxies ``dockerd`` daemon operations (such as image pulls) through the host
+    gateway HTTP ``CONNECT`` proxy; container build-time and runtime egress is not
+    automatically proxied by this drop-in and requires explicit guest-proxy
+    configuration. Validates ``proxy_url`` and ``no_proxy`` fail-closed even when
+    ``policy="none"``, returning ``None`` for ``policy="none"`` so offline guests
+    receive zero proxy settings.
     """
     validated_policy = _validate_policy(policy)
     validated_proxy = _validate_http_proxy_url(proxy_url)
@@ -211,8 +259,9 @@ def preview_bridge_systemd_unit(
 
     Reuses ``reach_guest.py`` to accept host-initiated multiplexed streams over
     ``org.amplifier.preview`` and forward strictly to guest ``127.0.0.1:<preview_port>``.
+    Rejects reserved internal guest ports (``1080``, ``7331``) fail-closed.
     """
-    _, validated_port = reach_guest.validate_target(reach_guest.DEFAULT_TARGET_HOST, preview_port)
+    validated_port = _validate_preview_port(preview_port)
     validated_port_name = _validate_preview_port_name(port_name)
     validated_script = ubuntu_reach.validate_guest_abs_path(script_path, "script_path")
     validated_python = ubuntu_reach.validate_guest_abs_path(python_executable, "python_executable")
@@ -265,7 +314,7 @@ def dtu_guest_files(
     if type(include_bridge_scripts) is not bool:
         raise ValueError(f"include_bridge_scripts must be a bool; got {include_bridge_scripts!r}")
     validated_policy = _validate_policy(policy)
-    _, validated_port = reach_guest.validate_target(reach_guest.DEFAULT_TARGET_HOST, preview_port)
+    validated_port = _validate_preview_port(preview_port, proxy_url=proxy_url)
     validated_port_name = _validate_preview_port_name(port_name)
     validated_lib = ubuntu_reach.validate_guest_abs_path(lib_dir, "lib_dir")
     daemon_json = docker_daemon_config(bind_ip=bind_ip, log_max_size=log_max_size, log_max_file=log_max_file)
@@ -368,7 +417,12 @@ def dtu_provision_script(
     start_services: bool = False,
     require_docker: bool = False,
 ) -> str:
-    """Return a single fail-fast POSIX ``sh -eu`` script for DTU guest systemd activation."""
+    """Return a single fail-fast POSIX ``sh -eu`` script for DTU guest systemd activation.
+
+    Does not install ``docker.io`` or ``digital-twin-universe`` packages; expects a
+    guest image with Docker preinstalled. When ``require_docker=True``, fails loudly
+    via ``systemctl cat docker.service`` if ``docker.service`` is absent.
+    """
     validated_policy = _validate_policy(policy)
     if type(start_services) is not bool:
         raise ValueError(f"start_services must be a bool; got {start_services!r}")
@@ -515,21 +569,23 @@ def _parse_base_runcmd_script(runcmd_body: str) -> str:
     )
 
 
-def _extract_exec_port_name(unit_text: str) -> str | None:
+def _extract_exec_flag(unit_text: str, flag: str) -> str | None:
+    prefix = f"{flag}="
     for line in unit_text.splitlines():
         if line.startswith("ExecStart="):
             argv = shlex.split(line.removeprefix("ExecStart="))
             for idx, token in enumerate(argv):
-                if token == "--port-name" and idx + 1 < len(argv):
+                if token == flag and idx + 1 < len(argv):
                     return argv[idx + 1]
-                if token.startswith("--port-name="):
-                    return token.removeprefix("--port-name=")
+                if token.startswith(prefix):
+                    return token.removeprefix(prefix)
     return None
 
 
 def _verify_existing_seed_compatibility(
     existing_files: dict[str, str],
     validated_policy: str,
+    validated_port: int,
     validated_port_name: str,
     validated_lib: str,
 ) -> bool:
@@ -547,10 +603,13 @@ def _verify_existing_seed_compatibility(
     reach_bridge_b64 = existing_files.get("/etc/systemd/system/amplifier-reach-bridge.service")
     if reach_bridge_b64:
         reach_bridge_unit = base64.b64decode(reach_bridge_b64, validate=True).decode("utf-8")
-        if _extract_exec_port_name(reach_bridge_unit) == validated_port_name:
+        if _extract_exec_flag(reach_bridge_unit, "--port-name") == validated_port_name:
             raise ValueError(
                 f"Preview port_name {validated_port_name!r} collides with existing Reach bridge port name."
             )
+        reach_port = _extract_exec_flag(reach_bridge_unit, "--port")
+        if reach_port is not None and reach_port.isdigit() and int(reach_port) == validated_port:
+            raise ValueError(f"Preview port {validated_port} collides with existing Reach bridge target port.")
 
     has_net_stream = f"{validated_lib}/network_stream.py" in existing_files
     has_reach_guest = f"{validated_lib}/reach_guest.py" in existing_files
@@ -581,10 +640,12 @@ def compose_seed_files(
     """Compose opt-in DTU-in-Guest provisioning onto an ``ubuntu_command`` or ``ubuntu_reach`` seed.
 
     Automatically reuses existing ``network_stream.py`` + ``reach_guest.py`` when composing
-    onto an ``ubuntu_reach.seed_files`` seed, enforces policy/port-name consistency fail-closed,
-    and orders DTU activation strictly before ``qemu-guest-agent.service`` readiness.
+    onto an ``ubuntu_reach.seed_files`` seed, enforces policy/port/channel consistency
+    fail-closed, and orders DTU activation strictly before ``qemu-guest-agent.service``
+    readiness.
     """
     validated_policy = _validate_policy(policy)
+    validated_port = _validate_preview_port(preview_port, proxy_url=proxy_url)
     validated_lib = ubuntu_reach.validate_guest_abs_path(lib_dir, "lib_dir")
     validated_port_name = _validate_preview_port_name(port_name)
     dtu_script = dtu_provision_script(
@@ -611,12 +672,13 @@ def compose_seed_files(
     include_scripts = _verify_existing_seed_compatibility(
         existing_files,
         validated_policy,
+        validated_port,
         validated_port_name,
         validated_lib,
     )
     new_entries = dtu_write_files(
         policy=validated_policy,
-        preview_port=preview_port,
+        preview_port=validated_port,
         port_name=validated_port_name,
         lib_dir=validated_lib,
         proxy_url=proxy_url,
@@ -709,25 +771,35 @@ def boot_spec(
     port_name: str = PREVIEW_PORT_NAME,
     proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
 ) -> BootSpec:
-    """Return a copy of ``base`` configured for opt-in DTU-in-Guest booting."""
+    """Return a copy of ``base`` configured for opt-in DTU-in-Guest booting.
+
+    Note: the matching host-side virtio-serial channel is attached opt-in via
+    ``QemuEngine.start(..., preview_channel=True)`` and bridged via
+    ``QemuEngine.open_preview_bridge(identity)`` without modifying persisted
+    ``v0.20`` ``BootSpec`` fields.
+    """
     if not isinstance(base, BootSpec):
         raise ValueError(f"Expected a BootSpec instance; got {type(base).__name__}")
     validated_policy = _validate_policy(policy)
-    _, validated_port = reach_guest.validate_target(reach_guest.DEFAULT_TARGET_HOST, preview_port)
+    validated_port = _validate_preview_port(preview_port, proxy_url=proxy_url)
     validated_port_name = _validate_preview_port_name(port_name)
     validated_proxy = _validate_http_proxy_url(proxy_url)
 
     deviations = list(base.deviations)
     if validated_policy == "internet-only":
         deviations.append(
-            f"Embedded opt-in DTU-in-Guest dockerd proxy ({validated_proxy} via network_proxy=true; "
-            f"loopback-only container port binding) and host-initiator preview bridge "
-            f"({validated_port_name} -> 127.0.0.1:{validated_port})."
+            f"Embedded opt-in DTU-in-Guest dockerd configuration (daemon image-pull proxy {validated_proxy} "
+            "via network_proxy=true; container build/runtime egress requires explicit guest-proxy configuration; "
+            "loopback-only container port binding for default and Compose bridges; requires guest image with "
+            "docker.io/digital-twin-universe preinstalled) and host-initiator preview bridge "
+            f"({validated_port_name} -> 127.0.0.1:{validated_port}; host transport requires preview_channel=True)."
         )
     else:
         deviations.append(
-            "Embedded opt-in DTU-in-Guest offline dockerd defaults (zero proxy, loopback-only container "
-            f"port binding) and host-initiator preview bridge ({validated_port_name} -> 127.0.0.1:{validated_port})."
+            "Embedded opt-in DTU-in-Guest offline dockerd configuration (zero proxy, loopback-only container "
+            "port binding for default and Compose bridges; requires guest image with "
+            "docker.io/digital-twin-universe preinstalled) and host-initiator preview bridge "
+            f"({validated_port_name} -> 127.0.0.1:{validated_port}; host transport requires preview_channel=True)."
         )
     return base.model_copy(
         update={

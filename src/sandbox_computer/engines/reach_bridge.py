@@ -31,6 +31,7 @@ DEFAULT_REACH_BINARY = "/usr/local/bin/amplifier-reach"
 DEFAULT_REACH_STATE_DIR = "/var/lib/amplifier-reach"
 DEFAULT_GUEST_USER = "sandbox"
 GUEST_PROXY_URL = "socks5h://127.0.0.1:1080"
+PREVIEW_PORT_NAME = "org.amplifier.preview"
 ALLOWED_POLICIES = ("none", "internet-only")
 _USER_NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _LOOPBACK_PROXY_RE = re.compile(r"^(?:http|socks5h)://127\.0\.0\.1:([1-9][0-9]{0,4})$")
@@ -44,6 +45,7 @@ __all__ = [
     "DEFAULT_TARGET_HOST",
     "DEFAULT_TARGET_PORT",
     "GUEST_PROXY_URL",
+    "PREVIEW_PORT_NAME",
     "REACH_PORT_NAME",
     "ReachBridge",
     "ReachGuestAcceptor",

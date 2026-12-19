@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import platform
 import shlex
 import shutil
 import signal
@@ -23,13 +24,14 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import yaml
 
 from sandbox_computer.capabilities.sources import ubuntu_command, ubuntu_dtu, ubuntu_reach
-from sandbox_computer.engines import reach_bridge, reach_guest
+from sandbox_computer.engines import network, qemu, qemu_tools, reach_bridge, reach_guest, saved_state
 from sandbox_computer.runtime.models import BootSpec, ManagedInstance
 from sandbox_computer.schemas import SandboxComputerError
 
@@ -185,12 +187,18 @@ def test_docker_daemon_config_valid_json_loopback_only_and_no_tcp_socket() -> No
     parsed = json.loads(raw)
     assert parsed == {
         "ip": "127.0.0.1",
+        "default-network-opts": {
+            "bridge": {
+                "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1",
+            }
+        },
         "log-driver": "json-file",
         "log-opts": {
             "max-size": "10m",
             "max-file": "3",
         },
     }
+    assert parsed["default-network-opts"]["bridge"]["com.docker.network.bridge.host_binding_ipv4"] == "127.0.0.1"
     assert "hosts" not in parsed
     assert "tcp://" not in raw
     assert "0.0.0.0" not in raw
@@ -236,6 +244,7 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
     _, daemon_raw = files_by_path["/etc/docker/daemon.json"]
     daemon = json.loads(daemon_raw)
     assert daemon["ip"] == "127.0.0.1"
+    assert daemon["default-network-opts"]["bridge"]["com.docker.network.bridge.host_binding_ipv4"] == "127.0.0.1"
     assert daemon["log-opts"] == {"max-size": "10m", "max-file": "3"}
     assert "hosts" not in daemon
     assert "tcp://" not in daemon_raw
@@ -334,11 +343,15 @@ def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
 
     # Exact port-name collision fails closed; non-colliding shared prefix succeeds.
     reach_custom_port = ubuntu_reach.seed_files(
-        recipe, packages, policy="internet-only", port_name="org.amplifier.preview.v2"
+        recipe, packages, policy="internet-only", port=7444, port_name="org.amplifier.preview.v2"
     )
     with pytest.raises(ValueError, match="collides"):
         ubuntu_dtu.compose_seed_files(
             reach_custom_port, policy="internet-only", preview_port=8080, port_name="org.amplifier.preview.v2"
+        )
+    with pytest.raises(ValueError, match="collides"):
+        ubuntu_dtu.compose_seed_files(
+            reach_custom_port, policy="internet-only", preview_port=7444, port_name="org.amplifier.preview"
         )
     prefix_ok = ubuntu_dtu.compose_seed_files(
         reach_custom_port, policy="internet-only", preview_port=8080, port_name="org.amplifier.preview"
@@ -358,13 +371,23 @@ def test_boot_spec_sets_network_proxy_only_for_internet_only_without_mutating_ba
     offline = ubuntu_dtu.boot_spec(base, policy="none", preview_port=8080)
     assert offline.network_proxy is False
     assert any(
-        "offline dockerd" in item and "org.amplifier.preview -> 127.0.0.1:8080" in item for item in offline.deviations
+        "offline dockerd" in item
+        and "Compose bridges" in item
+        and "preinstalled" in item
+        and "preview_channel=True" in item
+        and "org.amplifier.preview -> 127.0.0.1:8080" in item
+        for item in offline.deviations
     )
 
     online = ubuntu_dtu.boot_spec(base, policy="internet-only", preview_port=3000)
     assert online.network_proxy is True
     assert any(
-        "http://127.0.0.1:1080" in item and "org.amplifier.preview -> 127.0.0.1:3000" in item
+        "http://127.0.0.1:1080" in item
+        and "container build/runtime egress" in item
+        and "Compose bridges" in item
+        and "preinstalled" in item
+        and "preview_channel=True" in item
+        and "org.amplifier.preview -> 127.0.0.1:3000" in item
         for item in online.deviations
     )
     assert base.network_proxy is False
@@ -389,6 +412,38 @@ def test_rejects_invalid_preview_ports_fail_closed(bad_port: Any) -> None:
         ubuntu_dtu.render_dtu_cloud_config(policy="internet-only", preview_port=bad_port)
     with pytest.raises(ValueError, match=r"1\.\.65535"):
         ubuntu_dtu.boot_spec(_synthetic_boot_spec(), policy="internet-only", preview_port=bad_port)
+
+
+@pytest.mark.parametrize("reserved_port", [1080, 7331])
+def test_rejects_reserved_guest_preview_ports_fail_closed(reserved_port: int) -> None:
+    with pytest.raises(ValueError, match="reserved"):
+        ubuntu_dtu.preview_bridge_systemd_unit(preview_port=reserved_port)
+    with pytest.raises(ValueError, match="reserved"):
+        ubuntu_dtu.dtu_guest_files(policy="none", preview_port=reserved_port)
+    with pytest.raises(ValueError, match="reserved"):
+        ubuntu_dtu.render_dtu_cloud_config(policy="internet-only", preview_port=reserved_port)
+    with pytest.raises(ValueError, match="reserved"):
+        ubuntu_dtu.boot_spec(_synthetic_boot_spec(), policy="internet-only", preview_port=reserved_port)
+    recipe, packages = _synthetic_ubuntu_recipe()
+    base_seed = ubuntu_command.seed_files(recipe, packages)
+    with pytest.raises(ValueError, match="reserved"):
+        ubuntu_dtu.compose_seed_files(base_seed, policy="none", preview_port=reserved_port)
+
+
+def test_rejects_preview_port_conflicting_with_custom_proxy_port() -> None:
+    with pytest.raises(ValueError, match="conflicts with guest Docker proxy port"):
+        ubuntu_dtu.dtu_guest_files(
+            policy="internet-only",
+            preview_port=2080,
+            proxy_url="http://127.0.0.1:2080",
+        )
+    with pytest.raises(ValueError, match="conflicts with guest Docker proxy port"):
+        ubuntu_dtu.boot_spec(
+            _synthetic_boot_spec(),
+            policy="internet-only",
+            preview_port=2080,
+            proxy_url="http://127.0.0.1:2080",
+        )
 
 
 @pytest.mark.parametrize(
@@ -447,7 +502,7 @@ def test_rejects_reserved_port_names_injection_and_unsafe_docker_settings_fail_c
             ubuntu_dtu.dtu_guest_files(policy="internet-only", port_name=bad_port_name)
 
     for bad_ip in ("", "0.0.0.0", "10.0.0.1", "localhost", "::", "127.0.0.2"):
-        with pytest.raises(ValueError, match="127.0.0.1"):
+        with pytest.raises(ValueError, match=r"127\.0\.0\.1"):
             ubuntu_dtu.docker_daemon_config(bind_ip=bad_ip)
 
     for bad_size in ("", "0m", "10x", "10m\n", "10M"):
@@ -708,3 +763,223 @@ def test_e2e_dtu_generated_preview_script_under_python_isolated_mode() -> None:
             vm_listener.close()
             if accepted[0] is not None:
                 accepted[0].close()
+
+
+def _fake_qemu_toolset(tmp_path: Path, version: str = "11.1.4", architecture: str = "x86_64") -> qemu_tools.ToolSet:
+    prefix = tmp_path / "tools"
+    (prefix / "bin").mkdir(parents=True, exist_ok=True)
+    (prefix / "share/qemu").mkdir(parents=True, exist_ok=True)
+    sys_name = "qemu-system-aarch64" if architecture == "arm64" else "qemu-system-x86_64"
+    system_bin = prefix / "bin" / sys_name
+    image_bin = prefix / "bin" / "qemu-img"
+    system_bin.write_text(f"#!/bin/sh\necho 'QEMU emulator version {version}'\n", encoding="utf-8")
+    image_bin.write_text(f"#!/bin/sh\necho 'qemu-img version {version}'\n", encoding="utf-8")
+    system_bin.chmod(0o755)
+    image_bin.chmod(0o755)
+    return qemu_tools.ToolSet(
+        architecture=architecture, system=system_bin, image=image_bin, version=version, prefix=prefix
+    )
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("policy", ["none", "internet-only"])
+def test_qemu_start_emits_preview_channel_only_when_enabled_and_zero_default_argv_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    tools = _fake_qemu_toolset(tmp_path, architecture="x86_64")
+    monkeypatch.setattr(qemu_tools, "resolve", lambda *_a, **_k: tools)
+    monkeypatch.setattr(network, "supported", lambda: True)
+
+    def fake_network_start(_id: str, _dir: Path, ep: Path, *, qemu_version: str | None = None) -> list[str]:
+        return [
+            "-chardev",
+            f"socket,path={ep},id=restricted,{network._reconnect_option(qemu_version)}",
+            "-device",
+            "virtserialport,chardev=restricted,name=org.sandbox-computer.network",
+        ]
+
+    monkeypatch.setattr(network, "start", fake_network_start)
+
+    directory = tmp_path / "guest"
+    directory.mkdir()
+    engine = qemu.QemuEngine(tmp_path / "state")
+    launched: list[list[str]] = []
+    recorded_extras: list[dict[str, object] | None] = []
+
+    def fake_popen(argv: list[str], **_kwargs: Any) -> SimpleNamespace:
+        launched.append(argv)
+        engine.socket(directory.name, "qmp").touch()
+        return SimpleNamespace(pid=1073741824, poll=lambda: None)
+
+    class FakeQMP:
+        def __init__(self, *_a: Any, **_k: Any) -> None:
+            pass
+
+        def __enter__(self) -> FakeQMP:
+            return self
+
+        def __exit__(self, *_a: Any) -> None:
+            pass
+
+        def call(self, *_a: Any, **_k: Any) -> dict[str, object]:
+            return {}
+
+    def fake_record(_dir: Path, _name: str, _identity: str, _pid: int, extra: dict[str, object] | None = None) -> None:
+        recorded_extras.append(extra)
+
+    monkeypatch.setattr(qemu.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(qemu, "QMP", FakeQMP)
+    monkeypatch.setattr(qemu.process, "record", fake_record)
+
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="x86_64",
+        release="test",
+        fidelity="prepared",
+        source_url="fixture",
+        accelerator="tcg",
+        guest_agent=(policy == "internet-only"),
+        network_proxy=(policy == "internet-only"),
+    )
+
+    try:
+        # Default invocation (preview_channel omitted vs preview_channel=False): 0 argv diff and no preview device.
+        engine.start(directory.name, directory, spec, policy=policy)
+        engine.socket(directory.name, "qmp").unlink(missing_ok=True)
+        engine.start(directory.name, directory, spec, policy=policy, preview_channel=False)
+        engine.socket(directory.name, "qmp").unlink(missing_ok=True)
+        default_argv, explicit_false_argv = launched[0], launched[1]
+        assert default_argv == explicit_false_argv
+        assert not any(ubuntu_dtu.PREVIEW_PORT_NAME in item for item in default_argv)
+        assert not any("preview-vm" in item for item in default_argv)
+        extra_default = recorded_extras[0]
+        assert extra_default is not None
+        assert "preview_channel" not in extra_default
+        assert recorded_extras[1] == extra_default
+
+        # Opt-in preview_channel=True attaches org.amplifier.preview on preview-vm with a single virtio-serial-pci.
+        engine.start(directory.name, directory, spec, policy=policy, preview_channel=True)
+        engine.socket(directory.name, "qmp").unlink(missing_ok=True)
+        preview_argv = launched[2]
+        preview_vm = engine.socket(directory.name, "preview-vm")
+        assert preview_argv.count("virtio-serial-pci") == 1
+        assert f"virtserialport,chardev=preview,name={ubuntu_dtu.PREVIEW_PORT_NAME}" in preview_argv
+        assert f"socket,path={preview_vm},server=on,wait=off,id=preview" in preview_argv
+        assert not any(reach_bridge.REACH_PORT_NAME in item for item in preview_argv)
+        extra_preview = recorded_extras[2]
+        assert extra_preview is not None
+        assert extra_preview.get("preview_channel") is True
+
+        # Composing reach_channel=True + preview_channel=True still emits exactly one virtio-serial-pci.
+        engine.start(directory.name, directory, spec, policy=policy, reach_channel=True, preview_channel=True)
+        both_argv = launched[3]
+        assert both_argv.count("virtio-serial-pci") == 1
+        assert f"virtserialport,chardev=reach,name={reach_bridge.REACH_PORT_NAME}" in both_argv
+        assert f"virtserialport,chardev=preview,name={ubuntu_dtu.PREVIEW_PORT_NAME}" in both_argv
+        extra_both = recorded_extras[3]
+        assert extra_both is not None
+        assert extra_both.get("reach_channel") is True
+        assert extra_both.get("preview_channel") is True
+    finally:
+        if engine.sockets.exists():
+            for child in engine.sockets.iterdir():
+                child.unlink(missing_ok=True)
+            engine.sockets.rmdir()
+
+
+@_POSIX_ONLY
+def test_qemu_open_preview_bridge_e2e_and_saved_state_binding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Verify macOS AF_UNIX 104-byte socket path budget covers preview-vm and preview.
+    deep_tmp = tmp_path / "var" / "folders" / "ab" / ("0123456789abcdef" * 2) / "T"
+    deep_tmp.mkdir(parents=True)
+    with monkeypatch.context() as mac_env:
+        mac_env.setattr(qemu.platform, "system", lambda: "Darwin")
+        mac_env.setattr(qemu.tempfile, "gettempdir", lambda: str(deep_tmp))
+        mac_engine = qemu.QemuEngine(tmp_path / "deep-state")
+        long_id = "inst-dtu-" + "x" * 70
+        try:
+            for sock_path in (mac_engine.socket(long_id, "preview-vm"), mac_engine.preview_socket(long_id)):
+                assert len(str(sock_path).encode()) < 104
+        finally:
+            if mac_engine.sockets.exists():
+                for child in mac_engine.sockets.iterdir():
+                    child.unlink(missing_ok=True)
+                mac_engine.sockets.rmdir()
+
+    # End-to-end host QemuEngine.open_preview_bridge -> preview-vm -> ReachGuestAcceptor -> guest preview server.
+    engine = qemu.QemuEngine(tmp_path / "state")
+    identity = "inst-dtu-preview-host"
+    vm_sock = engine.socket(identity, "preview-vm")
+    local_sock = engine.preview_socket(identity)
+    vm_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    vm_listener.bind(str(vm_sock))
+    vm_listener.listen(1)
+    vm_listener.settimeout(5.0)
+    accepted: list[socket.socket | None] = [None]
+
+    def _accept() -> None:
+        try:
+            conn, _ = vm_listener.accept()
+        except OSError:
+            return
+        accepted[0] = conn
+
+    accept_thread = threading.Thread(target=_accept, daemon=True)
+    accept_thread.start()
+    try:
+        with (
+            _local_dtu_preview_server() as (_server, preview_port),
+            engine.open_preview_bridge(identity, connect_timeout=3.0) as bridge,
+        ):
+            accept_thread.join(timeout=5.0)
+            vm_conn = accepted[0]
+            assert vm_conn is not None
+            with reach_guest.ReachGuestAcceptor(
+                target_port=preview_port,
+                port_name=ubuntu_dtu.PREVIEW_PORT_NAME,
+                channel=vm_conn,
+                connect_timeout=3.0,
+            ) as guest:
+                assert local_sock.is_socket()
+                assert (local_sock.stat().st_mode & 0o777) == 0o600
+                assert bridge.wait_ready(timeout=3.0)
+                assert guest.wait_ready(timeout=3.0)
+                status, html = _unix_get(local_sock, preview_port, "/")
+                assert status == 200
+                assert b"DTU Preview Ready" in html
+        assert not local_sock.exists()
+    finally:
+        vm_listener.close()
+        if accepted[0] is not None:
+            accepted[0].close()
+        if engine.sockets.exists():
+            for child in engine.sockets.iterdir():
+                child.unlink(missing_ok=True)
+            engine.sockets.rmdir()
+
+    # Saved-state validation binds preview_channel fail-closed (both mismatch directions rejected).
+    binary = tmp_path / "qemu-fixture"
+    binary.write_bytes(b"qemu-preview-fixture")
+    spec = _synthetic_boot_spec()
+    session_dir = tmp_path / "saved-preview"
+    session_dir.mkdir(mode=0o700)
+    (session_dir / "session.partial").write_bytes(b"saved-ram-preview")
+    saved_state.seal(session_dir, str(binary), spec, preview_channel=True)
+    (session_dir / "session.partial").rename(session_dir / "session.bin")
+    assert saved_state.validate(session_dir, str(binary), spec, preview_channel=True)["preview_channel"] is True
+    with pytest.raises(SandboxComputerError) as mismatched:
+        saved_state.validate(session_dir, str(binary), spec, preview_channel=False)
+    assert mismatched.value.code == "saved-state-incompatible"
+
+    # Unchanged default session receipt omits preview_channel and rejects preview_channel=True on resume.
+    session_default = tmp_path / "saved-default"
+    session_default.mkdir(mode=0o700)
+    (session_default / "session.partial").write_bytes(b"saved-ram-default")
+    saved_state.seal(session_default, str(binary), spec)
+    (session_default / "session.partial").rename(session_default / "session.bin")
+    receipt = json.loads((session_default / "session.json").read_text(encoding="utf-8"))
+    assert "preview_channel" not in receipt
+    assert platform.system() in ("Linux", "Darwin")
+    with pytest.raises(SandboxComputerError) as mismatched_default:
+        saved_state.validate(session_default, str(binary), spec, preview_channel=True)
+    assert mismatched_default.value.code == "saved-state-incompatible"
