@@ -16,7 +16,7 @@ import uuid
 
 from sandbox_computer.engines import network, qemu_tools, saved_state
 from sandbox_computer.engines.qmp import QMP
-from sandbox_computer.engines.reach_bridge import REACH_PORT_NAME, ReachBridge
+from sandbox_computer.engines.reach_bridge import PREVIEW_PORT_NAME, REACH_PORT_NAME, ReachBridge
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, EngineFacts, ExecutionResult
 from sandbox_computer.runtime.store import digest
@@ -110,6 +110,18 @@ class QemuEngine:
             connect_timeout=connect_timeout,
         )
 
+    def preview_socket(self, identity: str) -> Path:
+        """Opt-in host-private local socket path for the guest DTU preview bridge."""
+        return self.socket(identity, "preview")
+
+    def open_preview_bridge(self, identity: str, *, connect_timeout: float = 5.0) -> ReachBridge:
+        """Open a host-initiator-only bridge to the guest org.amplifier.preview virtio-serial port."""
+        return ReachBridge(
+            self.socket(identity, "preview-vm"),
+            self.preview_socket(identity),
+            connect_timeout=connect_timeout,
+        )
+
     def tools(self, spec: BootSpec, directory: Path | None = None) -> qemu_tools.ToolSet:
         if directory is not None:
             previous = qemu_tools.recorded(directory, directory.name, spec.architecture)
@@ -159,6 +171,7 @@ class QemuEngine:
         policy: str = "none",
         *,
         reach_channel: bool = False,
+        preview_channel: bool = False,
     ) -> int:
         if policy not in ("none", "internet-only") or (
             policy == "internet-only"
@@ -173,7 +186,13 @@ class QemuEngine:
         binary = str(tools.system)
         tool_identity = tools.identity()
         if resume:
-            saved_state.validate(directory, binary, spec, reach_channel=reach_channel)
+            saved_state.validate(
+                directory,
+                binary,
+                spec,
+                reach_channel=reach_channel,
+                preview_channel=preview_channel,
+            )
         if any(
             process.verified(directory, name, identity)
             for name in ("provider-process.json", "tpm-process.json", "network-process.json")
@@ -206,7 +225,7 @@ class QemuEngine:
                 "TPM requires x86-64 UEFI with a private VARS template and swtpm.",
                 "Install swtpm and supply matching UEFI code and VARS files.",
             )
-        for name in ("qmp", "agent", "vnc", "serial", "tpm", "reach-vm"):
+        for name in ("qmp", "agent", "vnc", "serial", "tpm", "reach-vm", "preview-vm"):
             path = self.socket(identity, name)
             if path.exists() or path.is_symlink():
                 if path.is_symlink() or not path.is_socket():
@@ -337,7 +356,7 @@ class QemuEngine:
                 "-vnc",
                 f"unix:{self.socket(identity, 'vnc')}",
             ]
-        if spec.guest_agent or reach_channel or policy == "internet-only":
+        if spec.guest_agent or reach_channel or preview_channel or policy == "internet-only":
             args += ["-device", "virtio-serial-pci"]
         if spec.guest_agent:
             args += [
@@ -352,6 +371,13 @@ class QemuEngine:
                 f"socket,path={self.socket(identity, 'reach-vm')},server=on,wait=off,id=reach",
                 "-device",
                 f"virtserialport,chardev=reach,name={REACH_PORT_NAME}",
+            ]
+        if preview_channel:
+            args += [
+                "-chardev",
+                f"socket,path={self.socket(identity, 'preview-vm')},server=on,wait=off,id=preview",
+                "-device",
+                f"virtserialport,chardev=preview,name={PREVIEW_PORT_NAME}",
             ]
         if resume:
             args += ["-incoming", "defer"]
@@ -383,10 +409,13 @@ class QemuEngine:
             executable_digest=digest(executable) if executable.exists() else None,
             engine_tools=tool_identity,
             reach_channel=reach_channel,
+            preview_channel=preview_channel,
         )
         process_extra: dict[str, object] = {"runtime_signature": runtime, "engine_tools": tool_identity}
         if reach_channel:
             process_extra["reach_channel"] = True
+        if preview_channel:
+            process_extra["preview_channel"] = True
         process.record(
             directory,
             "provider-process.json",
@@ -487,6 +516,7 @@ class QemuEngine:
                     runtime_signature=receipt["runtime_signature"],
                     engine_tools=receipt.get("engine_tools"),
                     reach_channel=bool(receipt.get("reach_channel", False)),
+                    preview_channel=bool(receipt.get("preview_channel", False)),
                 )
                 qmp.call("quit")
             os.fsync(fd)

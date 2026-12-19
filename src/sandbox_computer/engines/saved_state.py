@@ -33,6 +33,7 @@ def signature(
     *,
     engine_tools: dict | None = None,
     reach_channel: bool = False,
+    preview_channel: bool = False,
     network_runtime: dict[str, str] | None = None,
 ) -> str:
     boot_spec = spec.model_dump(mode="json", by_alias=True)
@@ -59,6 +60,8 @@ def signature(
         value["engine_tools"] = engine_tools
     if reach_channel:
         value["reach_channel"] = True
+    if preview_channel:
+        value["preview_channel"] = True
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -69,6 +72,7 @@ def compatible_signatures(
     *,
     engine_tools: dict | None = None,
     reach_channel: bool = False,
+    preview_channel: bool = False,
 ) -> set[str]:
     """Current runtime signature plus any explicitly allowlisted wire-compatible prior runtimes."""
     accepted = {
@@ -78,9 +82,10 @@ def compatible_signatures(
             executable_digest,
             engine_tools=engine_tools,
             reach_channel=reach_channel,
+            preview_channel=preview_channel,
         )
     }
-    if spec.network_proxy and not reach_channel:
+    if spec.network_proxy and not reach_channel and not preview_channel:
         for compat_runtime in COMPATIBLE_NETWORK_RUNTIMES:
             accepted.add(
                 signature(
@@ -89,6 +94,7 @@ def compatible_signatures(
                     executable_digest,
                     engine_tools=engine_tools,
                     reach_channel=False,
+                    preview_channel=False,
                     network_runtime=compat_runtime,
                 )
             )
@@ -103,6 +109,7 @@ def seal(
     *,
     engine_tools: dict | None = None,
     reach_channel: bool = False,
+    preview_channel: bool = False,
 ) -> None:
     path = directory / "session.partial"
     value: dict[str, object] = {
@@ -110,13 +117,21 @@ def seal(
         "sha256": digest(path),
         "bytes": path.stat().st_size,
         "signature": runtime_signature
-        or signature(binary, spec, engine_tools=engine_tools, reach_channel=reach_channel),
+        or signature(
+            binary,
+            spec,
+            engine_tools=engine_tools,
+            reach_channel=reach_channel,
+            preview_channel=preview_channel,
+        ),
         "created_at": now(),
     }
     if engine_tools is not None:
         value["engine_tools"] = engine_tools
     if reach_channel:
         value["reach_channel"] = True
+    if preview_channel:
+        value["preview_channel"] = True
     temporary = directory / "session.json.new"
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as output:
@@ -153,6 +168,7 @@ def read_receipt(directory: Path, partial: bool = False) -> dict:
             or not isinstance(value.get("signature"), str)
             or not re.fullmatch(r"[a-f0-9]{64}", value["signature"])
             or ("reach_channel" in value and type(value["reach_channel"]) is not bool)
+            or ("preview_channel" in value and type(value["preview_channel"]) is not bool)
         ):
             raise ValueError("incomplete saved receipt")
         return {**value, "receipt_file": receipt.name}
@@ -165,7 +181,13 @@ def read_receipt(directory: Path, partial: bool = False) -> dict:
 
 
 def validate(
-    directory: Path, binary: str, spec: BootSpec, partial: bool = False, *, reach_channel: bool = False
+    directory: Path,
+    binary: str,
+    spec: BootSpec,
+    partial: bool = False,
+    *,
+    reach_channel: bool = False,
+    preview_channel: bool = False,
 ) -> dict:
     path = directory / ("session.partial" if partial else "session.bin")
     value = read_receipt(directory, partial)
@@ -184,8 +206,19 @@ def validate(
 
             binary = str(qemu_tools.restore(tools, spec.architecture).system)
         recorded_reach = bool(value.get("reach_channel", False))
-        accepted = compatible_signatures(binary, spec, engine_tools=tools, reach_channel=reach_channel)
-        if recorded_reach != reach_channel or value.get("signature") not in accepted:
+        recorded_preview = bool(value.get("preview_channel", False))
+        accepted = compatible_signatures(
+            binary,
+            spec,
+            engine_tools=tools,
+            reach_channel=reach_channel,
+            preview_channel=preview_channel,
+        )
+        if (
+            recorded_reach != reach_channel
+            or recorded_preview != preview_channel
+            or value.get("signature") not in accepted
+        ):
             raise SandboxComputerError(
                 "saved-state-incompatible",
                 "Saved state belongs to a different engine, kernel, architecture or boot configuration.",
