@@ -12,10 +12,10 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
-import posixpath
 import re
 import shlex
 import stat
@@ -30,6 +30,10 @@ from sandbox_computer.schemas import SandboxComputerError
 DEFAULT_INSTALL_DIR = "/opt/amplifier-reach"
 DEFAULT_ARCHIVE_EXECUTABLE = "amplifier-reach/amplifier-reach"
 DEFAULT_ARCHIVE_DIR = "/var/lib/sandbox-computer"
+DEFAULT_STAGE_DIR = "/run/amplifier-reach-install"
+SEED_ARCHIVE_DIR = "reach"
+NOCLOUD_SEED_DIR = "/var/lib/cloud/seed/nocloud"
+CIDATA_DEVICE = "/dev/disk/by-label/CIDATA"
 REACH_ARCHIVE_FILENAMES: dict[str, str] = {
     "arm64": "amplifier-reach-linux-aarch64.tar.gz",
     "x86_64": "amplifier-reach-linux-x86_64.tar.gz",
@@ -46,23 +50,44 @@ _SAFE_ABS_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
 _SAFE_REL_PATH_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tgz")
+_ALLOWED_INSTALL_ROOTS = (PurePosixPath("/opt"), PurePosixPath("/usr/local"))
+_RESERVED_USR_LOCAL_DIRS = frozenset(
+    {
+        "/usr/local/bin",
+        "/usr/local/etc",
+        "/usr/local/games",
+        "/usr/local/include",
+        "/usr/local/lib",
+        "/usr/local/man",
+        "/usr/local/sbin",
+        "/usr/local/share",
+        "/usr/local/src",
+    }
+)
+_ALLOWED_SYMLINK_ROOTS = (PurePosixPath("/usr/local/bin"), PurePosixPath("/opt"))
 
 __all__ = [
+    "CIDATA_DEVICE",
     "DEFAULT_ARCHIVE_DIR",
     "DEFAULT_ARCHIVE_EXECUTABLE",
     "DEFAULT_INSTALL_DIR",
+    "DEFAULT_STAGE_DIR",
     "FILE_OWNER",
+    "NOCLOUD_SEED_DIR",
     "REACH_ARCHIVE_FILENAMES",
     "REACH_SERVICES",
     "SCRIPT_PERMISSIONS",
+    "SEED_ARCHIVE_DIR",
     "UNIT_PERMISSIONS",
     "ReachArchiveSpec",
     "boot_spec",
     "reach_archive_filename",
     "reach_archive_install_script",
+    "reach_provision_script",
     "reach_runcmd",
     "reach_write_files",
     "render_reach_cloud_config",
+    "seed_archive_key",
     "seed_files",
     "validate_archive_relpath",
     "validate_guest_abs_path",
@@ -120,6 +145,34 @@ def _paths_overlap(candidate: str, root: str) -> bool:
     return candidate_path == root_path or candidate_path.is_relative_to(root_path)
 
 
+def _is_strictly_beneath(path: str, allowed_roots: tuple[PurePosixPath, ...]) -> bool:
+    candidate = PurePosixPath(path)
+    return any(candidate != root and candidate.is_relative_to(root) for root in allowed_roots)
+
+
+def _validate_install_dir(value: str) -> str:
+    install = validate_guest_abs_path(value, "install_dir", min_depth=2)
+    if not _is_strictly_beneath(install, _ALLOWED_INSTALL_ROOTS) or install in _RESERVED_USR_LOCAL_DIRS:
+        raise ValueError(
+            f"Invalid install_dir path (must be strictly beneath /opt or /usr/local and not a reserved FHS dir): {value!r}"
+        )
+    return install
+
+
+def _validate_symlink_path(value: str) -> str:
+    symlink = validate_guest_abs_path(value, "symlink_path", min_depth=2)
+    if not _is_strictly_beneath(symlink, _ALLOWED_SYMLINK_ROOTS):
+        raise ValueError(f"Invalid symlink_path path (must be strictly beneath /usr/local/bin or /opt): {value!r}")
+    return symlink
+
+
+def seed_archive_key(spec: ReachArchiveSpec) -> str:
+    """Return the NoCloud seed relative path for a pinned Reach archive."""
+    if not isinstance(spec, ReachArchiveSpec):
+        raise ValueError(f"Expected a ReachArchiveSpec instance; got {type(spec).__name__}")
+    return validate_archive_relpath(f"{SEED_ARCHIVE_DIR}/{PurePosixPath(spec.archive_path).name}", "seed_relpath")
+
+
 @dataclass(frozen=True)
 class ReachArchiveSpec:
     """Pinned offline Amplifier Reach Linux archive specification for guest installation."""
@@ -136,14 +189,18 @@ class ReachArchiveSpec:
         if not archive.endswith(_ARCHIVE_SUFFIXES):
             raise ValueError(f"Reach archive_path must end with .tar.gz or .tgz; got {self.archive_path!r}")
         digest_hex = validate_sha256(self.sha256, "sha256")
-        install = validate_guest_abs_path(self.install_dir, "install_dir", min_depth=2)
+        install = _validate_install_dir(self.install_dir)
         executable = validate_archive_relpath(self.executable_relpath, "executable_relpath")
         staging = f"{install}.staging"
-        if _paths_overlap(archive, install) or _paths_overlap(archive, staging):
+        if (
+            _paths_overlap(archive, install)
+            or _paths_overlap(archive, staging)
+            or _paths_overlap(archive, DEFAULT_STAGE_DIR)
+        ):
             raise ValueError(f"archive_path {archive!r} cannot live inside install_dir {install!r} or its staging path")
         symlink: str | None = None
         if self.symlink_path is not None:
-            symlink = validate_guest_abs_path(self.symlink_path, "symlink_path", min_depth=2)
+            symlink = _validate_symlink_path(self.symlink_path)
             if _paths_overlap(symlink, install) or _paths_overlap(symlink, staging) or symlink == archive:
                 raise ValueError(f"symlink_path {symlink!r} conflicts with install_dir {install!r} or archive_path")
         if self.expected_bytes is not None and (type(self.expected_bytes) is not int or self.expected_bytes < 1):
@@ -212,7 +269,7 @@ def _normalize_tar_member(raw_name: str) -> str:
     return "/".join(segments)
 
 
-def _validate_tar_link(member: tarfile.TarInfo, normalized_name: str) -> None:
+def _validate_tar_link(member: tarfile.TarInfo) -> None:
     target = member.linkname
     if not target or "\x00" in target or target.startswith("/"):
         raise SandboxComputerError(
@@ -220,15 +277,10 @@ def _validate_tar_link(member: tarfile.TarInfo, normalized_name: str) -> None:
             f"Reach archive link {member.name!r} targets an unsafe path: {target!r}",
             "Use a verified official Amplifier Reach Linux release archive.",
         )
-    if member.issym():
-        parent = "" if normalized_name == "." else posixpath.dirname(normalized_name)
-        resolved = posixpath.normpath(posixpath.join(parent, target))
-    else:
-        resolved = posixpath.normpath(target)
-    if resolved == ".." or resolved.startswith(("../", "/")):
+    if any(part == ".." for part in target.split("/")):
         raise SandboxComputerError(
             "invalid-reach-archive",
-            f"Reach archive link {member.name!r} escapes the archive root via {target!r}",
+            f"Reach archive link {member.name!r} contains disallowed '..' traversal via {target!r}",
             "Use a verified official Amplifier Reach Linux release archive.",
         )
 
@@ -246,7 +298,7 @@ def _validate_archive_members(stream: IO[bytes], expected_executable: str) -> No
                         "Use a verified official Amplifier Reach Linux release archive.",
                     )
                 if member.issym() or member.islnk():
-                    _validate_tar_link(member, normalized)
+                    _validate_tar_link(member)
                 if normalized == expected_executable and member.isreg():
                     found_executable = True
     except SandboxComputerError:
@@ -265,14 +317,44 @@ def _validate_archive_members(stream: IO[bytes], expected_executable: str) -> No
         )
 
 
-def verify_reach_archive(
-    archive_path: Path,
+def _verify_archive_bytes(
+    raw: bytes,
     expected_sha256: str,
     *,
     expected_bytes: int | None = None,
     executable_relpath: str | None = DEFAULT_ARCHIVE_EXECUTABLE,
 ) -> str:
-    """Verify a local Linux Reach ``.tar.gz`` archive offline before guest staging or extraction."""
+    expected_digest = validate_sha256(expected_sha256, "expected_sha256")
+    if expected_bytes is not None and (type(expected_bytes) is not int or expected_bytes < 1):
+        raise ValueError(f"expected_bytes must be a positive integer; got {expected_bytes!r}")
+    validated_exec = (
+        validate_archive_relpath(executable_relpath, "executable_relpath") if executable_relpath is not None else None
+    )
+    if expected_bytes is not None and len(raw) != expected_bytes:
+        raise SandboxComputerError(
+            "source-hash-mismatch",
+            f"Reach archive size {len(raw)} differs from expected {expected_bytes} bytes.",
+            "Inspect the staged Reach archive; no unverified archive is accepted.",
+        )
+    actual_digest = hashlib.sha256(raw).hexdigest()
+    if actual_digest != expected_digest:
+        raise SandboxComputerError(
+            "source-hash-mismatch",
+            "Reach archive SHA-256 differs from the pinned digest.",
+            "Inspect the staged Reach archive; no unverified archive is accepted.",
+        )
+    if validated_exec is not None:
+        _validate_archive_members(io.BytesIO(raw), validated_exec)
+    return actual_digest
+
+
+def _verify_and_read_reach_archive(
+    archive_path: Path,
+    expected_sha256: str,
+    *,
+    expected_bytes: int | None = None,
+    executable_relpath: str | None = DEFAULT_ARCHIVE_EXECUTABLE,
+) -> tuple[str, bytes]:
     expected_digest = validate_sha256(expected_sha256, "expected_sha256")
     if expected_bytes is not None and (type(expected_bytes) is not int or expected_bytes < 1):
         raise ValueError(f"expected_bytes must be a positive integer; got {expected_bytes!r}")
@@ -313,23 +395,40 @@ def verify_reach_archive(
                 f"Reach archive size {info.st_size} differs from expected {expected_bytes} bytes.",
                 "Inspect the staged Reach archive; no unverified archive is accepted.",
             )
-        actual_digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual_digest != expected_digest:
-            raise SandboxComputerError(
-                "source-hash-mismatch",
-                "Reach archive SHA-256 differs from the pinned digest.",
-                "Inspect the staged Reach archive; no unverified archive is accepted.",
-            )
-        if validated_exec is not None:
-            stream.seek(0)
-            _validate_archive_members(stream, validated_exec)
-    return actual_digest
+        raw = stream.read()
+    digest = _verify_archive_bytes(
+        raw,
+        expected_digest,
+        expected_bytes=expected_bytes,
+        executable_relpath=validated_exec,
+    )
+    return digest, raw
 
 
-def reach_archive_install_script(spec: ReachArchiveSpec) -> str:
-    """Return a POSIX ``sh -eu`` script that verifies SHA-256 and extracts a local Reach archive."""
+def verify_reach_archive(
+    archive_path: Path,
+    expected_sha256: str,
+    *,
+    expected_bytes: int | None = None,
+    executable_relpath: str | None = DEFAULT_ARCHIVE_EXECUTABLE,
+) -> str:
+    """Verify a local Linux Reach ``.tar.gz`` archive offline before guest staging or extraction."""
+    digest, _ = _verify_and_read_reach_archive(
+        archive_path,
+        expected_sha256,
+        expected_bytes=expected_bytes,
+        executable_relpath=executable_relpath,
+    )
+    return digest
+
+
+def reach_archive_install_script(spec: ReachArchiveSpec, *, seed_relpath: str | None = None) -> str:
+    """Return a POSIX ``sh -eu`` script that stages, verifies SHA-256, and extracts a Reach archive."""
     if not isinstance(spec, ReachArchiveSpec):
         raise ValueError(f"Expected a ReachArchiveSpec instance; got {type(spec).__name__}")
+    validated_seed_relpath = (
+        validate_archive_relpath(seed_relpath, "seed_relpath") if seed_relpath is not None else None
+    )
     archive_q = shlex.quote(spec.archive_path)
     sha_q = shlex.quote(spec.sha256)
     install_q = shlex.quote(spec.install_dir)
@@ -338,26 +437,134 @@ def reach_archive_install_script(spec: ReachArchiveSpec) -> str:
     staging_q = shlex.quote(staging_dir)
     staged_exec_q = shlex.quote(f"{staging_dir}/{spec.executable_relpath}")
     installed_exec_q = shlex.quote(spec.installed_executable)
+    stage_dir_q = shlex.quote(DEFAULT_STAGE_DIR)
+    stage_parent_q = shlex.quote(str(PurePosixPath(DEFAULT_STAGE_DIR).parent))
 
     lines = [
-        "umask 022",
-        f"test -f {archive_q}",
-        f"test ! -L {archive_q}",
+        "(",
+        "  umask 022",
+        f"  stage_dir={stage_dir_q}",
+        '  staged_archive="$stage_dir/archive.tar.gz"',
     ]
-    if spec.expected_bytes is not None:
-        lines.append(f'test "$(wc -c < {archive_q})" -eq {spec.expected_bytes}')
+    if validated_seed_relpath is not None:
+        lines.extend(
+            [
+                '  seed_mnt="$stage_dir/cidata"',
+                "  cleanup() {",
+                '    if [ -d "$seed_mnt" ]; then',
+                '      umount "$seed_mnt" >/dev/null 2>&1 || true',
+                "    fi",
+                f'    rm -rf "$stage_dir" {staging_q}',
+                "  }",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "  cleanup() {",
+                f'    rm -rf "$stage_dir" {staging_q}',
+                "  }",
+            ]
+        )
     lines.extend(
         [
-            f"printf '%s  %s\\n' {sha_q} {archive_q} | sha256sum -c -",
-            f"install -d -m 0755 -o root -g root {install_parent_q}",
-            f"rm -rf {staging_q}",
-            f"install -d -m 0755 -o root -g root {staging_q}",
-            f"tar -xzf {archive_q} --no-same-owner -C {staging_q}",
-            f"test -f {staged_exec_q}",
-            f"test ! -L {staged_exec_q}",
-            f"chmod 0755 {staged_exec_q}",
-            f"rm -rf {install_q}",
-            f"mv {staging_q} {install_q}",
+            "  trap cleanup EXIT",
+            f"  mkdir -p {stage_parent_q}",
+            '  rm -rf "$stage_dir"',
+            '  mkdir -m 0700 "$stage_dir"',
+        ]
+    )
+    if validated_seed_relpath is not None:
+        nocloud_path = f"{NOCLOUD_SEED_DIR}/{validated_seed_relpath}"
+        nocloud_q = shlex.quote(nocloud_path)
+        seed_rel_q = shlex.quote(validated_seed_relpath)
+        cidata_q = shlex.quote(CIDATA_DEVICE)
+        lines.extend(
+            [
+                f"  if [ -L {archive_q} ]; then",
+                f"    printf 'amplifier-reach: archive path must not be a symlink: %s\\n' {archive_q} >&2",
+                "    exit 1",
+                f"  elif [ -f {archive_q} ]; then",
+                f'    cp -P -- {archive_q} "$staged_archive"',
+                f"  elif [ -L {nocloud_q} ]; then",
+                f"    printf 'amplifier-reach: seed archive path must not be a symlink: %s\\n' {nocloud_q} >&2",
+                "    exit 1",
+                f"  elif [ -f {nocloud_q} ]; then",
+                f'    cp -P -- {nocloud_q} "$staged_archive"',
+                f"  elif [ -b {cidata_q} ]; then",
+                '    mkdir -m 0700 "$seed_mnt"',
+                f'    if ! mount -o ro,nodev,nosuid,noexec {cidata_q} "$seed_mnt"; then',
+                f"      printf 'amplifier-reach: failed to mount CIDATA seed device for %s\\n' {seed_rel_q} >&2",
+                "      exit 1",
+                "    fi",
+                f'    cidata_archive="$seed_mnt/"{seed_rel_q}',
+                '    if [ -L "$cidata_archive" ]; then',
+                f"      printf 'amplifier-reach: CIDATA archive path must not be a symlink: %s\\n' {seed_rel_q} >&2",
+                "      exit 1",
+                "    fi",
+                '    if [ ! -f "$cidata_archive" ]; then',
+                f"      printf 'amplifier-reach: missing archive %s on CIDATA seed device\\n' {seed_rel_q} >&2",
+                "      exit 1",
+                "    fi",
+                '    cp -P -- "$cidata_archive" "$staged_archive"',
+                '    umount "$seed_mnt"',
+                "  else",
+                f"    printf 'amplifier-reach: missing archive at %s and NoCloud seed %s\\n' {archive_q} {nocloud_q} >&2",
+                "    exit 1",
+                "  fi",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                f"  if [ -L {archive_q} ]; then",
+                f"    printf 'amplifier-reach: archive path must not be a symlink: %s\\n' {archive_q} >&2",
+                "    exit 1",
+                "  fi",
+                f"  if [ ! -f {archive_q} ]; then",
+                f"    printf 'amplifier-reach: missing archive at %s\\n' {archive_q} >&2",
+                "    exit 1",
+                "  fi",
+                f'  cp -P -- {archive_q} "$staged_archive"',
+            ]
+        )
+    lines.extend(
+        [
+            '  if [ -L "$staged_archive" ] || [ ! -f "$staged_archive" ]; then',
+            f"    printf 'amplifier-reach: staged archive is not a regular file: %s\\n' {archive_q} >&2",
+            "    exit 1",
+            "  fi",
+            '  chmod 0600 "$staged_archive"',
+        ]
+    )
+    if spec.expected_bytes is not None:
+        lines.extend(
+            [
+                '  actual_bytes="$(wc -c < "$staged_archive" | tr -d \'[:space:]\')"',
+                f'  if [ "$actual_bytes" -ne {spec.expected_bytes} ]; then',
+                f"    printf 'amplifier-reach: archive size mismatch (got %s bytes, expected {spec.expected_bytes})\\n' \"$actual_bytes\" >&2",
+                "    exit 1",
+                "  fi",
+            ]
+        )
+    lines.extend(
+        [
+            f"  if ! printf '%s  %s\\n' {sha_q} \"$staged_archive\" | sha256sum -c - >/dev/null; then",
+            f"    printf 'amplifier-reach: archive SHA-256 verification failed for %s\\n' {archive_q} >&2",
+            "    exit 1",
+            "  fi",
+            f"  mkdir -p {install_parent_q}",
+            f"  rm -rf {staging_q}",
+            f"  mkdir -p {staging_q}",
+            f"  chmod 0755 {staging_q}",
+            f'  tar -xzf "$staged_archive" --no-same-owner -C {staging_q}',
+            f"  if [ ! -f {staged_exec_q} ] || [ -L {staged_exec_q} ]; then",
+            f"    printf 'amplifier-reach: extracted archive missing regular executable %s\\n' {staged_exec_q} >&2",
+            "    exit 1",
+            "  fi",
+            f"  chmod 0755 {staged_exec_q}",
+            f"  rm -rf {install_q}",
+            f"  mv {staging_q} {install_q}",
         ]
     )
     if spec.symlink_path is not None:
@@ -365,10 +572,11 @@ def reach_archive_install_script(spec: ReachArchiveSpec) -> str:
         symlink_q = shlex.quote(spec.symlink_path)
         lines.extend(
             [
-                f"install -d -m 0755 -o root -g root {symlink_parent_q}",
-                f"ln -sfn {installed_exec_q} {symlink_q}",
+                f"  mkdir -p {symlink_parent_q}",
+                f"  ln -sfn {installed_exec_q} {symlink_q}",
             ]
         )
+    lines.append(")")
     return "\n".join(lines) + "\n"
 
 
@@ -447,26 +655,45 @@ def reach_write_files(
     return entries
 
 
-def reach_runcmd(
+def reach_provision_script(
     *,
     reach_archive: ReachArchiveSpec | None = None,
     start_services: bool | None = None,
-) -> list[list[str]]:
-    """Return cloud-init ``runcmd`` entries for verified Reach installation and systemd activation."""
+    seed_relpath: str | None = None,
+) -> str:
+    """Return a single fail-fast POSIX ``sh -eu`` script for Reach archive install and systemd activation."""
     if reach_archive is not None and not isinstance(reach_archive, ReachArchiveSpec):
         raise ValueError(f"Expected reach_archive to be ReachArchiveSpec or None; got {type(reach_archive).__name__}")
     if start_services is not None and type(start_services) is not bool:
         raise ValueError(f"start_services must be a bool or None; got {start_services!r}")
+    if seed_relpath is not None and reach_archive is None:
+        raise ValueError("seed_relpath cannot be provided without reach_archive")
     should_start = (reach_archive is not None) if start_services is None else start_services
 
-    commands: list[list[str]] = []
+    services_arg = " ".join(REACH_SERVICES)
+    parts: list[str] = []
     if reach_archive is not None:
-        commands.append(["sh", "-eu", "-c", reach_archive_install_script(reach_archive)])
-    commands.append(["systemctl", "daemon-reload"])
-    commands.append(["systemctl", "enable", *REACH_SERVICES])
+        parts.append(reach_archive_install_script(reach_archive, seed_relpath=seed_relpath).rstrip())
+    parts.append("systemctl daemon-reload")
+    parts.append(f"systemctl enable {services_arg}")
     if should_start:
-        commands.append(["systemctl", "start", *REACH_SERVICES])
-    return commands
+        parts.append(f"systemctl start {services_arg}")
+    return "\n".join(parts) + "\n"
+
+
+def reach_runcmd(
+    *,
+    reach_archive: ReachArchiveSpec | None = None,
+    start_services: bool | None = None,
+    seed_relpath: str | None = None,
+) -> list[list[str]]:
+    """Return a single fail-fast cloud-init ``runcmd`` entry for Reach installation and systemd activation."""
+    script = reach_provision_script(
+        reach_archive=reach_archive,
+        start_services=start_services,
+        seed_relpath=seed_relpath,
+    )
+    return [["sh", "-eu", "-c", script]]
 
 
 def _render_write_files_yaml(entries: list[dict[str, str]]) -> str:
@@ -521,6 +748,26 @@ def render_reach_cloud_config(
     return f"#cloud-config\nwrite_files:\n{files_yaml}\nruncmd:\n{runcmd_yaml}\n"
 
 
+def _stage_verified_archive(spec: ReachArchiveSpec, archive_source: Path | bytes) -> tuple[str, bytes]:
+    if isinstance(archive_source, bytes):
+        _verify_archive_bytes(
+            archive_source,
+            spec.sha256,
+            expected_bytes=spec.expected_bytes,
+            executable_relpath=spec.executable_relpath,
+        )
+        return seed_archive_key(spec), archive_source
+    if isinstance(archive_source, Path):
+        _, raw = _verify_and_read_reach_archive(
+            archive_source,
+            spec.sha256,
+            expected_bytes=spec.expected_bytes,
+            executable_relpath=spec.executable_relpath,
+        )
+        return seed_archive_key(spec), raw
+    raise ValueError(f"archive_source must be a Path or bytes; got {type(archive_source).__name__}")
+
+
 def seed_files(
     recipe: dict,
     packages: list[bytes],
@@ -535,6 +782,7 @@ def seed_files(
     bridge_user: str | None = None,
     proxy_url: str = reach_bridge.GUEST_PROXY_URL,
     reach_archive: ReachArchiveSpec | None = None,
+    archive_source: Path | bytes | None = None,
     start_services: bool | None = None,
 ) -> dict[str, bytes]:
     """Compose opt-in Reach guest provisioning onto the offline ``ubuntu_command`` NoCloud seed."""
@@ -553,24 +801,65 @@ def seed_files(
             reach_archive=reach_archive,
         )
     )
-    runcmd_yaml = _render_runcmd_yaml(reach_runcmd(reach_archive=reach_archive, start_services=start_services))
+    if reach_archive is not None and archive_source is None:
+        raise ValueError(
+            "archive_source is required when reach_archive is provided so the verified archive is staged into the seed."
+        )
+    if reach_archive is None and archive_source is not None:
+        raise ValueError("archive_source cannot be provided without reach_archive.")
+
+    archive_seed_key: str | None = None
+    staged_archive_bytes: bytes | None = None
+    if reach_archive is not None and archive_source is not None:
+        archive_seed_key, staged_archive_bytes = _stage_verified_archive(reach_archive, archive_source)
+
+    reach_script = reach_provision_script(
+        reach_archive=reach_archive,
+        start_services=start_services,
+        seed_relpath=archive_seed_key,
+    )
 
     base = ubuntu_command.seed_files(recipe, packages)
     base_user_data = base["user-data"].decode("utf-8")
-    marker = "\nbootcmd:\n"
-    if marker not in base_user_data:
+    bootcmd_marker = "\nbootcmd:\n"
+    runcmd_marker = "\nruncmd:\n"
+    if bootcmd_marker not in base_user_data or runcmd_marker not in base_user_data:
         raise SandboxComputerError(
             "source-seed-failed",
-            "Base Ubuntu command cloud-init user-data is missing the expected bootcmd section.",
+            "Base Ubuntu command cloud-init user-data is missing the expected bootcmd/runcmd sections.",
             "Inspect ubuntu_command.USER_DATA before composing Reach guest units.",
         )
-    before_bootcmd, after_bootcmd = base_user_data.split(marker, 1)
-    combined = f"{before_bootcmd}\n{files_yaml}{marker}{after_bootcmd.rstrip()}\n{runcmd_yaml}\n"
-    return {
+    before_bootcmd, rest = base_user_data.split(bootcmd_marker, 1)
+    bootcmd_body, runcmd_body = rest.split(runcmd_marker, 1)
+    runcmd_line = runcmd_body.strip()
+    runcmd_prefix = "- [sh, -eu, -c, "
+    if not (runcmd_line.startswith(runcmd_prefix) and runcmd_line.endswith("]")):
+        raise SandboxComputerError(
+            "source-seed-failed",
+            "Base Ubuntu command cloud-init user-data has an unexpected runcmd structure.",
+            "Inspect ubuntu_command.USER_DATA before composing Reach guest units.",
+        )
+    base_install_script = json.loads(runcmd_line[len(runcmd_prefix) : -1])
+    qga_start = "systemctl start qemu-guest-agent.service"
+    if not isinstance(base_install_script, str) or qga_start not in base_install_script:
+        raise SandboxComputerError(
+            "source-seed-failed",
+            "Base Ubuntu command install script is missing qemu-guest-agent startup.",
+            "Inspect ubuntu_command.INSTALL before composing Reach guest units.",
+        )
+    before_qga, after_qga = base_install_script.split(qga_start, 1)
+    combined_install_script = f"{before_qga.rstrip()}\n{reach_script.rstrip()}\n{qga_start}{after_qga}"
+    runcmd_yaml = _render_runcmd_yaml([["sh", "-eu", "-c", combined_install_script]])
+    combined = f"{before_bootcmd}\n{files_yaml}{bootcmd_marker}{bootcmd_body}{runcmd_marker}{runcmd_yaml}\n"
+
+    result: dict[str, bytes] = {
         "meta-data": base["meta-data"],
         "network-config": base["network-config"],
         "user-data": combined.encode("utf-8"),
     }
+    if archive_seed_key is not None and staged_archive_bytes is not None:
+        result[archive_seed_key] = staged_archive_bytes
+    return result
 
 
 def boot_spec(

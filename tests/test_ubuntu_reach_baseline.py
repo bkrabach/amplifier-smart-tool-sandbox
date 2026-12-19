@@ -7,8 +7,11 @@ import base64
 import copy
 import hashlib
 import io
+import os
 from pathlib import Path
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -169,32 +172,70 @@ def test_standalone_cloud_config_embeds_four_files_with_exact_permissions_and_po
         assert "AMPLIFIER_REACH_PROXY" not in reach_unit
         assert "AMPLIFIER_REACH_PROXY_RESOLVE" not in reach_unit
 
-    assert parsed["runcmd"] == [
-        ["systemctl", "daemon-reload"],
-        ["systemctl", "enable", "amplifier-reach.service", "amplifier-reach-bridge.service"],
-    ]
+    assert len(parsed["runcmd"]) == 1
+    assert parsed["runcmd"][0][:3] == ["sh", "-eu", "-c"]
+    assert parsed["runcmd"][0][3] == (
+        "systemctl daemon-reload\nsystemctl enable amplifier-reach.service amplifier-reach-bridge.service\n"
+    )
 
 
-def test_composed_seed_files_preserve_ubuntu_command_and_enable_reach_with_verified_archive() -> None:
+def test_composed_seed_files_preserve_ubuntu_command_and_stage_verified_archive_before_qga(tmp_path: Path) -> None:
     recipe, packages = _synthetic_ubuntu_recipe()
     base_files = ubuntu_command.seed_files(recipe, packages)
+    archive_file = tmp_path / "amplifier-reach-linux-aarch64.tar.gz"
+    sha, size = _write_tar_gz(
+        archive_file,
+        [("amplifier-reach/amplifier-reach", b"#!/bin/sh\necho reach\n")],
+    )
     archive = ubuntu_reach.ReachArchiveSpec.for_architecture(
         "arm64",
-        _VALID_SHA256,
-        expected_bytes=123456,
+        sha,
+        expected_bytes=size,
     )
     assert archive.archive_path == "/var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz"
     assert archive.install_dir == "/opt/amplifier-reach"
     assert archive.symlink_path == "/usr/local/bin/amplifier-reach"
+
+    # Supplying reach_archive without archive_source fails closed.
+    with pytest.raises(ValueError, match="archive_source"):
+        ubuntu_reach.seed_files(recipe, packages, policy="internet-only", reach_archive=archive)
+    # Supplying archive_source without reach_archive also fails closed.
+    with pytest.raises(ValueError, match="archive_source"):
+        ubuntu_reach.seed_files(recipe, packages, policy="none", archive_source=archive_file)
 
     composed = ubuntu_reach.seed_files(
         recipe,
         packages,
         policy="internet-only",
         reach_archive=archive,
+        archive_source=archive_file,
     )
+    seed_key = "reach/amplifier-reach-linux-aarch64.tar.gz"
+    assert set(composed) == {"meta-data", "network-config", "user-data", seed_key}
     assert composed["meta-data"] == base_files["meta-data"]
     assert composed["network-config"] == base_files["network-config"]
+    assert composed[seed_key] == archive_file.read_bytes()
+
+    # Passing raw bytes produces identical staged output.
+    composed_from_bytes = ubuntu_reach.seed_files(
+        recipe,
+        packages,
+        policy="internet-only",
+        reach_archive=archive,
+        archive_source=archive_file.read_bytes(),
+    )
+    assert composed_from_bytes == composed
+
+    # Tampered archive_source fails closed before producing any seed.
+    with pytest.raises(SandboxComputerError) as bad_archive:
+        ubuntu_reach.seed_files(
+            recipe,
+            packages,
+            policy="internet-only",
+            reach_archive=archive,
+            archive_source=b"tampered" + archive_file.read_bytes()[8:],
+        )
+    assert bad_archive.value.code == "source-hash-mismatch"
 
     parsed = yaml.safe_load(composed["user-data"].decode("utf-8"))
     assert parsed["hostname"] == "sandbox-command"
@@ -217,27 +258,48 @@ def test_composed_seed_files_preserve_ubuntu_command_and_enable_reach_with_verif
     assert "Environment=AMPLIFIER_REACH_PROXY=socks5h://127.0.0.1:1080" in reach_unit
     assert "Environment=AMPLIFIER_REACH_PROXY_RESOLVE=remote" in reach_unit
 
-    # runcmd order: base dpkg install -> verified Reach archive install -> daemon-reload -> enable -> start.
-    assert len(parsed["runcmd"]) == 5
+    # Single fail-fast sh -eu -c runcmd: dpkg -> verified Reach install -> Reach systemd -> QGA ready.
+    assert len(parsed["runcmd"]) == 1
     assert parsed["runcmd"][0][:3] == ["sh", "-eu", "-c"]
-    assert "dpkg --install" in parsed["runcmd"][0][3]
-    assert parsed["runcmd"][1][:3] == ["sh", "-eu", "-c"]
-    install_script = parsed["runcmd"][1][3]
-    assert _VALID_SHA256 in install_script
-    assert "/var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz" in install_script
-    assert "/opt/amplifier-reach" in install_script
-    assert "/usr/local/bin/amplifier-reach" in install_script
-    assert (
-        'test "$(wc -c < /var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz)" -eq 123456' in install_script
-    )
-    assert install_script.index("sha256sum -c -") < install_script.index("tar -xzf")
-    assert install_script.index("tar -xzf") < install_script.index(
+    combined_script = parsed["runcmd"][0][3]
+    assert "dpkg --install" in combined_script
+    assert sha in combined_script
+    assert "/var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz" in combined_script
+    assert "/var/lib/cloud/seed/nocloud/reach/amplifier-reach-linux-aarch64.tar.gz" in combined_script
+    assert "/run/amplifier-reach-install" in combined_script
+    assert "/opt/amplifier-reach" in combined_script
+    assert "/usr/local/bin/amplifier-reach" in combined_script
+    assert f"-ne {size}" in combined_script
+    assert "install -d" not in ubuntu_reach.reach_archive_install_script(archive, seed_relpath=seed_key)
+    assert combined_script.index("dpkg --install") < combined_script.index('mkdir -m 0700 "$stage_dir"')
+    assert combined_script.index('mkdir -m 0700 "$stage_dir"') < combined_script.index("sha256sum -c -")
+    assert combined_script.index("sha256sum -c -") < combined_script.index('tar -xzf "$staged_archive"')
+    assert combined_script.index('tar -xzf "$staged_archive"') < combined_script.index(
         "mv /opt/amplifier-reach.staging /opt/amplifier-reach"
     )
-    assert all(term not in install_script for term in ("curl", "wget", "apt ", "pip ", "http://", "https://"))
-    assert parsed["runcmd"][2] == ["systemctl", "daemon-reload"]
-    assert parsed["runcmd"][3] == ["systemctl", "enable", "amplifier-reach.service", "amplifier-reach-bridge.service"]
-    assert parsed["runcmd"][4] == ["systemctl", "start", "amplifier-reach.service", "amplifier-reach-bridge.service"]
+    assert combined_script.index("mv /opt/amplifier-reach.staging /opt/amplifier-reach") < combined_script.index(
+        "systemctl daemon-reload"
+    )
+    assert combined_script.index("systemctl daemon-reload") < combined_script.index(
+        "systemctl enable amplifier-reach.service amplifier-reach-bridge.service"
+    )
+    assert combined_script.index(
+        "systemctl enable amplifier-reach.service amplifier-reach-bridge.service"
+    ) < combined_script.index("systemctl start amplifier-reach.service amplifier-reach-bridge.service")
+    assert combined_script.index(
+        "systemctl start amplifier-reach.service amplifier-reach-bridge.service"
+    ) < combined_script.index("systemctl start qemu-guest-agent.service")
+    assert all(term not in combined_script for term in ("curl", "wget", "apt ", "pip ", "http://", "https://"))
+
+    # Without reach_archive, Reach enablement still precedes qemu-guest-agent readiness.
+    no_archive = ubuntu_reach.seed_files(recipe, packages, policy="none")
+    assert set(no_archive) == {"meta-data", "network-config", "user-data"}
+    no_archive_parsed = yaml.safe_load(no_archive["user-data"].decode("utf-8"))
+    assert len(no_archive_parsed["runcmd"]) == 1
+    no_archive_script = no_archive_parsed["runcmd"][0][3]
+    assert no_archive_script.index(
+        "systemctl enable amplifier-reach.service amplifier-reach-bridge.service"
+    ) < no_archive_script.index("systemctl start qemu-guest-agent.service")
 
     # Tampered .deb package still fails closed via ubuntu_command.seed_files.
     with pytest.raises(SandboxComputerError) as failed:
@@ -254,10 +316,18 @@ def test_generated_archive_install_script_passes_posix_sh_syntax_check() -> None
             symlink_path=symlink,
             expected_bytes=42,
         )
-        script = ubuntu_reach.reach_archive_install_script(spec)
-        subprocess.run(["sh", "-n"], input=script, text=True, check=True)
+        direct_script = ubuntu_reach.reach_archive_install_script(spec)
+        seed_script = ubuntu_reach.reach_archive_install_script(spec, seed_relpath=ubuntu_reach.seed_archive_key(spec))
+        provision_script = ubuntu_reach.reach_provision_script(
+            reach_archive=spec,
+            start_services=True,
+            seed_relpath=ubuntu_reach.seed_archive_key(spec),
+        )
+        for script in (direct_script, seed_script, provision_script):
+            assert "install -d" not in script
+            subprocess.run(["sh", "-n"], input=script, text=True, check=True)
         if symlink is None:
-            assert "ln -sfn" not in script
+            assert "ln -sfn" not in direct_script
             assert spec.resolved_executable == "/opt/amplifier-reach/amplifier-reach/amplifier-reach"
 
 
@@ -341,6 +411,14 @@ def test_verify_reach_archive_accepts_valid_archive_with_internal_symlink_and_re
         (
             "escaping-symlink",
             [("amplifier-reach/amplifier-reach", b"x"), ("amplifier-reach/bad", ("sym", "../../../etc/passwd"))],
+        ),
+        (
+            "chained-symlink-escape",
+            [
+                ("amplifier-reach/amplifier-reach", b"x"),
+                ("b", ("sym", ".")),
+                ("sub/a", ("sym", "../b/..")),
+            ],
         ),
         (
             "absolute-symlink",
@@ -446,13 +524,52 @@ def test_rejects_non_absolute_traversal_and_injection_paths_fail_closed(bad_path
 
 
 def test_rejects_unsafe_archive_spec_configurations_fail_closed() -> None:
-    # Shallow top-level install_dir forbidden (rm -rf guard).
-    for shallow in ("/opt", "/etc", "/usr", "/var"):
+    # install_dir must be strictly beneath /opt or /usr/local and never a reserved FHS dir.
+    for disallowed_install in (
+        "/opt",
+        "/usr/local",
+        "/usr/local/bin",
+        "/usr/local/lib",
+        "/usr/bin",
+        "/usr/bin/reach",
+        "/var/lib",
+        "/var/lib/reach",
+        "/etc",
+        "/etc/reach",
+        "/usr",
+        "/var",
+        "/tmp/reach",
+    ):
         with pytest.raises(ValueError, match="install_dir"):
             ubuntu_reach.ReachArchiveSpec(
                 archive_path="/var/lib/sandbox-computer/reach.tar.gz",
                 sha256=_VALID_SHA256,
-                install_dir=shallow,
+                install_dir=disallowed_install,
+            )
+
+    # Valid install_dir / symlink_path locations under /opt and /usr/local are accepted.
+    usr_local_spec = ubuntu_reach.ReachArchiveSpec(
+        archive_path="/var/lib/sandbox-computer/reach.tar.gz",
+        sha256=_VALID_SHA256,
+        install_dir="/usr/local/amplifier-reach",
+        symlink_path="/opt/bin/amplifier-reach",
+    )
+    assert usr_local_spec.install_dir == "/usr/local/amplifier-reach"
+    assert usr_local_spec.symlink_path == "/opt/bin/amplifier-reach"
+
+    # symlink_path must be strictly beneath /usr/local/bin or /opt.
+    for disallowed_symlink in (
+        "/opt",
+        "/usr/local/bin",
+        "/usr/local/amplifier-reach-bin",
+        "/usr/bin/amplifier-reach",
+        "/var/lib/amplifier-reach",
+    ):
+        with pytest.raises(ValueError, match="symlink_path"):
+            ubuntu_reach.ReachArchiveSpec(
+                archive_path="/var/lib/sandbox-computer/reach.tar.gz",
+                sha256=_VALID_SHA256,
+                symlink_path=disallowed_symlink,
             )
 
     # Non-tarball suffix forbidden.
@@ -462,19 +579,18 @@ def test_rejects_unsafe_archive_spec_configurations_fail_closed() -> None:
             sha256=_VALID_SHA256,
         )
 
-    # archive_path overlapping install_dir or staging dir forbidden.
-    with pytest.raises(ValueError, match="archive_path"):
-        ubuntu_reach.ReachArchiveSpec(
-            archive_path="/opt/amplifier-reach/reach.tar.gz",
-            sha256=_VALID_SHA256,
-            install_dir="/opt/amplifier-reach",
-        )
-    with pytest.raises(ValueError, match="archive_path"):
-        ubuntu_reach.ReachArchiveSpec(
-            archive_path="/opt/amplifier-reach.staging/reach.tar.gz",
-            sha256=_VALID_SHA256,
-            install_dir="/opt/amplifier-reach",
-        )
+    # archive_path overlapping install_dir, staging dir, or root-only stage dir forbidden.
+    for overlapping_archive in (
+        "/opt/amplifier-reach/reach.tar.gz",
+        "/opt/amplifier-reach.staging/reach.tar.gz",
+        "/run/amplifier-reach-install/reach.tar.gz",
+    ):
+        with pytest.raises(ValueError, match="archive_path"):
+            ubuntu_reach.ReachArchiveSpec(
+                archive_path=overlapping_archive,
+                sha256=_VALID_SHA256,
+                install_dir="/opt/amplifier-reach",
+            )
 
     # Conflicting symlink_path forbidden.
     with pytest.raises(ValueError, match="symlink_path"):
@@ -494,12 +610,13 @@ def test_rejects_unsafe_archive_spec_configurations_fail_closed() -> None:
             )
 
     # Invalid expected_bytes forbidden (including bool).
-    for bad_bytes in (0, -5, True, False, "100"):
+    bad_bytes_cases: list[Any] = [0, -5, True, False, "100"]
+    for bad_bytes in bad_bytes_cases:
         with pytest.raises(ValueError, match="expected_bytes"):
             ubuntu_reach.ReachArchiveSpec(
                 archive_path="/var/lib/sandbox-computer/reach.tar.gz",
                 sha256=_VALID_SHA256,
-                expected_bytes=bad_bytes,  # type: ignore[arg-type]
+                expected_bytes=bad_bytes,
             )
 
     # Unsupported architecture forbidden.
@@ -523,9 +640,176 @@ def test_rejects_bad_proxy_port_user_and_type_arguments_fail_closed() -> None:
         ubuntu_reach.render_reach_cloud_config(port=0)
     with pytest.raises(ValueError, match="port name"):
         ubuntu_reach.render_reach_cloud_config(port_name="org.amplifier.reach;id")
+
+    invalid_spec: Any = "not-a-spec"
+    invalid_start: Any = "yes"
+    invalid_boot: Any = "not-a-boot-spec"
+    invalid_source: Any = 12345
     with pytest.raises(ValueError, match="ReachArchiveSpec"):
-        ubuntu_reach.reach_runcmd(reach_archive="not-a-spec")  # type: ignore[arg-type]
+        ubuntu_reach.reach_runcmd(reach_archive=invalid_spec)
     with pytest.raises(ValueError, match="start_services"):
-        ubuntu_reach.reach_runcmd(start_services="yes")  # type: ignore[arg-type]
+        ubuntu_reach.reach_runcmd(start_services=invalid_start)
     with pytest.raises(ValueError, match="BootSpec"):
-        ubuntu_reach.boot_spec("not-a-boot-spec")  # type: ignore[arg-type]
+        ubuntu_reach.boot_spec(invalid_boot)
+    recipe, packages = _synthetic_ubuntu_recipe()
+    spec = ubuntu_reach.ReachArchiveSpec.for_architecture("arm64", _VALID_SHA256)
+    with pytest.raises(ValueError, match="archive_source"):
+        ubuntu_reach.seed_files(recipe, packages, reach_archive=spec, archive_source=invalid_source)
+
+
+def _remap_guest_paths(script: str, guest_root: Path) -> str:
+    root_str = str(guest_root)
+    return re.sub(
+        r"(?<=[\s='\"])(/(?:run|var/lib|opt|usr/local|dev/disk)(?:/[^\s'\"\\)]*)?)",
+        lambda match: f"{root_str}{match.group(1)}",
+        script,
+    )
+
+
+def _make_stub_systemctl(tmp_path: Path) -> tuple[Path, Path]:
+    stub_bin = tmp_path / "stub_bin"
+    stub_bin.mkdir(exist_ok=True)
+    log_file = tmp_path / "systemctl.log"
+    systemctl = stub_bin / "systemctl"
+    systemctl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log_file}"\n', encoding="utf-8")
+    systemctl.chmod(0o755)
+    return stub_bin, log_file
+
+
+def _run_provision_script(script: str, tmp_path: Path) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    guest_root = tmp_path / "guest_root"
+    guest_root.mkdir(exist_ok=True)
+    stub_bin, log_file = _make_stub_systemctl(tmp_path)
+    adapted = _remap_guest_paths(script, guest_root)
+    env = dict(os.environ)
+    env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '/usr/bin:/bin:/sbin')}"
+    result = subprocess.run(["sh", "-eu", "-c", adapted], env=env, text=True, capture_output=True, check=False)
+    return result, guest_root, log_file
+
+
+_POSIX_EXEC = pytest.mark.skipif(
+    sys.platform == "win32" or shutil.which("sh") is None or shutil.which("sha256sum") is None,
+    reason="POSIX sh + sha256sum execution verification",
+)
+
+
+@_POSIX_EXEC
+def test_fail_fast_provision_script_installs_and_activates_on_good_digest(tmp_path: Path) -> None:
+    guest_root = tmp_path / "guest_root"
+    archive_target = guest_root / "var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz"
+    archive_target.parent.mkdir(parents=True)
+    binary_payload = b"#!/bin/sh\necho reach-ok\n"
+    sha, size = _write_tar_gz(archive_target, [("amplifier-reach/amplifier-reach", binary_payload)])
+
+    spec = ubuntu_reach.ReachArchiveSpec.for_architecture("arm64", sha, expected_bytes=size)
+    runcmd = ubuntu_reach.reach_runcmd(reach_archive=spec, start_services=True)
+    assert len(runcmd) == 1
+    assert runcmd[0][:3] == ["sh", "-eu", "-c"]
+
+    result, _, log_file = _run_provision_script(runcmd[0][3], tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    installed_bin = guest_root / "opt/amplifier-reach/amplifier-reach/amplifier-reach"
+    symlink = guest_root / "usr/local/bin/amplifier-reach"
+    assert installed_bin.is_file()
+    assert installed_bin.read_bytes() == binary_payload
+    assert stat.S_IMODE(installed_bin.stat().st_mode) == 0o755
+    assert symlink.is_symlink()
+    assert symlink.readlink() == installed_bin
+    assert not (guest_root / "run/amplifier-reach-install").exists()
+    assert not (guest_root / "opt/amplifier-reach.staging").exists()
+    assert log_file.read_text(encoding="utf-8").splitlines() == [
+        "daemon-reload",
+        "enable amplifier-reach.service amplifier-reach-bridge.service",
+        "start amplifier-reach.service amplifier-reach-bridge.service",
+    ]
+
+
+@_POSIX_EXEC
+def test_fail_fast_provision_script_stages_from_nocloud_seed_and_orders_before_qga(tmp_path: Path) -> None:
+    recipe, packages = _synthetic_ubuntu_recipe()
+    host_archive = tmp_path / "host-reach.tar.gz"
+    sha, size = _write_tar_gz(host_archive, [("amplifier-reach/amplifier-reach", b"#!/bin/sh\necho seed-ok\n")])
+    spec = ubuntu_reach.ReachArchiveSpec.for_architecture("arm64", sha, expected_bytes=size)
+
+    composed = ubuntu_reach.seed_files(
+        recipe,
+        packages,
+        policy="none",
+        reach_archive=spec,
+        archive_source=host_archive,
+    )
+    seed_key = ubuntu_reach.seed_archive_key(spec)
+    guest_root = tmp_path / "guest_root"
+    nocloud_archive = guest_root / "var/lib/cloud/seed/nocloud" / seed_key
+    nocloud_archive.parent.mkdir(parents=True)
+    nocloud_archive.write_bytes(composed[seed_key])
+
+    parsed = yaml.safe_load(composed["user-data"].decode("utf-8"))
+    full_script = parsed["runcmd"][0][3]
+    # Execute the exact Reach-through-QGA tail of the composed seed script.
+    reach_and_qga_tail = full_script[full_script.index("(\n  umask 022") :]
+
+    result, _, log_file = _run_provision_script(reach_and_qga_tail, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert (guest_root / "usr/local/bin/amplifier-reach").is_symlink()
+    assert log_file.read_text(encoding="utf-8").splitlines() == [
+        "daemon-reload",
+        "enable amplifier-reach.service amplifier-reach-bridge.service",
+        "start amplifier-reach.service amplifier-reach-bridge.service",
+        "start qemu-guest-agent.service",
+    ]
+
+
+@_POSIX_EXEC
+@pytest.mark.parametrize("failure_mode", ["bad-digest", "bad-size", "missing", "symlink"])
+def test_fail_fast_provision_script_halts_before_systemctl_and_qga_on_failure(
+    tmp_path: Path, failure_mode: str
+) -> None:
+    recipe, packages = _synthetic_ubuntu_recipe()
+    host_archive = tmp_path / "host-reach.tar.gz"
+    sha, size = _write_tar_gz(host_archive, [("amplifier-reach/amplifier-reach", b"#!/bin/sh\necho ok\n")])
+    spec = ubuntu_reach.ReachArchiveSpec.for_architecture("arm64", sha, expected_bytes=size)
+    composed = ubuntu_reach.seed_files(
+        recipe,
+        packages,
+        policy="none",
+        reach_archive=spec,
+        archive_source=host_archive,
+    )
+    seed_key = ubuntu_reach.seed_archive_key(spec)
+    guest_root = tmp_path / "guest_root"
+    archive_target = guest_root / "var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz"
+
+    if failure_mode == "bad-digest":
+        archive_target.parent.mkdir(parents=True)
+        # Same byte size, different content so SHA-256 fails.
+        tampered = bytearray(composed[seed_key])
+        tampered[-1] ^= 0xFF
+        archive_target.write_bytes(bytes(tampered))
+        expected_stderr = "SHA-256"
+    elif failure_mode == "bad-size":
+        archive_target.parent.mkdir(parents=True)
+        archive_target.write_bytes(composed[seed_key] + b"extra")
+        expected_stderr = "size mismatch"
+    elif failure_mode == "missing":
+        expected_stderr = "missing archive"
+    else:
+        archive_target.parent.mkdir(parents=True)
+        real_copy = tmp_path / "real.tar.gz"
+        real_copy.write_bytes(composed[seed_key])
+        archive_target.symlink_to(real_copy)
+        expected_stderr = "symlink"
+
+    parsed = yaml.safe_load(composed["user-data"].decode("utf-8"))
+    full_script = parsed["runcmd"][0][3]
+    reach_and_qga_tail = full_script[full_script.index("(\n  umask 022") :]
+
+    result, _, log_file = _run_provision_script(reach_and_qga_tail, tmp_path)
+    assert result.returncode != 0
+    assert "amplifier-reach:" in result.stderr
+    assert expected_stderr in result.stderr
+    assert not log_file.exists(), f"systemctl must never run on {failure_mode}; got {log_file.read_text()}"
+    assert not (guest_root / "opt/amplifier-reach").exists()
+    assert not (guest_root / "usr/local/bin/amplifier-reach").exists()
+    assert not (guest_root / "run/amplifier-reach-install").exists()
