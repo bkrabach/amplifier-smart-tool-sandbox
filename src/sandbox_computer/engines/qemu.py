@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import shutil
 import socket
+import stat
 import subprocess
 import tempfile
 import time
@@ -15,31 +16,99 @@ import uuid
 
 from sandbox_computer.engines import network, qemu_tools, saved_state
 from sandbox_computer.engines.qmp import QMP
+from sandbox_computer.engines.reach_bridge import REACH_PORT_NAME, ReachBridge
 from sandbox_computer.runtime import process
 from sandbox_computer.runtime.models import BootSpec, EngineFacts, ExecutionResult
 from sandbox_computer.runtime.store import digest
 from sandbox_computer.schemas import SandboxComputerError
+
+_MACOS_SOCKET_ROOT_LIMIT = 63
+_UNIX_SOCKET_PATH_LIMIT = 100
+
+
+def _hvf_accessible(system_binary: Path | None) -> bool:
+    if platform.system() != "Darwin" or system_binary is None:
+        return False
+    try:
+        hv = subprocess.run(
+            ["/usr/sbin/sysctl", "-n", "kern.hv_support"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if hv.returncode != 0 or hv.stdout.strip() != "1":
+            return False
+        accels = subprocess.run(
+            [str(system_binary), "-accel", "help"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+            env={key: value for key, value in os.environ.items() if key in ("PATH", "LANG", "LC_ALL", "TMPDIR")},
+        )
+        return accels.returncode == 0 and any(line.strip() == "hvf" for line in accels.stdout.splitlines())
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _accelerator_accessible(tools: qemu_tools.ToolSet | None) -> bool:
+    system = platform.system()
+    if system == "Linux":
+        return os.access("/dev/kvm", os.R_OK | os.W_OK)
+    if system == "Darwin":
+        return _hvf_accessible(tools.system if tools is not None else None)
+    return False
 
 
 class QemuEngine:
     name = "qemu"
 
     def __init__(self, state_root: Path) -> None:
-        label = hashlib.sha256(str(state_root).encode()).hexdigest()[:12]
-        self.sockets = Path(tempfile.gettempdir()) / f"sc-{os.getuid()}-{label}"
+        temp_root = Path(tempfile.gettempdir())
+        if platform.system() == "Darwin":
+            label = hashlib.sha256(str(state_root).encode()).hexdigest()[:8]
+            candidate = temp_root / f"sc-{os.getuid()}-{label}"
+            if len(str(candidate).encode()) > _MACOS_SOCKET_ROOT_LIMIT:
+                candidate = Path("/tmp") / f"sc-{os.getuid()}-{label}"
+            self.sockets = candidate
+        else:
+            label = hashlib.sha256(str(state_root).encode()).hexdigest()[:12]
+            self.sockets = temp_root / f"sc-{os.getuid()}-{label}"
         if self.sockets.is_symlink():
             raise SandboxComputerError(
                 "unsafe-socket-root", "Control directory is a symlink.", "Restore an owned private socket directory."
             )
         self.sockets.mkdir(mode=0o700, exist_ok=True)
         info = self.sockets.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise SandboxComputerError(
                 "unsafe-socket-root", "Control directory is not private.", "Restore an owned mode-0700 directory."
             )
 
     def socket(self, identity: str, name: str) -> Path:
-        return self.sockets / f"{identity}-{name}"
+        if platform.system() == "Darwin":
+            tag = hashlib.sha256(identity.encode()).hexdigest()[:12]
+            return self.sockets / f"{tag}-{name}"
+        candidate = self.sockets / f"{identity}-{name}"
+        if len(str(candidate).encode()) > _UNIX_SOCKET_PATH_LIMIT:
+            tag = hashlib.sha256(identity.encode()).hexdigest()[:12]
+            return self.sockets / f"{tag}-{name}"
+        return candidate
+
+    def reach_socket(self, identity: str) -> Path:
+        """Experimental host-bridge local socket path (guest-side acceptor lands in Phase 3)."""
+        return self.socket(identity, "reach")
+
+    def open_reach_bridge(self, identity: str, *, connect_timeout: float = 5.0) -> ReachBridge:
+        """Experimental host-to-guest Reach bridge primitive; guest-side acceptor lands in Phase 3."""
+        return ReachBridge(
+            self.socket(identity, "reach-vm"),
+            self.reach_socket(identity),
+            connect_timeout=connect_timeout,
+        )
 
     def tools(self, spec: BootSpec, directory: Path | None = None) -> qemu_tools.ToolSet:
         if directory is not None:
@@ -63,12 +132,12 @@ class QemuEngine:
             installed=tools is not None,
             version=tools.version if tools else None,
             host_compatible=platform.system() in ("Linux", "Darwin"),
-            accelerator_accessible=os.access("/dev/kvm", os.R_OK | os.W_OK),
+            accelerator_accessible=_accelerator_accessible(tools),
             operations=["clone", "start", "inspect", "stop", "suspend", "resume", "desktop", "destroy"],
             policies=["none", *(["internet-only"] if network.supported() else [])],
             limitations=[
                 *missing,
-                "Restricted Internet requires an explicitly prepared Linux Python3/QGA proxy baseline on a Linux host; other guests stay offline.",
+                "Restricted Internet requires an explicitly prepared Linux Python3/QGA proxy baseline; other guests stay offline.",
                 "Exec/transfer require a disclosed QEMU guest agent; VNC is a connection, not OS readiness evidence.",
             ],
         )
@@ -81,7 +150,16 @@ class QemuEngine:
         command += ["-F", "qcow2", "-b", str(source), str(destination)] if source else [str(destination), f"{size_gb}G"]
         _run(command)
 
-    def start(self, identity: str, directory: Path, spec: BootSpec, resume: bool = False, policy: str = "none") -> int:
+    def start(
+        self,
+        identity: str,
+        directory: Path,
+        spec: BootSpec,
+        resume: bool = False,
+        policy: str = "none",
+        *,
+        reach_channel: bool = False,
+    ) -> int:
         if policy not in ("none", "internet-only") or (
             policy == "internet-only"
             and (spec.guest_os != "linux" or not spec.guest_agent or not spec.network_proxy or not network.supported())
@@ -95,7 +173,7 @@ class QemuEngine:
         binary = str(tools.system)
         tool_identity = tools.identity()
         if resume:
-            saved_state.validate(directory, binary, spec)
+            saved_state.validate(directory, binary, spec, reach_channel=reach_channel)
         if any(
             process.verified(directory, name, identity)
             for name in ("provider-process.json", "tpm-process.json", "network-process.json")
@@ -114,7 +192,9 @@ class QemuEngine:
                 "Requested native KVM execution is unavailable for this host/guest pair.",
                 "Use suitable KVM hardware or explicitly choose tcg emulation; there is no implicit fallback.",
             )
-        if spec.accelerator == "hvf" and (platform.system() != "Darwin" or spec.architecture != host_arch):
+        if spec.accelerator == "hvf" and (
+            platform.system() != "Darwin" or spec.architecture != host_arch or not _hvf_accessible(tools.system)
+        ):
             raise SandboxComputerError(
                 "accelerator-unavailable",
                 "Requested HVF execution is unavailable.",
@@ -126,10 +206,10 @@ class QemuEngine:
                 "TPM requires x86-64 UEFI with a private VARS template and swtpm.",
                 "Install swtpm and supply matching UEFI code and VARS files.",
             )
-        for name in ("qmp", "agent", "vnc", "serial", "tpm"):
+        for name in ("qmp", "agent", "vnc", "serial", "tpm", "reach-vm"):
             path = self.socket(identity, name)
-            if path.exists():
-                if not path.is_socket():
+            if path.exists() or path.is_symlink():
+                if path.is_symlink() or not path.is_socket():
                     raise SandboxComputerError(
                         "unsafe-control-path",
                         "Control path is not a Unix socket.",
@@ -257,20 +337,27 @@ class QemuEngine:
                 "-vnc",
                 f"unix:{self.socket(identity, 'vnc')}",
             ]
+        if spec.guest_agent or reach_channel or policy == "internet-only":
+            args += ["-device", "virtio-serial-pci"]
         if spec.guest_agent:
             args += [
-                "-device",
-                "virtio-serial-pci",
                 "-chardev",
                 f"socket,path={self.socket(identity, 'agent')},server=on,wait=off,id=ga",
                 "-device",
                 "virtserialport,chardev=ga,name=org.qemu.guest_agent.0",
             ]
+        if reach_channel:
+            args += [
+                "-chardev",
+                f"socket,path={self.socket(identity, 'reach-vm')},server=on,wait=off,id=reach",
+                "-device",
+                f"virtserialport,chardev=reach,name={REACH_PORT_NAME}",
+            ]
         if resume:
             args += ["-incoming", "defer"]
         if policy == "internet-only":
-            # -nic none disables implicit NICs; this is the sole explicit NIC.
-            args += network.start(identity, directory, self.socket(identity, "network"))
+            # -nic none disables implicit NICs; restricted proxy uses virtio-serial only.
+            args += network.start(identity, directory, self.socket(identity, "network"), qemu_version=tools.version)
         log = (directory / "provider.log").open("ab")
         try:
             child = subprocess.Popen(
@@ -295,13 +382,17 @@ class QemuEngine:
             spec,
             executable_digest=digest(executable) if executable.exists() else None,
             engine_tools=tool_identity,
+            reach_channel=reach_channel,
         )
+        process_extra: dict[str, object] = {"runtime_signature": runtime, "engine_tools": tool_identity}
+        if reach_channel:
+            process_extra["reach_channel"] = True
         process.record(
             directory,
             "provider-process.json",
             identity,
             child.pid,
-            {"runtime_signature": runtime, "engine_tools": tool_identity},
+            process_extra,
         )
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
@@ -318,10 +409,11 @@ class QemuEngine:
             time.sleep(0.1)
         with QMP(self.socket(identity, "qmp")) as qmp:
             if resume:
-                with (directory / "session.bin").open("rb") as stream:
-                    qmp.call("getfd", {"fdname": "saved"}, fd=stream.fileno())
-                    qmp.call("migrate-incoming", {"uri": "fd:saved"})
-                _wait_migration(qmp, 180, incoming=True)
+                fd = os.open(directory / "session.bin", os.O_RDONLY | os.O_NOFOLLOW)
+                try:
+                    _migrate_via_fd(qmp, fd, incoming=True, timeout=180)
+                finally:
+                    os.close(fd)
             else:
                 qmp.call("cont")
         return child.pid
@@ -386,9 +478,7 @@ class QemuEngine:
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with QMP(self.socket(identity, "qmp")) as qmp:
-                qmp.call("getfd", {"fdname": "saved"}, fd=fd)
-                qmp.call("migrate", {"uri": "fd:saved"})
-                _wait_migration(qmp, 180)
+                _migrate_via_fd(qmp, fd, incoming=False, timeout=180)
                 os.fsync(fd)
                 saved_state.seal(
                     directory,
@@ -396,6 +486,7 @@ class QemuEngine:
                     spec,
                     runtime_signature=receipt["runtime_signature"],
                     engine_tools=receipt.get("engine_tools"),
+                    reach_channel=bool(receipt.get("reach_channel", False)),
                 )
                 qmp.call("quit")
             os.fsync(fd)
@@ -493,6 +584,43 @@ def _run(argv: list[str], timeout: float = 120) -> subprocess.CompletedProcess[s
             "Inspect the prerequisite or input image; no fallback engine was selected.",
         )
     return result
+
+
+def _unsupported_file_uri(message: str) -> bool:
+    """Match only QEMU < 8.2 errors rejecting the file:/dev/fdset migration URI protocol."""
+    lowered = message.lower()
+    return (
+        "unknown migration protocol" in lowered
+        or "unsupported migration protocol" in lowered
+        or "invalid migration uri" in lowered
+        or "parameter 'uri' expects a valid migration protocol" in lowered
+        or ("invalid uri" in lowered and ("file:" in lowered or "migration" in lowered or "migrate" in lowered))
+    )
+
+
+def _migrate_via_fd(qmp: QMP, fd: int, *, incoming: bool, timeout: float = 180) -> None:
+    """Use QEMU 8.2+/11 file:/dev/fdset migration to keep O_EXCL|O_NOFOLLOW safety, falling back on older QEMU."""
+    command = "migrate-incoming" if incoming else "migrate"
+    added = qmp.call("add-fd", fd=fd)
+    fdset_id = added["fdset-id"]
+    fallback = False
+    try:
+        try:
+            qmp.call(command, {"uri": f"file:/dev/fdset/{fdset_id}"})
+        except SandboxComputerError as error:
+            if error.code == "provider-operation-failed" and _unsupported_file_uri(error.message):
+                fallback = True
+            else:
+                raise
+        if not fallback:
+            _wait_migration(qmp, timeout, incoming=incoming)
+            return
+    finally:
+        with suppress(SandboxComputerError):
+            qmp.call("remove-fd", {"fdset-id": fdset_id})
+    qmp.call("getfd", {"fdname": "saved"}, fd=fd)
+    qmp.call(command, {"uri": "fd:saved"})
+    _wait_migration(qmp, timeout, incoming=incoming)
 
 
 def _wait_migration(qmp: QMP, timeout: float, incoming: bool = False) -> None:

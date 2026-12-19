@@ -13,9 +13,27 @@ from sandbox_computer.runtime.process import sync_directory
 from sandbox_computer.runtime.store import digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
+# Published wire-compatible network runtimes whose suspended internet-only sessions
+# can be safely resumed by the current runtime (guest proxy is quiesced before
+# suspend and freshly prepared after resume; virtio-serial device layout is unchanged).
+COMPATIBLE_NETWORK_RUNTIMES: tuple[dict[str, str], ...] = (
+    # Published v0.20 network runtime
+    {
+        "network.py": "35c9c2a8b7ba274d88cc3138813fef437954b86886249cb67fe4c157f59cabe7",
+        "network_stream.py": "400621301f34d45af3cafe5e9260e1dae639dae22c8ed461a6bf87b4e3fdf95b",
+        "gateway.py": "cf6f16d04545add047365a6637ac129fd795f1ab74f70ea6d690cdec153c4f8c",
+    },
+)
+
 
 def signature(
-    binary: str, spec: BootSpec, executable_digest: str | None = None, *, engine_tools: dict | None = None
+    binary: str,
+    spec: BootSpec,
+    executable_digest: str | None = None,
+    *,
+    engine_tools: dict | None = None,
+    reach_channel: bool = False,
+    network_runtime: dict[str, str] | None = None,
 ) -> str:
     boot_spec = spec.model_dump(mode="json", by_alias=True)
     if not spec.network_proxy:
@@ -29,12 +47,52 @@ def signature(
         "boot_spec": boot_spec,
     }
     if spec.network_proxy:
-        value["network_runtime"] = {
-            name: digest(Path(__file__).with_name(name)) for name in ("network_stream.py", "network.py", "gateway.py")
-        }
+        value["network_runtime"] = (
+            dict(network_runtime)
+            if network_runtime is not None
+            else {
+                name: digest(Path(__file__).with_name(name))
+                for name in ("network_stream.py", "network.py", "gateway.py")
+            }
+        )
     if engine_tools is not None:
         value["engine_tools"] = engine_tools
+    if reach_channel:
+        value["reach_channel"] = True
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def compatible_signatures(
+    binary: str,
+    spec: BootSpec,
+    executable_digest: str | None = None,
+    *,
+    engine_tools: dict | None = None,
+    reach_channel: bool = False,
+) -> set[str]:
+    """Current runtime signature plus any explicitly allowlisted wire-compatible prior runtimes."""
+    accepted = {
+        signature(
+            binary,
+            spec,
+            executable_digest,
+            engine_tools=engine_tools,
+            reach_channel=reach_channel,
+        )
+    }
+    if spec.network_proxy and not reach_channel:
+        for compat_runtime in COMPATIBLE_NETWORK_RUNTIMES:
+            accepted.add(
+                signature(
+                    binary,
+                    spec,
+                    executable_digest,
+                    engine_tools=engine_tools,
+                    reach_channel=False,
+                    network_runtime=compat_runtime,
+                )
+            )
+    return accepted
 
 
 def seal(
@@ -44,17 +102,21 @@ def seal(
     runtime_signature: str | None = None,
     *,
     engine_tools: dict | None = None,
+    reach_channel: bool = False,
 ) -> None:
     path = directory / "session.partial"
-    value = {
+    value: dict[str, object] = {
         "complete": True,
         "sha256": digest(path),
         "bytes": path.stat().st_size,
-        "signature": runtime_signature or signature(binary, spec, engine_tools=engine_tools),
+        "signature": runtime_signature
+        or signature(binary, spec, engine_tools=engine_tools, reach_channel=reach_channel),
         "created_at": now(),
     }
     if engine_tools is not None:
         value["engine_tools"] = engine_tools
+    if reach_channel:
+        value["reach_channel"] = True
     temporary = directory / "session.json.new"
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as output:
@@ -90,6 +152,7 @@ def read_receipt(directory: Path, partial: bool = False) -> dict:
             or not re.fullmatch(r"[a-f0-9]{64}", value["sha256"])
             or not isinstance(value.get("signature"), str)
             or not re.fullmatch(r"[a-f0-9]{64}", value["signature"])
+            or ("reach_channel" in value and type(value["reach_channel"]) is not bool)
         ):
             raise ValueError("incomplete saved receipt")
         return {**value, "receipt_file": receipt.name}
@@ -101,7 +164,9 @@ def read_receipt(directory: Path, partial: bool = False) -> dict:
         ) from error
 
 
-def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False) -> dict:
+def validate(
+    directory: Path, binary: str, spec: BootSpec, partial: bool = False, *, reach_channel: bool = False
+) -> dict:
     path = directory / ("session.partial" if partial else "session.bin")
     value = read_receipt(directory, partial)
     try:
@@ -118,7 +183,9 @@ def validate(directory: Path, binary: str, spec: BootSpec, partial: bool = False
             from sandbox_computer.engines import qemu_tools
 
             binary = str(qemu_tools.restore(tools, spec.architecture).system)
-        if value.get("signature") != signature(binary, spec, engine_tools=tools):
+        recorded_reach = bool(value.get("reach_channel", False))
+        accepted = compatible_signatures(binary, spec, engine_tools=tools, reach_channel=reach_channel)
+        if recorded_reach != reach_channel or value.get("signature") not in accepted:
             raise SandboxComputerError(
                 "saved-state-incompatible",
                 "Saved state belongs to a different engine, kernel, architecture or boot configuration.",

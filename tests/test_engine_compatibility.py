@@ -1,7 +1,7 @@
 """Cross-version contracts captured from the published 0.20 wheel, not live VM claims."""
 
-import hashlib
 import json
+import os
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -36,21 +36,18 @@ def test_old_input_new_output_and_exact_legacy_wire_bytes():
     assert _request_data(request) == expected_request
 
 
-@pytest.mark.parametrize("network", [False, True])
-def test_old_saved_session_signature_survives_name_change(monkeypatch, network):
+def test_old_saved_session_signature_survives_name_change(monkeypatch):
     spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"]))
     monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
     monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
-    spec = spec.model_copy(update={"network_proxy": network})
-    assert (
-        saved_state.signature("unused", spec, "fixture-digest")
-        == FIXTURE["network_signature" if network else "offline_signature"]
-    )
+    assert saved_state.signature("unused", spec, "fixture-digest") == FIXTURE["offline_signature"]
     # A real configuration change must still refuse the previous signature.
     assert (
         saved_state.signature("unused", spec.model_copy(update={"memory_mb": 2048}), "fixture-digest")
-        != FIXTURE["network_signature" if network else "offline_signature"]
+        != FIXTURE["offline_signature"]
     )
+    # Attaching the optional Reach virtio-serial channel changes the device tree and therefore the signature.
+    assert saved_state.signature("unused", spec, "fixture-digest", reach_channel=True) != FIXTURE["offline_signature"]
 
 
 def test_duplicate_old_and_new_input_names_are_rejected():
@@ -83,10 +80,57 @@ def test_old_discovery_command_is_hidden_but_help_still_works():
     assert "engines" in runner.invoke(app, ["-h"]).stdout
 
 
-def test_signed_network_sources_stay_byte_identical():
-    for name, digest in {
-        "network.py": "35c9c2a8b7ba274d88cc3138813fef437954b86886249cb67fe4c157f59cabe7",
-        "network_stream.py": "400621301f34d45af3cafe5e9260e1dae639dae22c8ed461a6bf87b4e3fdf95b",
-        "gateway.py": "cf6f16d04545add047365a6637ac129fd795f1ab74f70ea6d690cdec153c4f8c",
-    }.items():
-        assert hashlib.sha256(Path(saved_state.__file__).with_name(name).read_bytes()).hexdigest() == digest
+def test_v020_network_saved_session_remains_resumable_and_bound(monkeypatch):
+    spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(update={"network_proxy": True})
+    monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
+    monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
+    current = saved_state.signature("unused", spec, "fixture-digest")
+    accepted = saved_state.compatible_signatures("unused", spec, "fixture-digest")
+    assert current in accepted
+    # Published v0.20 internet-only saved states remain explicitly resumable.
+    assert FIXTURE["network_signature"] in accepted
+    # Any real boot configuration change or added device tree (reach_channel) must still reject v0.20.
+    assert FIXTURE["network_signature"] not in saved_state.compatible_signatures(
+        "unused", spec.model_copy(update={"memory_mb": 2048}), "fixture-digest"
+    )
+    assert FIXTURE["network_signature"] not in saved_state.compatible_signatures(
+        "unused", spec, "fixture-digest", reach_channel=True
+    )
+
+    # Current signature remains deterministic and sensitive to any change in the three signed network modules.
+    assert saved_state.signature("unused", spec, "fixture-digest") == current
+    original_digest = saved_state.digest
+    for name in ("network.py", "network_stream.py", "gateway.py"):
+        monkeypatch.setattr(
+            saved_state,
+            "digest",
+            lambda path, target=name: "0" * 64 if path.name == target else original_digest(path),
+        )
+        assert saved_state.signature("unused", spec, "fixture-digest") != current
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NOFOLLOW saved-state validation")
+def test_v020_network_saved_session_seal_and_validate(tmp_path, monkeypatch):
+    spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(update={"network_proxy": True})
+    monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
+    monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
+    # End-to-end saved_state.validate check on a v0.20-sealed internet-only session receipt.
+    binary = tmp_path / "qemu-binary"
+    binary.write_bytes(b"v020-qemu-fixture")
+    bin_digest = saved_state.digest(binary)
+    v020_sig = saved_state.signature(
+        str(binary),
+        spec,
+        bin_digest,
+        network_runtime=saved_state.COMPATIBLE_NETWORK_RUNTIMES[0],
+    )
+    session_dir = tmp_path / "inst"
+    session_dir.mkdir(mode=0o700)
+    (session_dir / "session.partial").write_bytes(b"v020-saved-ram")
+    saved_state.seal(session_dir, str(binary), spec, runtime_signature=v020_sig)
+    (session_dir / "session.partial").rename(session_dir / "session.bin")
+    validated = saved_state.validate(session_dir, str(binary), spec)
+    assert validated["signature"] == v020_sig
+    with pytest.raises(saved_state.SandboxComputerError) as mismatched:
+        saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
+    assert mismatched.value.code == "saved-state-incompatible"

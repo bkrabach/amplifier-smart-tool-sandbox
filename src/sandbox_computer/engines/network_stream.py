@@ -18,7 +18,7 @@ import time
 HEADER = struct.Struct("!BII")
 MAGIC = b"SCNET\x00\x01"
 MAX_DATA = 32768
-MAX_STREAMS = 16
+MAX_STREAMS = 64
 PORT_NAME = "org.sandbox-computer.network"
 
 
@@ -135,6 +135,8 @@ class Multiplexer:
         self.drop(identity)
 
     def add_client(self, channel: socket.socket) -> None:
+        if channel.gettimeout() is None:
+            channel.settimeout(5)
         if not self.ready.wait(5):
             channel.close()
             return
@@ -189,6 +191,7 @@ class Multiplexer:
                             continue
                         left, right = socket.socketpair()
                         left.settimeout(5)
+                        right.settimeout(5)
                         self.streams[identity] = left
                         self.workers[identity] = 2
                     threading.Thread(target=self.serve, args=(identity, right), daemon=True).start()
@@ -220,9 +223,9 @@ class Multiplexer:
             self.close()
 
 
-def guest_device() -> Path:
+def guest_device(port_name: str = PORT_NAME) -> Path:
     for path in Path("/sys/class/virtio-ports").glob("*/name"):
-        if path.read_text().strip() == PORT_NAME:
+        if path.read_text().strip() == port_name:
             return Path("/dev") / path.parent.name
     raise OSError("The explicitly configured proxy serial port is absent")
 
@@ -231,7 +234,7 @@ def guest_main(ready: int) -> None:
     device = guest_device()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 1080))
-        listener.listen(8)
+        listener.listen(MAX_STREAMS)
         listener.settimeout(1)
         current: list[Multiplexer | None] = [None]
 
