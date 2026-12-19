@@ -290,7 +290,8 @@ def _validate_systemd_path(value: str, label: str) -> str:
     if (
         not isinstance(value, str)
         or not value.startswith("/")
-        or any(ch in value for ch in ("\r", "\n", "\x00", " ", "\t", '"', "'", "\\", "$", "`", "%"))
+        or any(ord(ch) < 32 or ord(ch) == 127 or ch in (" ", "\t", '"', "'", "\\", "$", "`", "%") for ch in value)
+        or ".." in PurePosixPath(value).parts
     ):
         raise ValueError(f"Invalid {label} path for systemd unit: {value!r}")
     return value
@@ -376,6 +377,7 @@ def reach_systemd_unit(
     state_posix = PurePosixPath(validated_state)
     if len(state_posix.parts) >= 4 and state_posix.parts[:3] == ("/", "var", "lib") and ".." not in state_posix.parts:
         state_dir_lines.append(f"StateDirectory={'/'.join(state_posix.parts[3:])}")
+        state_dir_lines.append("StateDirectoryMode=0700")
     env_lines: list[str] = []
     if validated_policy == "internet-only":
         validated_proxy = _validate_loopback_proxy_url(proxy_url)
