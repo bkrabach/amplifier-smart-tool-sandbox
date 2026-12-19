@@ -1,9 +1,12 @@
-"""Host-to-guest initiator-only bridge and guest systemd helpers for org.amplifier.reach."""
+"""Experimental host-to-guest initiator-only bridge and guest systemd helpers for org.amplifier.reach.
+
+These are experimental host/guest bridge primitives; full live-VM baseline image wiring lands separately.
+"""
 
 from contextlib import suppress
 import errno
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import socket
 import stat
@@ -27,7 +30,7 @@ DEFAULT_GUEST_LIB_DIR = "/usr/local/lib/sandbox-computer"
 DEFAULT_REACH_BINARY = "/usr/local/bin/amplifier-reach"
 DEFAULT_REACH_STATE_DIR = "/var/lib/amplifier-reach"
 DEFAULT_GUEST_USER = "sandbox"
-GUEST_HTTP_PROXY_URL = "http://127.0.0.1:1080"
+GUEST_PROXY_URL = "socks5h://127.0.0.1:1080"
 ALLOWED_POLICIES = ("none", "internet-only")
 _USER_NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _LOOPBACK_PROXY_RE = re.compile(r"^(?:http|socks5h)://127\.0\.0\.1:([1-9][0-9]{0,4})$")
@@ -40,7 +43,7 @@ __all__ = [
     "DEFAULT_REACH_STATE_DIR",
     "DEFAULT_TARGET_HOST",
     "DEFAULT_TARGET_PORT",
-    "GUEST_HTTP_PROXY_URL",
+    "GUEST_PROXY_URL",
     "REACH_PORT_NAME",
     "ReachBridge",
     "ReachGuestAcceptor",
@@ -356,7 +359,7 @@ def reach_systemd_unit(
     executable: str = DEFAULT_REACH_BINARY,
     state_dir: str = DEFAULT_REACH_STATE_DIR,
     user: str = DEFAULT_GUEST_USER,
-    proxy_url: str = GUEST_HTTP_PROXY_URL,
+    proxy_url: str = GUEST_PROXY_URL,
 ) -> str:
     """Generate the guest ``amplifier-reach.service`` systemd unit.
 
@@ -369,6 +372,10 @@ def reach_systemd_unit(
     validated_exec = _validate_systemd_path(executable, "executable")
     validated_state = _validate_systemd_path(state_dir, "state_dir")
     validated_user = _validate_user(user)
+    state_dir_lines: list[str] = []
+    state_posix = PurePosixPath(validated_state)
+    if len(state_posix.parts) >= 4 and state_posix.parts[:3] == ("/", "var", "lib") and ".." not in state_posix.parts:
+        state_dir_lines.append(f"StateDirectory={'/'.join(state_posix.parts[3:])}")
     env_lines: list[str] = []
     if validated_policy == "internet-only":
         validated_proxy = _validate_loopback_proxy_url(proxy_url)
@@ -387,8 +394,9 @@ def reach_systemd_unit(
         "Type=simple",
         f"User={validated_user}",
         f"Group={validated_user}",
+        *state_dir_lines,
         *env_lines,
-        f"ExecStart={validated_exec} serve --host {DEFAULT_TARGET_HOST} --port {validated_port} --state-dir {validated_state}",
+        f"ExecStart={validated_exec} --state-dir {validated_state} serve --host {DEFAULT_TARGET_HOST} --port {validated_port}",
         "Restart=on-failure",
         "RestartSec=2",
         "NoNewPrivileges=yes",
@@ -411,7 +419,7 @@ def guest_reach_units(
     state_dir: str = DEFAULT_REACH_STATE_DIR,
     user: str = DEFAULT_GUEST_USER,
     bridge_user: str | None = None,
-    proxy_url: str = GUEST_HTTP_PROXY_URL,
+    proxy_url: str = GUEST_PROXY_URL,
 ) -> dict[str, str]:
     """Return guest file paths and contents for embedding Reach + virtio-serial bridge in a baseline."""
     validated_lib = _validate_systemd_path(lib_dir, "lib_dir").rstrip("/")

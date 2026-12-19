@@ -30,7 +30,7 @@ DEFAULT_TARGET_HOST = "127.0.0.1"
 DEFAULT_TARGET_PORT = 7331
 
 DEFAULT_CONNECT_TIMEOUT = 5.0
-DEFAULT_IDLE_TIMEOUT = 30.0
+DEFAULT_IDLE_TIMEOUT = 240.0
 DEFAULT_MAX_SECONDS = 300.0
 DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 _RELAY_CHUNK = 32768
@@ -86,10 +86,19 @@ def guest_device(port_name: str = REACH_PORT_NAME) -> Path:
     raise OSError(f"The explicitly configured Reach virtio-serial port {validated!r} is absent")
 
 
-def _forward_chunk(source: socket.socket, target: socket.socket, readers: list[socket.socket]) -> int | None:
-    """Read one chunk from source and write to target; return bytes written or None on error."""
+def _forward_chunk(
+    source: socket.socket,
+    target: socket.socket,
+    readers: list[socket.socket],
+    *,
+    max_chunk: int = _RELAY_CHUNK,
+) -> int | None:
+    """Read up to ``min(_RELAY_CHUNK, max_chunk)`` bytes from source and write to target."""
+    read_limit = min(_RELAY_CHUNK, max_chunk)
+    if read_limit <= 0:
+        return None
     try:
-        data = source.recv(_RELAY_CHUNK)
+        data = source.recv(read_limit)
     except (OSError, ValueError):
         return None
     if not data:
@@ -122,7 +131,7 @@ def relay_stream(
     last_activity = started
     transferred = 0
     readers = [left, right]
-    while readers and (stop_event is None or not stop_event.is_set()):
+    while readers and transferred < max_bytes and (stop_event is None or not stop_event.is_set()):
         now = time.monotonic()
         wait = min(_POLL_SLICE, max_seconds - (now - started), idle_timeout - (now - last_activity))
         if wait <= 0:
@@ -135,11 +144,16 @@ def relay_stream(
             continue
         last_activity = time.monotonic()
         for source in readable:
-            count = _forward_chunk(source, right if source is left else left, readers)
+            count = _forward_chunk(
+                source,
+                right if source is left else left,
+                readers,
+                max_chunk=max_bytes - transferred,
+            )
             if count is None:
                 return
             transferred += count
-            if transferred > max_bytes:
+            if transferred >= max_bytes:
                 return
 
 

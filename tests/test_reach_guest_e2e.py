@@ -1,7 +1,8 @@
-"""End-to-end unmocked tests for the host<->guest Reach-in-Sandbox virtio-serial bridge."""
+"""Socketpair-backed unmocked integration tests for the host<->guest Reach bridge and guest acceptor."""
 
+import argparse
 import ast
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.client import HTTPConnection
@@ -9,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shlex
 import signal
 import socket
 import subprocess
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 
 import pytest
 
@@ -40,7 +43,7 @@ class _UnixHTTPConnection(HTTPConnection):
 
 
 @contextmanager
-def _private_socket_dir() -> Iterator[Path]:
+def _private_socket_dir() -> Generator[Path]:
     """Create a short mode-0700 directory safe for macOS's 104-byte AF_UNIX path limit and always remove it."""
     base = "/tmp" if Path("/tmp").is_dir() else None
     with tempfile.TemporaryDirectory(prefix="sc-rg-", dir=base) as raw:
@@ -50,7 +53,7 @@ def _private_socket_dir() -> Iterator[Path]:
 
 
 @contextmanager
-def _local_reach_server(token: str) -> Iterator[tuple[ThreadingHTTPServer, int]]:
+def _local_reach_server(token: str) -> Generator[tuple[ThreadingHTTPServer, int]]:
     """Run a real HTTP server on 127.0.0.1:<ephemeral> enforcing Host: 127.0.0.1:<port> and Bearer auth."""
     expected_host_holder: list[str] = [""]
 
@@ -172,9 +175,15 @@ def test_guest_acceptor_rejects_non_loopback_hosts_fail_closed(bad_host: str) ->
 
 
 @pytest.mark.parametrize("bad_port", [0, -1, 65536, True, False, "7331"])
-def test_guest_acceptor_rejects_invalid_ports(bad_port: object) -> None:
+def test_guest_acceptor_rejects_invalid_ports(bad_port: Any) -> None:
     with pytest.raises(ValueError, match=r"1\.\.65535"):
-        reach_guest.validate_target("127.0.0.1", bad_port)  # type: ignore[arg-type]
+        reach_guest.validate_target("127.0.0.1", bad_port)
+
+
+def test_guest_acceptor_default_idle_timeout_covers_reach_long_polls() -> None:
+    assert reach_guest.DEFAULT_IDLE_TIMEOUT == 240.0
+    assert reach_guest.DEFAULT_IDLE_TIMEOUT > 180.0
+    assert reach_guest.DEFAULT_IDLE_TIMEOUT <= reach_guest.DEFAULT_MAX_SECONDS
 
 
 def test_guest_acceptor_script_is_stdlib_only_and_honors_configured_port() -> None:
@@ -200,17 +209,64 @@ def test_guest_acceptor_script_is_stdlib_only_and_honors_configured_port() -> No
         reach_guest.guest_acceptor_script(port=7331, port_name="../escape")
 
 
+def _extract_exec_start_argv(unit_text: str) -> list[str]:
+    for line in unit_text.splitlines():
+        if line.startswith("ExecStart="):
+            return shlex.split(line.removeprefix("ExecStart="))
+    raise AssertionError("ExecStart= directive missing from systemd unit")
+
+
+def _build_reach_cli_parser() -> argparse.ArgumentParser:
+    """Mirror amplifier-reach's root --state-dir + serve subcommand parser."""
+    parser = argparse.ArgumentParser(prog="amplifier-reach", add_help=False)
+    parser.add_argument("--state-dir")
+    sub = parser.add_subparsers(dest="command", required=True)
+    server = sub.add_parser("serve", add_help=False)
+    server.add_argument("--host", default="127.0.0.1")
+    server.add_argument("--port", type=int, default=7331)
+    return parser
+
+
 def test_systemd_units_enforce_policy_proxy_split_and_keep_schema_unchanged() -> None:
     clean_room = reach_bridge.reach_systemd_unit(policy="none", port=7331)
     assert "AMPLIFIER_REACH_PROXY" not in clean_room
     assert "AMPLIFIER_REACH_PROXY_RESOLVE" not in clean_room
-    assert "ExecStart=/usr/local/bin/amplifier-reach serve --host 127.0.0.1 --port 7331" in clean_room
+    assert (
+        "ExecStart=/usr/local/bin/amplifier-reach --state-dir /var/lib/amplifier-reach serve "
+        "--host 127.0.0.1 --port 7331" in clean_room
+    )
     assert "User=sandbox" in clean_room
+    assert "StateDirectory=amplifier-reach" in clean_room
 
     internet_only = reach_bridge.reach_systemd_unit(policy="internet-only", port=7331)
-    assert "Environment=AMPLIFIER_REACH_PROXY=http://127.0.0.1:1080" in internet_only
+    assert "Environment=AMPLIFIER_REACH_PROXY=socks5h://127.0.0.1:1080" in internet_only
     assert "Environment=AMPLIFIER_REACH_PROXY_RESOLVE=remote" in internet_only
-    assert "ExecStart=/usr/local/bin/amplifier-reach serve --host 127.0.0.1 --port 7331" in internet_only
+    assert (
+        "ExecStart=/usr/local/bin/amplifier-reach --state-dir /var/lib/amplifier-reach serve "
+        "--host 127.0.0.1 --port 7331" in internet_only
+    )
+    assert "StateDirectory=amplifier-reach" in internet_only
+
+    # Verify generated ExecStart= parses cleanly with Reach's root --state-dir + serve subparser.
+    reach_parser = _build_reach_cli_parser()
+    for unit_text in (clean_room, internet_only):
+        argv = _extract_exec_start_argv(unit_text)
+        assert argv[0] == "/usr/local/bin/amplifier-reach"
+        parsed = reach_parser.parse_args(argv[1:])
+        assert parsed.state_dir == "/var/lib/amplifier-reach"
+        assert parsed.command == "serve"
+        assert parsed.host == "127.0.0.1"
+        assert parsed.port == 7331
+    # Guard that placing --state-dir after serve fails parser validation.
+    with pytest.raises(SystemExit):
+        reach_parser.parse_args(
+            ["serve", "--host", "127.0.0.1", "--port", "7331", "--state-dir", "/var/lib/amplifier-reach"]
+        )
+
+    custom_var_lib = reach_bridge.reach_systemd_unit(policy="none", state_dir="/var/lib/custom-reach")
+    assert "StateDirectory=custom-reach" in custom_var_lib
+    custom_other = reach_bridge.reach_systemd_unit(policy="none", state_dir="/srv/custom-reach")
+    assert "StateDirectory=" not in custom_other
 
     bridge_unit = reach_bridge.bridge_systemd_unit(port=7331)
     assert (
@@ -233,9 +289,10 @@ def test_systemd_units_enforce_policy_proxy_split_and_keep_schema_unchanged() ->
     }
     assert "DEFAULT_TARGET_PORT = 7444" in bundle["/usr/local/lib/sandbox-computer/reach_guest.py"]
     assert (
-        "Environment=AMPLIFIER_REACH_PROXY=http://127.0.0.1:1080"
+        "Environment=AMPLIFIER_REACH_PROXY=socks5h://127.0.0.1:1080"
         in bundle["/etc/systemd/system/amplifier-reach.service"]
     )
+    assert "StateDirectory=amplifier-reach" in bundle["/etc/systemd/system/amplifier-reach.service"]
     assert "--port 7444" in bundle["/etc/systemd/system/amplifier-reach-bridge.service"]
 
     with pytest.raises(ValueError, match="policy"):
@@ -252,8 +309,83 @@ def test_systemd_units_enforce_policy_proxy_split_and_keep_schema_unchanged() ->
 
 
 # ---------------------------------------------------------------------------
-# Real End-to-End Unmocked Pipeline Tests (POSIX AF_UNIX + Multiplexer)
+# Socketpair-backed Integration Tests (POSIX AF_UNIX + Multiplexer)
 # ---------------------------------------------------------------------------
+
+
+def _drain_socket(sock: socket.socket) -> bytes:
+    chunks: list[bytes] = []
+    while True:
+        chunk = sock.recv(4096)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+
+
+@_POSIX_ONLY
+def test_relay_stream_enforces_max_bytes_before_forwarding() -> None:
+    # Single large burst: 250 bytes sent with max_bytes=100 must forward at most 100 bytes.
+    client_end, relay_left = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    relay_right, server_end = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server_end.settimeout(3.0)
+        client_end.settimeout(3.0)
+
+        def _run_relay() -> None:
+            try:
+                reach_guest.relay_stream(relay_left, relay_right, idle_timeout=2.0, max_seconds=5.0, max_bytes=100)
+            finally:
+                relay_left.close()
+                relay_right.close()
+
+        worker = threading.Thread(target=_run_relay, daemon=True)
+        worker.start()
+        payload = bytes(range(250))
+        client_end.sendall(payload)
+        received = _drain_socket(server_end)
+        worker.join(timeout=3.0)
+        assert not worker.is_alive()
+        assert len(received) == 100
+        assert received == payload[:100]
+    finally:
+        client_end.close()
+        server_end.close()
+
+    # Multi-chunk transfer: 60 bytes then 80 bytes with max_bytes=100 must forward exactly 60 + 40 = 100 bytes.
+    client_end, relay_left = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    relay_right, server_end = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server_end.settimeout(3.0)
+        client_end.settimeout(3.0)
+
+        def _run_relay_split() -> None:
+            try:
+                reach_guest.relay_stream(relay_left, relay_right, idle_timeout=2.0, max_seconds=5.0, max_bytes=100)
+            finally:
+                relay_left.close()
+                relay_right.close()
+
+        worker = threading.Thread(target=_run_relay_split, daemon=True)
+        worker.start()
+        first = b"A" * 60
+        second = b"B" * 80
+        client_end.sendall(first)
+        got_first = b""
+        while len(got_first) < len(first):
+            part = server_end.recv(len(first) - len(got_first))
+            assert part
+            got_first += part
+        assert got_first == first
+
+        client_end.sendall(second)
+        got_rest = _drain_socket(server_end)
+        worker.join(timeout=3.0)
+        assert not worker.is_alive()
+        assert len(got_first) + len(got_rest) == 100
+        assert got_rest == second[:40]
+    finally:
+        client_end.close()
+        server_end.close()
 
 
 @_POSIX_ONLY
@@ -424,7 +556,7 @@ def test_e2e_standalone_guest_script_under_python_isolated_mode_and_sigterm() ->
         assert rejected.returncode == 2
         assert "127.0.0.1" in rejected.stderr
 
-        # Emulate QEMU's virtio-serial server Unix socket and connect both ReachBridge and standalone guest process.
+        # Connect ReachBridge and the standalone guest script over a local Unix socketpair transport.
         vm_sock = sock_dir / "vm.sock"
         local_sock = sock_dir / "reach.sock"
         vm_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
