@@ -266,7 +266,8 @@ def test_composed_seed_files_preserve_ubuntu_command_and_stage_verified_archive_
     assert sha in combined_script
     assert "/var/lib/sandbox-computer/amplifier-reach-linux-aarch64.tar.gz" in combined_script
     assert "/var/lib/cloud/seed/nocloud/reach/amplifier-reach-linux-aarch64.tar.gz" in combined_script
-    assert "/run/amplifier-reach-install" in combined_script
+    assert "/var/lib/amplifier-reach-stage" in combined_script
+    assert "/run/amplifier-reach-install" not in combined_script
     assert "/opt/amplifier-reach" in combined_script
     assert "/usr/local/bin/amplifier-reach" in combined_script
     assert f"-ne {size}" in combined_script
@@ -583,7 +584,7 @@ def test_rejects_unsafe_archive_spec_configurations_fail_closed() -> None:
     for overlapping_archive in (
         "/opt/amplifier-reach/reach.tar.gz",
         "/opt/amplifier-reach.staging/reach.tar.gz",
-        "/run/amplifier-reach-install/reach.tar.gz",
+        "/var/lib/amplifier-reach-stage/reach.tar.gz",
     ):
         with pytest.raises(ValueError, match="archive_path"):
             ubuntu_reach.ReachArchiveSpec(
@@ -716,7 +717,7 @@ def test_fail_fast_provision_script_installs_and_activates_on_good_digest(tmp_pa
     assert stat.S_IMODE(installed_bin.stat().st_mode) == 0o755
     assert symlink.is_symlink()
     assert symlink.readlink() == installed_bin
-    assert not (guest_root / "run/amplifier-reach-install").exists()
+    assert not (guest_root / "var/lib/amplifier-reach-stage").exists()
     assert not (guest_root / "opt/amplifier-reach.staging").exists()
     assert log_file.read_text(encoding="utf-8").splitlines() == [
         "daemon-reload",
@@ -812,4 +813,4 @@ def test_fail_fast_provision_script_halts_before_systemctl_and_qga_on_failure(
     assert not log_file.exists(), f"systemctl must never run on {failure_mode}; got {log_file.read_text()}"
     assert not (guest_root / "opt/amplifier-reach").exists()
     assert not (guest_root / "usr/local/bin/amplifier-reach").exists()
-    assert not (guest_root / "run/amplifier-reach-install").exists()
+    assert not (guest_root / "var/lib/amplifier-reach-stage").exists()

@@ -3,8 +3,9 @@
 import base64
 import hashlib
 import json
+import math
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import platform
 import shutil
 import subprocess
@@ -215,6 +216,152 @@ def seed_files(recipe: dict, packages: list[bytes]) -> dict[str, bytes]:
     }
 
 
+def validate_seed_relpath(name: str) -> tuple[str, ...]:
+    """Validate a safe relative POSIX path for a NoCloud ISO seed file."""
+    if not isinstance(name, str) or not name or len(name) > 256:
+        raise ValueError(f"Invalid seed relative path: {name!r}")
+    if "\x00" in name or "\\" in name or name.startswith("/") or name.endswith("/") or "//" in name:
+        raise ValueError(f"Invalid seed relative path (disallowed separator or absolute path): {name!r}")
+    if PurePosixPath(name).is_absolute():
+        raise ValueError(f"Invalid seed relative path (must be relative): {name!r}")
+    parts = tuple(name.split("/"))
+    if ":" in parts[0]:
+        raise ValueError(f"Invalid seed relative path (drive prefix not allowed): {name!r}")
+    for segment in parts:
+        if not segment or segment in (".", "..") or any(ord(ch) < 32 or ord(ch) == 127 for ch in segment):
+            raise ValueError(f"Invalid seed relative path (disallowed segment {segment!r}): {name!r}")
+    return parts
+
+
+def _validate_seed_entries(files: dict[str, bytes]) -> list[tuple[tuple[str, ...], str, bytes]]:
+    if not isinstance(files, dict):
+        raise ValueError(f"Seed files must be a dict[str, bytes]; got {type(files).__name__}")
+    validated: list[tuple[tuple[str, ...], str, bytes]] = []
+    seen_files: set[tuple[str, ...]] = set()
+    seen_dirs: set[tuple[str, ...]] = set()
+    for name, raw in files.items():
+        parts = validate_seed_relpath(name)
+        if not isinstance(raw, bytes):
+            raise ValueError(f"Seed file content for {name!r} must be bytes; got {type(raw).__name__}")
+        folded = tuple(segment.lower() for segment in parts)
+        if folded in seen_files:
+            raise ValueError(f"Duplicate or case-colliding seed path: {name!r}")
+        seen_files.add(folded)
+        for depth in range(1, len(folded)):
+            seen_dirs.add(folded[:depth])
+        validated.append((parts, name, raw))
+    for parts, name, _raw in validated:
+        if tuple(segment.lower() for segment in parts) in seen_dirs:
+            raise ValueError(f"Seed file path collides with parent directory: {name!r}")
+    return sorted(validated, key=lambda item: item[0])
+
+
+def _ensure_seed_parent(content_root: Path, root_resolved: Path, parts: tuple[str, ...], name: str) -> Path:
+    current = content_root
+    for segment in parts[:-1]:
+        current = current / segment
+        if current.is_symlink():
+            raise SandboxComputerError(
+                "unsafe-seed-path",
+                f"Seed staging directory contains a symlink: {segment}",
+                "Use a fresh private staging directory.",
+            )
+        if current.exists():
+            if not current.is_dir():
+                raise ValueError(f"Seed directory collides with existing file: {name!r}")
+        else:
+            current.mkdir(mode=0o700)
+    if not current.resolve(strict=True).is_relative_to(root_resolved):
+        raise SandboxComputerError(
+            "unsafe-seed-path",
+            f"Seed staging path escaped staging root: {name}",
+            "Use a fresh private staging directory.",
+        )
+    return current
+
+
+def stage_seed_tree(content_root: Path, files: dict[str, bytes]) -> None:
+    """Safely write flat or nested relative seed files into a private staging root."""
+    if content_root.is_symlink() or not content_root.is_dir():
+        raise SandboxComputerError(
+            "unsafe-seed-path",
+            "Seed staging root must be a regular directory, not a symlink.",
+            "Use a fresh private staging directory.",
+        )
+    entries = _validate_seed_entries(files)
+    root_resolved = content_root.resolve(strict=True)
+    open_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    for parts, name, raw in entries:
+        parent = _ensure_seed_parent(content_root, root_resolved, parts, name)
+        target = parent / parts[-1]
+        if target.is_symlink() or target.exists():
+            raise SandboxComputerError(
+                "unsafe-seed-path",
+                f"Seed staging target already exists or is a symlink: {name}",
+                "Use a fresh private staging directory.",
+            )
+        fd = os.open(target, open_flags, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw)
+
+
+def build_seed_iso(
+    xorriso: Path,
+    files: dict[str, bytes],
+    target: Path,
+    *,
+    staging_dir: Path | None = None,
+    timeout: float = 30.0,
+) -> str:
+    """Build a deterministic read-only CIDATA ISO from flat or nested relative seed files."""
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError(f"timeout must be a positive finite number; got {timeout!r}")
+    target = Path(target)
+    if target.is_symlink():
+        raise SandboxComputerError(
+            "unsafe-seed-path",
+            "Seed output path cannot be a symlink.",
+            "Inspect the retained cache; no seed is written through a symlink.",
+        )
+    stage_parent = Path(staging_dir) if staging_dir is not None else target.parent
+    stage_parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ubuntu-command-", dir=stage_parent) as directory:
+        stage = Path(directory)
+        content = stage / "content"
+        content.mkdir(mode=0o700)
+        stage_seed_tree(content, files)
+        output = stage / "seed.iso"
+        try:
+            subprocess.run(
+                [str(xorriso), *BUILD_OPTIONS, "-o", str(output), str(content)],
+                check=True,
+                capture_output=True,
+                timeout=timeout,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise SandboxComputerError(
+                "source-seed-failed",
+                "The fixed Ubuntu preparation seed could not be built.",
+                "Inspect xorriso availability; no baseline was imported or guest booted.",
+            ) from error
+        output.chmod(0o600)
+        expected = digest(output)
+        if target.exists() or target.is_symlink():
+            from sandbox_computer.capabilities.lifecycle.lifecycle import _regular
+
+            _regular(target)
+            if digest(target) != expected:
+                raise SandboxComputerError(
+                    "cached-seed-changed",
+                    "Cached preparation seed differs from the fixed recipe.",
+                    "Inspect the retained cache; it is never silently replaced.",
+                )
+        else:
+            os.link(output, target)
+        return expected
+
+
 def materialize_seed(store: Store, spec: BootSpec, selection: dict) -> str:
     """Use the shared download cache, then publish one deterministic read-only seed."""
     if selection["missing_prerequisites"]:
@@ -240,41 +387,5 @@ def materialize_seed(store: Store, spec: BootSpec, selection: dict) -> str:
     files = seed_files(selection, raw_packages)
     target = spec.answer_iso
     assert target is not None
-    with (
-        store.lock("seed-" + selection["seed_recipe_sha256"][:32]),
-        tempfile.TemporaryDirectory(prefix="ubuntu-command-", dir=store.root / "staging") as directory,
-    ):
-        stage = Path(directory)
-        content = stage / "content"
-        content.mkdir(mode=0o700)
-        for name, raw in files.items():
-            (content / name).write_bytes(raw)
-        output = stage / "seed.iso"
-        try:
-            subprocess.run(
-                [str(xorriso), *BUILD_OPTIONS, "-o", str(output), str(content)],
-                check=True,
-                capture_output=True,
-                timeout=30,
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            raise SandboxComputerError(
-                "source-seed-failed",
-                "The fixed Ubuntu preparation seed could not be built.",
-                "Inspect xorriso availability; no baseline was imported or guest booted.",
-            ) from error
-        output.chmod(0o600)
-        expected = digest(output)
-        if target.exists() or target.is_symlink():
-            from sandbox_computer.capabilities.lifecycle.lifecycle import _regular
-
-            _regular(target)
-            if digest(target) != expected:
-                raise SandboxComputerError(
-                    "cached-seed-changed",
-                    "Cached preparation seed differs from the fixed recipe.",
-                    "Inspect the retained cache; it is never silently replaced.",
-                )
-        else:
-            os.link(output, target)
-        return expected
+    with store.lock("seed-" + selection["seed_recipe_sha256"][:32]):
+        return build_seed_iso(xorriso, files, target, staging_dir=store.root / "staging", timeout=30.0)
