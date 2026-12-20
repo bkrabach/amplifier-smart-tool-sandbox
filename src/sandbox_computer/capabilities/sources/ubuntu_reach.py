@@ -706,8 +706,16 @@ def chromium_provision_script(
     """Return a deterministic, fail-fast ``sh -eu`` script to provision Playwright Chromium inside a prep guest."""
     validated_bin = validate_guest_abs_path(reach_bin, "reach_bin")
     validated_browsers = reach_bridge._validate_playwright_browsers_path(browsers_path)
-    if _paths_overlap(validated_browsers, DEFAULT_STAGE_DIR) or _paths_overlap(DEFAULT_STAGE_DIR, validated_browsers):
-        raise ValueError(f"browsers_path {validated_browsers!r} cannot overlap staging dir {DEFAULT_STAGE_DIR!r}")
+    for label, reserved_dir in (
+        ("staging dir", DEFAULT_STAGE_DIR),
+        ("state_dir", reach_bridge.DEFAULT_REACH_STATE_DIR),
+        ("install_dir", DEFAULT_INSTALL_DIR),
+        ("install_dir staging", f"{DEFAULT_INSTALL_DIR}.staging"),
+    ):
+        if _paths_overlap(validated_browsers, reserved_dir) or _paths_overlap(reserved_dir, validated_browsers):
+            raise ValueError(f"playwright_browsers_path {validated_browsers!r} cannot overlap {label} {reserved_dir!r}")
+    if _paths_overlap(validated_bin, validated_browsers):
+        raise ValueError(f"playwright_browsers_path {validated_browsers!r} cannot contain reach_bin {validated_bin!r}")
     validated_proxy = _validate_http_loopback_proxy_url(proxy_url)
     proxy_port = validated_proxy.rsplit(":", 1)[1]
     apt_proxy_url = f"socks5h://127.0.0.1:{proxy_port}"
@@ -762,8 +770,15 @@ def chromium_provision_script(
         f"  apt-get {apt_proxy_opts} install -y --no-install-recommends {fallback_pkgs}",
         f"  {bin_q} setup browser",
         "fi",
-        f"if [ ! -d {browsers_q} ]; then",
-        f"  printf 'amplifier-reach: browsers directory missing after install: %s\\n' {browsers_q} >&2",
+        "chromium_found=0",
+        f"for entry in {browsers_q}/*chromium* {browsers_q}/*/*chromium*; do",
+        '  if [ -e "$entry" ]; then',
+        "    chromium_found=1",
+        "    break",
+        "  fi",
+        "done",
+        f'if [ ! -d {browsers_q} ] || [ "$chromium_found" -ne 1 ]; then',
+        f"  printf 'amplifier-reach: no provisioned Chromium entries found in %s\\n' {browsers_q} >&2",
         "  exit 1",
         "fi",
         f"chmod -R a+rX {browsers_q}",

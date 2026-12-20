@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import secrets
 import shutil
 import socket
 import stat
@@ -561,16 +562,19 @@ class QemuEngine:
 
     def wait_agent(self, identity: str, timeout: float = 60) -> None:
         deadline = time.monotonic() + timeout
-        attempt = 0
         while time.monotonic() < deadline:
-            attempt += 1
-            sync_id = (os.getpid() << 16) + attempt
+            remaining = deadline - time.monotonic()
+            attempt_timeout = min(1.0, max(0.05, remaining))
+            sync_id = secrets.randbelow((1 << 62) - 1) + 1
             try:
-                with QMP(self.socket(identity, "agent"), timeout=1, guest_agent=True) as agent:
-                    agent.sync_guest(sync_id)
+                with QMP(self.socket(identity, "agent"), timeout=attempt_timeout, guest_agent=True) as agent:
+                    agent.sync_guest(sync_id, timeout=attempt_timeout)
                 return
             except SandboxComputerError:
-                time.sleep(0.3)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.3, remaining))
         raise SandboxComputerError(
             "readiness-timeout",
             "The disclosed guest agent is not ready.",

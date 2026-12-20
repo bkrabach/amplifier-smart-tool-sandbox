@@ -533,12 +533,25 @@ def test_reach_channel_stays_out_of_persisted_instance_schema_and_bound_in_saved
         is True
     )
 
-    # Standard lifecycle recovery (which never attaches reach_channel) refuses a reach_channel=True saved state.
+    # Validating a reach_channel=True saved state with reach_channel=False still fails closed.
+    with pytest.raises(SandboxComputerError) as mismatch:
+        saved_state.validate(directory, str(binary), baseline.spec, partial=True, reach_channel=False)
+    assert mismatch.value.code == "saved-state-incompatible"
+
+    # Tampering reach_channel in session.json without matching signature fails closed in recovery.
+    tampered = dict(reach_receipt)
+    tampered.pop("reach_channel")
+    (directory / "session.json").write_text(json.dumps(tampered))
     pending = instance.model_copy(update={"state": "unknown", "pending_action": "suspend"})
     store.save_instance(pending)
     with pytest.raises(SandboxComputerError) as failed:
         lib.recover(instance.id, "owner", pending.generation, "finalize-suspend", state)
     assert failed.value.code == "saved-state-incompatible"
+
+    # A valid reach_channel=True receipt finalizes cleanly in recovery (matching lifecycle resume).
+    (directory / "session.json").write_text(json.dumps(reach_receipt))
+    recovered = lib.recover(instance.id, "owner", pending.generation, "finalize-suspend", state)
+    assert recovered.instance.state == "suspended"
 
 
 @pytest.mark.skipif(

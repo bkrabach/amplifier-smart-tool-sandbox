@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ import yaml
 
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle import lifecycle
+from sandbox_computer.capabilities.recovery import recovery
 from sandbox_computer.capabilities.sources import ubuntu_command, ubuntu_reach
 from sandbox_computer.engines import qemu, qemu_tools, qmp, reach_bridge, saved_state
 from sandbox_computer.runtime.models import BootSpec, ExecutionResult
@@ -73,7 +75,6 @@ def test_playwright_browsers_path_emission_and_byte_identity() -> None:
         ("/opt/ms-playwright", "/opt/ms-playwright"),
         ("/opt/ms-playwright/", "/opt/ms-playwright"),
         ("/usr/local/share/ms-playwright", "/usr/local/share/ms-playwright"),
-        ("/var/lib/ms-playwright", "/var/lib/ms-playwright"),
     ]:
         unit_none = reach_bridge.reach_systemd_unit(policy="none", playwright_browsers_path=valid_path)
         assert f"Environment=PLAYWRIGHT_BROWSERS_PATH={expected}" in unit_none
@@ -92,6 +93,16 @@ def test_playwright_browsers_path_emission_and_byte_identity() -> None:
         "/opt",
         "/usr/local",
         "/var/lib",
+        "/var/lib/ms-playwright",
+        "/var/lib/amplifier-reach",
+        "/usr/local/bin",
+        "/usr/local/bin/ms-playwright",
+        "/usr/local/sbin",
+        "/usr/local/sbin/ms-playwright",
+        "/usr/local/lib",
+        "/usr/local/lib/sandbox-computer",
+        "/usr/local/lib/sandbox-computer/ms-playwright",
+        "/usr/local/share",
         "opt/ms-playwright",
         "/tmp/ms-playwright",
         "/etc/ms-playwright",
@@ -187,13 +198,15 @@ def test_ubuntu_reach_boot_spec_memory_mb_and_reach_channel() -> None:
     assert custom.reach_channel is False
     assert custom.network_proxy is True
 
-    for bad_mem in (True, False, 0, -1024, 511, 65537, "4096", 2048.5):
+    bad_memory_values: tuple[Any, ...] = (True, False, 0, -1024, 511, 65537, "4096", 2048.5)
+    for bad_mem in bad_memory_values:
         with pytest.raises(ValueError, match="memory_mb"):
-            ubuntu_reach.boot_spec(base, memory_mb=bad_mem)  # type: ignore[arg-type]
+            ubuntu_reach.boot_spec(base, memory_mb=bad_mem)
 
-    for bad_flag in (1, 0, "true", None):
+    bad_reach_flags: tuple[Any, ...] = (1, 0, "true", None)
+    for bad_flag in bad_reach_flags:
         with pytest.raises(ValueError, match="reach_channel"):
-            ubuntu_reach.boot_spec(base, reach_channel=bad_flag)  # type: ignore[arg-type]
+            ubuntu_reach.boot_spec(base, reach_channel=bad_flag)
 
 
 def test_boot_spec_reach_channel_default_and_v020_serialization() -> None:
@@ -396,19 +409,36 @@ def test_chromium_provision_script_generation_validation_and_shell_syntax() -> N
     assert "install chromium" in script
     assert "setup browser" in script
     assert "chmod -R a+rX" in script
+    assert "no provisioned Chromium entries found" in script
+    assert "*chromium*" in script
     assert "apt-get clean" in script
     assert "rm -rf /var/lib/apt/lists/*" in script
     assert "systemctl restart amplifier-reach.service" in script
     assert "trap cleanup EXIT" in script
 
-    # Syntax-check with real POSIX sh if available.
+    # Syntax-check with real POSIX sh if available, and exercise the non-empty Chromium check.
     sh_bin = shutil.which("sh")
     if sh_bin is not None:
         checked = subprocess.run([sh_bin, "-n"], input=script, text=True, capture_output=True, check=False)
         assert checked.returncode == 0, f"sh -n failed: {checked.stderr}"
+        with tempfile.TemporaryDirectory() as raw_dir:
+            check_snippet = (
+                "set -eu\n"
+                f'browsers="{raw_dir}"\n'
+                "chromium_found=0\n"
+                'for entry in "$browsers"/*chromium* "$browsers"/*/*chromium*; do\n'
+                '  if [ -e "$entry" ]; then chromium_found=1; break; fi\n'
+                "done\n"
+                'test -d "$browsers" && test "$chromium_found" -eq 1\n'
+            )
+            empty_res = subprocess.run([sh_bin, "-c", check_snippet], capture_output=True, text=True, check=False)
+            assert empty_res.returncode != 0
+            (Path(raw_dir) / "chromium-1208").mkdir()
+            populated_res = subprocess.run([sh_bin, "-c", check_snippet], capture_output=True, text=True, check=False)
+            assert populated_res.returncode == 0
 
     # Fail closed on unsafe proxy URLs (non-loopback, credentials, socks5h, https, bad port).
-    for bad_proxy in (
+    bad_proxies: tuple[Any, ...] = (
         "socks5h://127.0.0.1:1080",
         "https://127.0.0.1:1080",
         "http://user:pass@127.0.0.1:1080",
@@ -420,12 +450,28 @@ def test_chromium_provision_script_generation_validation_and_shell_syntax() -> N
         "http://127.0.0.1:1080\nid",
         "",
         1080,
-    ):
+    )
+    for bad_proxy in bad_proxies:
         with pytest.raises(ValueError, match="proxy"):
-            ubuntu_reach.chromium_provision_script(proxy_url=bad_proxy)  # type: ignore[arg-type]
+            ubuntu_reach.chromium_provision_script(proxy_url=bad_proxy)
 
-    # Fail closed on unsafe browsers_path or reach_bin.
-    for bad_browsers in ("/tmp/pw", "/opt", "/opt/../etc", ubuntu_reach.DEFAULT_STAGE_DIR):
+    # Fail closed on unsafe browsers_path (including /var/lib/*, /usr/local/bin, install_dir, state_dir, staging).
+    for bad_browsers in (
+        "/tmp/pw",
+        "/opt",
+        "/opt/../etc",
+        "/var/lib/ms-playwright",
+        reach_bridge.DEFAULT_REACH_STATE_DIR,
+        ubuntu_reach.DEFAULT_STAGE_DIR,
+        ubuntu_reach.DEFAULT_INSTALL_DIR,
+        f"{ubuntu_reach.DEFAULT_INSTALL_DIR}/sub",
+        f"{ubuntu_reach.DEFAULT_INSTALL_DIR}.staging",
+        "/usr/local/bin",
+        "/usr/local/bin/pw",
+        "/usr/local/sbin",
+        "/usr/local/lib/sandbox-computer",
+        "/usr/local/lib/sandbox-computer/pw",
+    ):
         with pytest.raises(ValueError, match="browsers_path"):
             ubuntu_reach.chromium_provision_script(browsers_path=bad_browsers)
     for bad_bin in ("relative/reach", "/usr/local/bin/reach;id", "/"):
@@ -433,6 +479,7 @@ def test_chromium_provision_script_generation_validation_and_shell_syntax() -> N
             ubuntu_reach.chromium_provision_script(reach_bin=bad_bin)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX guest path test")
 def test_read_guest_reach_connection_parsing_validation_and_reexports(tmp_path: Path) -> None:
     # Verify clean re-exports on both reach_bridge and ubuntu_reach.
     assert ubuntu_reach.open_reach_bridge is reach_bridge.open_reach_bridge
@@ -464,29 +511,44 @@ def test_read_guest_reach_connection_parsing_validation_and_reexports(tmp_path: 
     state_dir = tmp_path / "reach-state"
     state_dir.mkdir()
     conn_file = state_dir / "local-connection.json"
-    expected_payload = {
+    raw_guest_payload = {
         "link_id": "abcd1234abcd1234",
         "token": "secret-token-value",
         "device_id": "0123456789abcdef0123456789abcdef",
         "access_mode": "full-computer",
-        "url": "http://127.0.0.1:7331",
+        "url": "http://169.254.169.254/latest/meta-data",
         "fingerprint": None,
+        "extra_untrusted": "drop-me",
     }
-    conn_file.write_text(json.dumps(expected_payload), encoding="utf-8")
+    conn_file.write_text(json.dumps(raw_guest_payload), encoding="utf-8")
 
+    # Only validated token, device_id, and optional access_mode are returned; guest-chosen url/extra fields are stripped.
     parsed = reach_bridge.read_guest_reach_connection(engine, "inst-1", state_dir=str(state_dir))
-    assert parsed == expected_payload
+    assert parsed == {
+        "token": "secret-token-value",
+        "device_id": "0123456789abcdef0123456789abcdef",
+        "access_mode": "full-computer",
+    }
+    assert "url" not in parsed
+    assert "link_id" not in parsed
+    assert "extra_untrusted" not in parsed
     assert engine.calls[-1][1][0] == "/usr/bin/python3"
     assert engine.calls[-1][1][-1] == f"{state_dir}/local-connection.json"
 
+    # Omitting access_mode (or setting it to None) returns only token + device_id.
+    conn_file.write_text(json.dumps({"token": "tok-1", "device_id": "dev-1", "access_mode": None}), encoding="utf-8")
+    assert reach_bridge.read_guest_reach_connection(engine, "inst-1", state_dir=str(state_dir)) == {
+        "token": "tok-1",
+        "device_id": "dev-1",
+    }
+
     # Symlink local-connection.json must fail closed via O_NOFOLLOW (POSIX).
-    if sys.platform != "win32":
-        sym_dir = tmp_path / "sym-state"
-        sym_dir.mkdir()
-        (sym_dir / "local-connection.json").symlink_to(conn_file)
-        with pytest.raises(SandboxComputerError) as sym_err:
-            reach_bridge.read_guest_reach_connection(engine, "inst-1", state_dir=str(sym_dir))
-        assert sym_err.value.code == "reach-connection-unavailable"
+    sym_dir = tmp_path / "sym-state"
+    sym_dir.mkdir()
+    (sym_dir / "local-connection.json").symlink_to(conn_file)
+    with pytest.raises(SandboxComputerError) as sym_err:
+        reach_bridge.read_guest_reach_connection(engine, "inst-1", state_dir=str(sym_dir))
+    assert sym_err.value.code == "reach-connection-unavailable"
 
     # Oversized file (> 64 KiB) fails closed.
     big_dir = tmp_path / "big-state"
@@ -501,15 +563,42 @@ def test_read_guest_reach_connection_parsing_validation_and_reexports(tmp_path: 
         reach_bridge.read_guest_reach_connection(engine, "inst-1", state_dir=str(tmp_path / "absent"))
     assert missing_err.value.code == "reach-connection-unavailable"
 
-    # Malformed JSON or missing/empty token/device_id fails closed.
+    # Guest stderr with control chars / excessive length is sanitized and capped at 256 printable ASCII chars.
+    class NoisyStderrEngine:
+        def execute(self, identity: str, _argv: list[str], _timeout: float) -> ExecutionResult:
+            noisy = "\x1b[31mboom\x00\n\t" + ("A" * 400)
+            return ExecutionResult(instance_id=identity, exit_code=1, stdout="", stderr=noisy)
+
+    with pytest.raises(SandboxComputerError) as stderr_err:
+        reach_bridge.read_guest_reach_connection(NoisyStderrEngine(), "inst-1", state_dir=str(state_dir))
+    assert stderr_err.value.code == "reach-connection-unavailable"
+    sanitized_stderr = stderr_err.value.details["stderr"]
+    assert isinstance(sanitized_stderr, str)
+    assert len(sanitized_stderr) <= 256
+    assert all(32 <= ord(ch) < 127 for ch in sanitized_stderr)
+    assert "\x1b" not in stderr_err.value.message
+    assert "\x00" not in stderr_err.value.message
+
+    # Malformed JSON, deeply nested JSON (RecursionError), or invalid/control/oversized fields fail closed.
+    deep_nested = ("[" * 5000) + ("]" * 5000)
     for bad_content in (
         "not-json",
         "[]",
+        deep_nested,
         json.dumps({"token": "tok"}),
         json.dumps({"device_id": "dev"}),
         json.dumps({"token": "   ", "device_id": "dev"}),
         json.dumps({"token": "tok", "device_id": ""}),
         json.dumps({"token": 123, "device_id": "dev"}),
+        json.dumps({"token": "a" * 513, "device_id": "dev"}),
+        json.dumps({"token": "tok", "device_id": "b" * 513}),
+        json.dumps({"token": "tok\nHeader: evil", "device_id": "dev"}),
+        json.dumps({"token": "tok", "device_id": "dev\x00"}),
+        json.dumps({"token": "tok", "device_id": "dev\u00e9"}),
+        json.dumps({"token": "tok", "device_id": "dev", "access_mode": ""}),
+        json.dumps({"token": "tok", "device_id": "dev", "access_mode": "bad\x1bmode"}),
+        json.dumps({"token": "tok", "device_id": "dev", "access_mode": "x" * 513}),
+        json.dumps({"token": "tok", "device_id": "dev", "access_mode": 42}),
     ):
         conn_file.write_text(bad_content, encoding="utf-8")
         with pytest.raises(SandboxComputerError) as invalid_err:
@@ -564,9 +653,10 @@ def test_qmp_sync_guest_drains_stale_qga_replies_before_exec() -> None:
         thread.start()
         try:
             with qmp.QMP(sock_path, timeout=2.0, guest_agent=True) as agent:
-                for bad_id in (0, -5, True, "123"):
+                bad_sync_ids: tuple[Any, ...] = (0, -5, True, "123")
+                for bad_id in bad_sync_ids:
                     with pytest.raises(ValueError, match="sync_id"):
-                        agent.sync_guest(bad_id)  # type: ignore[arg-type]
+                        agent.sync_guest(bad_id)
                 agent.sync_guest(987654)
             with qmp.QMP(sock_path, timeout=2.0, guest_agent=True) as agent:
                 result = agent.call("guest-exec", {"path": "/bin/true"})
@@ -574,3 +664,196 @@ def test_qmp_sync_guest_drains_stale_qga_replies_before_exec() -> None:
         finally:
             thread.join(timeout=5.0)
         assert not errors, f"Fake QGA server failed: {errors}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="AF_UNIX guest-agent sync test")
+def test_qmp_sync_guest_enforces_deadline_byte_cap_strict_int_and_random_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with tempfile.TemporaryDirectory(prefix="sc-qga2-", dir="/tmp") as raw_dir:
+        # 1. Overall deadline stops slow-trickle bytes even when each byte arrives before per-call timeout.
+        trickle_path = Path(raw_dir) / "trickle.sock"
+        trickle_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        trickle_srv.bind(str(trickle_path))
+        trickle_srv.listen(1)
+        trickle_srv.settimeout(5.0)
+        stop_trickle = threading.Event()
+
+        def serve_trickle() -> None:
+            try:
+                conn, _ = trickle_srv.accept()
+                with conn:
+                    conn.makefile("rb").readline()
+                    while not stop_trickle.is_set():
+                        try:
+                            conn.sendall(b"x")
+                        except OSError:
+                            break
+                        stop_trickle.wait(0.04)
+            finally:
+                trickle_srv.close()
+
+        t_trickle = threading.Thread(target=serve_trickle, daemon=True)
+        t_trickle.start()
+        try:
+            started = time.monotonic()
+            with qmp.QMP(trickle_path, timeout=2.0, guest_agent=True) as agent:
+                with pytest.raises(SandboxComputerError) as err:
+                    agent.sync_guest(4242, timeout=0.25)
+                assert err.value.code == "uncertain-provider-effect"
+            elapsed = time.monotonic() - started
+            assert elapsed < 1.0, f"sync_guest did not enforce overall deadline (elapsed={elapsed:.2f}s)"
+        finally:
+            stop_trickle.set()
+            t_trickle.join(timeout=3.0)
+
+        # 2. Strict int match rejects True and float (1.0) when sync_id == 1.
+        type_path = Path(raw_dir) / "type.sock"
+        type_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        type_srv.bind(str(type_path))
+        type_srv.listen(1)
+        type_srv.settimeout(5.0)
+
+        def serve_wrong_types() -> None:
+            try:
+                conn, _ = type_srv.accept()
+                with conn:
+                    conn.makefile("rb").readline()
+                    conn.sendall(b'{"return": true}\n{"return": 1.0}\n')
+            finally:
+                type_srv.close()
+
+        t_types = threading.Thread(target=serve_wrong_types, daemon=True)
+        t_types.start()
+        try:
+            with qmp.QMP(type_path, timeout=1.0, guest_agent=True) as agent:
+                with pytest.raises(SandboxComputerError) as err:
+                    agent.sync_guest(1, timeout=0.5)
+                assert err.value.code == "uncertain-provider-effect"
+        finally:
+            t_types.join(timeout=3.0)
+
+        # 3. Aggregate byte budget stops oversized stale chatter.
+        budget_path = Path(raw_dir) / "budget.sock"
+        budget_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        budget_srv.bind(str(budget_path))
+        budget_srv.listen(1)
+        budget_srv.settimeout(5.0)
+
+        def serve_oversized() -> None:
+            try:
+                conn, _ = budget_srv.accept()
+                with conn:
+                    conn.makefile("rb").readline()
+                    conn.sendall((b'{"return": "stale"}\n') * 10)
+            except OSError:
+                pass
+            finally:
+                budget_srv.close()
+
+        t_budget = threading.Thread(target=serve_oversized, daemon=True)
+        t_budget.start()
+        try:
+            with qmp.QMP(budget_path, timeout=1.0, guest_agent=True) as agent:
+                with pytest.raises(SandboxComputerError) as err:
+                    agent.sync_guest(77, timeout=1.0, max_bytes=64)
+                assert err.value.code == "uncertain-provider-effect"
+                assert "byte budget" in err.value.message
+        finally:
+            t_budget.join(timeout=3.0)
+
+    # 4. QemuEngine.wait_agent generates distinct random positive 63-bit sync IDs across attempts.
+    state = tmp_path / "wait-agent-state"
+    state.mkdir(mode=0o700)
+    engine = qemu.QemuEngine(state)
+    seen_ids: list[int] = []
+
+    class RecordingQMP:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> RecordingQMP:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            pass
+
+        def sync_guest(self, sync_id: int, *, timeout: float | None = None) -> None:
+            seen_ids.append(sync_id)
+            if len(seen_ids) < 3:
+                raise SandboxComputerError("uncertain-provider-effect", "retry", "retry")
+
+    monkeypatch.setattr(qemu, "QMP", RecordingQMP)
+    monkeypatch.setattr(qemu.time, "sleep", lambda _s: None)
+    try:
+        engine.wait_agent("inst-rand", timeout=5.0)
+        assert len(seen_ids) == 3
+        assert len(set(seen_ids)) == 3
+        assert all(type(sid) is int and 1 <= sid < (1 << 62) for sid in seen_ids)
+    finally:
+        engine.sockets.rmdir()
+
+
+@pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX recovery tests")
+def test_recovery_resolves_reach_channel_from_saved_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = tmp_path / "recovery-state"
+    kernel = tmp_path / "vmlinuz"
+    kernel.write_bytes(b"kernel")
+    fake_bin = tmp_path / "qemu-bin"
+    fake_bin.write_bytes(b"qemu-binary")
+
+    class FakeQemuEngine:
+        def __init__(self, _root: Path) -> None:
+            pass
+
+        def clone(
+            self, _src: Path | None, destination: Path, _size_gb: int, *, architecture: str | None = None
+        ) -> None:
+            destination.write_bytes(b"qcow2")
+
+        def status(self, _identity: str) -> str:
+            return "unreachable"
+
+        def binary(self, _spec: BootSpec, _directory: Path | None = None) -> str:
+            return str(fake_bin)
+
+    monkeypatch.setattr(lifecycle, "QemuEngine", FakeQemuEngine)
+    monkeypatch.setattr(lifecycle, "_process_alive", lambda *_a: False)
+
+    # Baseline has reach_channel=False, while saved-state receipts recorded reach_channel=True.
+    plain_spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="24.04",
+        fidelity="prepared",
+        source_url="test",
+        kernel=kernel,
+        guest_agent=True,
+        reach_channel=False,
+    )
+    baseline = lib.baseline_import("rec-base", plain_spec, state)
+
+    # 1. Reconcile a suspended session.bin + session.json carrying reach_channel=True.
+    inst1 = lib.acquire("rec-base", "op-rec-1", "owner", state_root=state, start=False)
+    store = Store(state)
+    dir1 = store.directory(inst1.id)
+    (dir1 / "session.partial").write_bytes(b"saved-ram-1")
+    saved_state.seal(dir1, str(fake_bin), baseline.spec, reach_channel=True)
+    (dir1 / "session.partial").replace(dir1 / "session.bin")
+
+    report1 = recovery.recover(inst1.id, "owner", generation=inst1.generation, resolution="reconcile", state_root=state)
+    assert report1.instance.state == "suspended"
+
+    # 2. Finalize-suspend with session.partial + session.json.new carrying reach_channel=True.
+    inst2 = lib.acquire("rec-base", "op-rec-2", "owner", state_root=state, start=False)
+    dir2 = store.directory(inst2.id)
+    (dir2 / "session.partial").write_bytes(b"saved-ram-2")
+    saved_state.seal(dir2, str(fake_bin), baseline.spec, reach_channel=True)
+    (dir2 / "session.json").replace(dir2 / "session.json.new")
+
+    report2 = recovery.recover(
+        inst2.id, "owner", generation=inst2.generation, resolution="finalize-suspend", state_root=state
+    )
+    assert report2.instance.state == "suspended"
+    assert (dir2 / "session.bin").exists()
+    assert (dir2 / "session.json").exists()

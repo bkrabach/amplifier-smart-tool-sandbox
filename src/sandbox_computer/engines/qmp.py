@@ -3,7 +3,9 @@
 import array
 import base64
 import binascii
+from contextlib import suppress
 import json
+import math
 from pathlib import Path
 import socket
 import time
@@ -54,37 +56,85 @@ class QMP:
             raise ValueError("Control response is not a JSON object")
         return value
 
-    def sync_guest(self, sync_id: int, *, max_stale_lines: int = 256) -> None:
+    def sync_guest(
+        self,
+        sync_id: int,
+        *,
+        timeout: float | None = None,
+        max_stale_lines: int = 256,
+        max_bytes: int = 65536,
+    ) -> None:
         """Synchronize a QEMU guest-agent stream using ``guest-sync`` to drain stale queued replies."""
         if type(sync_id) is not int or sync_id <= 0:
             raise ValueError(f"sync_id must be a positive integer; got {sync_id!r}")
-        message = json.dumps({"execute": "guest-sync", "arguments": {"id": sync_id}}) + "\n"
+        if timeout is not None and (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError(f"timeout must be a positive finite number; got {timeout!r}")
+        if type(max_stale_lines) is not int or max_stale_lines < 1:
+            raise ValueError(f"max_stale_lines must be a positive integer; got {max_stale_lines!r}")
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError(f"max_bytes must be a positive integer; got {max_bytes!r}")
+
+        original_timeout = self.socket.gettimeout()
+        effective_timeout = (
+            float(timeout)
+            if timeout is not None
+            else (original_timeout if original_timeout is not None and original_timeout > 0 else 10.0)
+        )
+        deadline = time.monotonic() + effective_timeout
+        message = (json.dumps({"execute": "guest-sync", "arguments": {"id": sync_id}}) + "\n").encode()
         try:
-            self.socket.sendall(message.encode())
-            timeout = self.socket.gettimeout()
-            deadline = time.monotonic() + (timeout if timeout is not None and timeout > 0 else 10.0)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("No matching guest-sync response before the deadline")
+            self.socket.settimeout(max(0.01, remaining))
+            self.socket.sendall(message)
+            buffer = bytearray()
+            total_bytes = 0
             seen = 0
-            while time.monotonic() < deadline and seen < max_stale_lines:
-                assert self.stream is not None
-                line = self.stream.readline(16 * 1024 * 1024)
-                if not line:
+            while True:
+                while b"\n" in buffer:
+                    nl_idx = buffer.index(b"\n")
+                    line = bytes(buffer[: nl_idx + 1])
+                    del buffer[: nl_idx + 1]
+                    seen += 1
+                    try:
+                        reply = json.loads(line)
+                    except (ValueError, RecursionError):
+                        reply = None
+                    if isinstance(reply, dict):
+                        ret = reply.get("return")
+                        if isinstance(ret, int) and not isinstance(ret, bool) and ret == sync_id:
+                            return
+                    if seen >= max_stale_lines:
+                        raise ValueError(f"Exceeded max_stale_lines ({max_stale_lines}) while draining guest-sync")
+                if total_bytes >= max_bytes:
+                    raise ValueError(f"guest-sync response exceeded {max_bytes} byte budget")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("No matching guest-sync response before the deadline")
+                self.socket.settimeout(max(0.01, remaining))
+                chunk_limit = min(4096, max_bytes - total_bytes + 1)
+                chunk = self.socket.recv(chunk_limit)
+                if not chunk:
                     raise OSError("Engine closed the control channel")
-                if not line.endswith(b"\n"):
-                    raise ValueError("Control response exceeds its size limit")
-                seen += 1
-                try:
-                    reply = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(reply, dict) and reply.get("return") == sync_id:
-                    return
-            raise TimeoutError("No matching guest-sync response before the deadline")
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise ValueError(f"guest-sync response exceeded {max_bytes} byte budget")
+                buffer.extend(chunk)
         except (OSError, ValueError) as error:
             raise SandboxComputerError(
                 "uncertain-provider-effect",
                 f"guest-sync did not return a reliable acknowledgement: {error}",
                 "Inspect and reconcile the instance before retrying the operation.",
             ) from error
+        finally:
+            with suppress(OSError):
+                self.socket.settimeout(original_timeout)
 
     def call(self, execute: str, arguments: dict[str, Any] | None = None, fd: int | None = None) -> Any:
         message = json.dumps({"execute": execute, **({"arguments": arguments} if arguments is not None else {})}) + "\n"

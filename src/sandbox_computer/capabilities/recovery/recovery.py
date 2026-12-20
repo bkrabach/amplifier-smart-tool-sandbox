@@ -219,7 +219,7 @@ def recover(
                 engine.binary(baseline.spec, directory),
                 baseline.spec,
                 partial=True,
-                reach_channel=baseline.spec.reach_channel,
+                reach_channel=lifecycle._resolve_saved_reach_channel(baseline.spec, directory, partial=True),
             )
             if actual == "postmigrate":
                 if receipt is None:
@@ -377,7 +377,7 @@ def recover(
                     directory,
                     engine.binary(baseline.spec, directory),
                     baseline.spec,
-                    reach_channel=baseline.spec.reach_channel,
+                    reach_channel=lifecycle._resolve_saved_reach_channel(baseline.spec, directory),
                 )
             value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
         elif value.pending_action == "resume":

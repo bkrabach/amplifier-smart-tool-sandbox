@@ -38,6 +38,8 @@ PREVIEW_PORT_NAME = "org.amplifier.preview"
 ALLOWED_POLICIES = ("none", "internet-only")
 MAX_HEALTH_RESPONSE_BYTES = 65536
 MAX_CONNECTION_FILE_BYTES = 65536
+MAX_CONNECTION_FIELD_CHARS = 512
+_MAX_GUEST_DETAIL_CHARS = 256
 DEFAULT_HEALTH_TIMEOUT = 60.0
 DEFAULT_HEALTH_POLL_INTERVAL = 0.5
 DEFAULT_CONNECTION_READ_TIMEOUT = 15.0
@@ -51,7 +53,22 @@ _SAFE_PLAYWRIGHT_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
 _ALLOWED_PLAYWRIGHT_ROOTS = (
     PurePosixPath("/opt"),
     PurePosixPath("/usr/local"),
-    PurePosixPath("/var/lib"),
+)
+_RESERVED_PLAYWRIGHT_DIRS = frozenset(
+    {
+        PurePosixPath("/usr/local/etc"),
+        PurePosixPath("/usr/local/games"),
+        PurePosixPath("/usr/local/include"),
+        PurePosixPath("/usr/local/lib"),
+        PurePosixPath("/usr/local/man"),
+        PurePosixPath("/usr/local/share"),
+        PurePosixPath("/usr/local/src"),
+    }
+)
+_RESERVED_PLAYWRIGHT_PREFIXES = (
+    PurePosixPath("/usr/local/bin"),
+    PurePosixPath("/usr/local/sbin"),
+    PurePosixPath(DEFAULT_GUEST_LIB_DIR),
 )
 _READ_CONNECTION_PYTHON = (
     "import os, stat, sys\n"
@@ -630,13 +647,33 @@ def _validate_state_dir_for_connection(state_dir: str) -> str:
     return normalized
 
 
+def _sanitize_guest_detail(text: str, *, max_chars: int = _MAX_GUEST_DETAIL_CHARS) -> str:
+    cleaned = "".join(ch if (32 <= ord(ch) < 127) else " " for ch in text)
+    return " ".join(cleaned.split())[:max_chars]
+
+
+def _validate_connection_field(value: object, field: str, connection_path: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not (1 <= len(value) <= MAX_CONNECTION_FIELD_CHARS)
+        or not value.strip()
+        or any(ord(ch) < 32 or ord(ch) >= 127 for ch in value)
+    ):
+        raise SandboxComputerError(
+            "invalid-reach-connection",
+            f"Guest Reach connection file {connection_path} has an invalid {field!r} value.",
+            "Inspect amplifier-reach.service state inside the guest.",
+        )
+    return value
+
+
 def read_guest_reach_connection(
     engine: Any,
     identity: str,
     *,
     state_dir: str = DEFAULT_REACH_STATE_DIR,
     timeout: float = DEFAULT_CONNECTION_READ_TIMEOUT,
-) -> dict[str, object]:
+) -> dict[str, str]:
     """Read and validate ``<state_dir>/local-connection.json`` from a running guest via QGA ``execute``."""
     if not isinstance(identity, str) or not identity:
         raise ValueError(f"identity must be a non-empty string; got {identity!r}")
@@ -649,18 +686,21 @@ def read_guest_reach_connection(
         validated_timeout,
     )
     if result.timed_out or result.exit_code != 0:
-        detail = result.stderr.strip()[:200]
+        detail = _sanitize_guest_detail(result.stderr, max_chars=_MAX_GUEST_DETAIL_CHARS)
         suffix = f" ({detail})" if detail else ""
+        details: dict[str, object] = {
+            "instance_id": identity,
+            "state_dir": normalized_state_dir,
+            "exit_code": result.exit_code,
+            "timed_out": result.timed_out,
+        }
+        if detail:
+            details["stderr"] = detail
         raise SandboxComputerError(
             "reach-connection-unavailable",
             f"Could not read guest Reach connection file {connection_path} (exit_code={result.exit_code}){suffix}.",
             "Ensure amplifier-reach.service is running inside the guest and has created local-connection.json.",
-            details={
-                "instance_id": identity,
-                "state_dir": normalized_state_dir,
-                "exit_code": result.exit_code,
-                "timed_out": result.timed_out,
-            },
+            details=details,
         )
     raw = result.stdout.encode("utf-8")
     if len(raw) > MAX_CONNECTION_FILE_BYTES:
@@ -671,7 +711,7 @@ def read_guest_reach_connection(
         )
     try:
         payload = json.loads(result.stdout)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise SandboxComputerError(
             "invalid-reach-connection",
             f"Guest Reach connection file {connection_path} is not valid JSON.",
@@ -683,15 +723,15 @@ def read_guest_reach_connection(
             f"Guest Reach connection file {connection_path} must contain a JSON object.",
             "Inspect amplifier-reach.service state inside the guest.",
         )
-    for field in ("token", "device_id"):
-        value = payload.get(field)
-        if not isinstance(value, str) or not value.strip():
-            raise SandboxComputerError(
-                "invalid-reach-connection",
-                f"Guest Reach connection file {connection_path} is missing a non-empty {field!r} string.",
-                "Inspect amplifier-reach.service state inside the guest.",
-            )
-    return dict(payload)
+    validated: dict[str, str] = {
+        "token": _validate_connection_field(payload.get("token"), "token", connection_path),
+        "device_id": _validate_connection_field(payload.get("device_id"), "device_id", connection_path),
+    }
+    if payload.get("access_mode") is not None:
+        validated["access_mode"] = _validate_connection_field(
+            payload.get("access_mode"), "access_mode", connection_path
+        )
+    return validated
 
 
 def _validate_policy(policy: str) -> str:
@@ -720,16 +760,23 @@ def _validate_playwright_browsers_path(value: str) -> str:
         or "//" in value
     ):
         raise ValueError(
-            f"Invalid playwright_browsers_path (must be a clean absolute POSIX path under /opt, /usr/local, or /var/lib): {value!r}"
+            f"Invalid playwright_browsers_path (must be a clean absolute POSIX path under /opt or /usr/local): {value!r}"
         )
     normalized = value.rstrip("/")
     if not normalized or any(part in (".", "..") for part in normalized.split("/")[1:]):
         raise ValueError(f"Invalid playwright_browsers_path (dot segments or root are not allowed): {value!r}")
     candidate = PurePosixPath(normalized)
     if not any(candidate != root and candidate.is_relative_to(root) for root in _ALLOWED_PLAYWRIGHT_ROOTS):
+        raise ValueError(f"Invalid playwright_browsers_path (must be strictly beneath /opt or /usr/local): {value!r}")
+    if candidate in _RESERVED_PLAYWRIGHT_DIRS:
         raise ValueError(
-            f"Invalid playwright_browsers_path (must be strictly beneath /opt, /usr/local, or /var/lib): {value!r}"
+            f"Invalid playwright_browsers_path (cannot target reserved directory {normalized!r}): {value!r}"
         )
+    for reserved in _RESERVED_PLAYWRIGHT_PREFIXES:
+        if candidate == reserved or candidate.is_relative_to(reserved) or reserved.is_relative_to(candidate):
+            raise ValueError(
+                f"Invalid playwright_browsers_path (cannot overlap reserved directory {str(reserved)!r}): {value!r}"
+            )
     return normalized
 
 
