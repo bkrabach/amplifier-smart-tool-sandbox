@@ -561,10 +561,13 @@ class QemuEngine:
 
     def wait_agent(self, identity: str, timeout: float = 60) -> None:
         deadline = time.monotonic() + timeout
+        attempt = 0
         while time.monotonic() < deadline:
+            attempt += 1
+            sync_id = (os.getpid() << 16) + attempt
             try:
                 with QMP(self.socket(identity, "agent"), timeout=1, guest_agent=True) as agent:
-                    agent.call("guest-ping")
+                    agent.sync_guest(sync_id)
                 return
             except SandboxComputerError:
                 time.sleep(0.3)

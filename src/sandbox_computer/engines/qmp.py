@@ -54,6 +54,38 @@ class QMP:
             raise ValueError("Control response is not a JSON object")
         return value
 
+    def sync_guest(self, sync_id: int, *, max_stale_lines: int = 256) -> None:
+        """Synchronize a QEMU guest-agent stream using ``guest-sync`` to drain stale queued replies."""
+        if type(sync_id) is not int or sync_id <= 0:
+            raise ValueError(f"sync_id must be a positive integer; got {sync_id!r}")
+        message = json.dumps({"execute": "guest-sync", "arguments": {"id": sync_id}}) + "\n"
+        try:
+            self.socket.sendall(message.encode())
+            timeout = self.socket.gettimeout()
+            deadline = time.monotonic() + (timeout if timeout is not None and timeout > 0 else 10.0)
+            seen = 0
+            while time.monotonic() < deadline and seen < max_stale_lines:
+                assert self.stream is not None
+                line = self.stream.readline(16 * 1024 * 1024)
+                if not line:
+                    raise OSError("Engine closed the control channel")
+                if not line.endswith(b"\n"):
+                    raise ValueError("Control response exceeds its size limit")
+                seen += 1
+                try:
+                    reply = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(reply, dict) and reply.get("return") == sync_id:
+                    return
+            raise TimeoutError("No matching guest-sync response before the deadline")
+        except (OSError, ValueError) as error:
+            raise SandboxComputerError(
+                "uncertain-provider-effect",
+                f"guest-sync did not return a reliable acknowledgement: {error}",
+                "Inspect and reconcile the instance before retrying the operation.",
+            ) from error
+
     def call(self, execute: str, arguments: dict[str, Any] | None = None, fd: int | None = None) -> Any:
         message = json.dumps({"execute": execute, **({"arguments": arguments} if arguments is not None else {})}) + "\n"
         try:

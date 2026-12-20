@@ -8,8 +8,11 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
+import threading
 from typing import Any
 
 import pytest
@@ -18,7 +21,7 @@ import yaml
 from sandbox_computer import lib
 from sandbox_computer.capabilities.lifecycle import lifecycle
 from sandbox_computer.capabilities.sources import ubuntu_command, ubuntu_reach
-from sandbox_computer.engines import qemu, qemu_tools, reach_bridge, saved_state
+from sandbox_computer.engines import qemu, qemu_tools, qmp, reach_bridge, saved_state
 from sandbox_computer.runtime.models import BootSpec, ExecutionResult
 from sandbox_computer.runtime.store import Store
 from sandbox_computer.schemas import SandboxComputerError
@@ -371,8 +374,14 @@ def test_qemu_engine_start_defaults_reach_channel_from_boot_spec(
 def test_chromium_provision_script_generation_validation_and_shell_syntax() -> None:
     script = ubuntu_reach.chromium_provision_script()
     assert script.startswith("#!/bin/sh\nset -eu\n")
-    assert "Acquire::http::Proxy" in script
-    assert "Acquire::https::Proxy" in script
+    assert (
+        "Acquire::http::Proxy=socks5h://127.0.0.1:1080" in script
+        or "Acquire::http::Proxy='socks5h://127.0.0.1:1080'" in script
+    )
+    assert (
+        "Acquire::https::Proxy=socks5h://127.0.0.1:1080" in script
+        or "Acquire::https::Proxy='socks5h://127.0.0.1:1080'" in script
+    )
     assert "HTTP_PROXY=http://127.0.0.1:1080" in script or "HTTP_PROXY='http://127.0.0.1:1080'" in script
     assert "HTTPS_PROXY=http://127.0.0.1:1080" in script or "HTTPS_PROXY='http://127.0.0.1:1080'" in script
     assert "DEBIAN_FRONTEND=noninteractive" in script
@@ -381,6 +390,8 @@ def test_chromium_provision_script_generation_validation_and_shell_syntax() -> N
         or "PLAYWRIGHT_BROWSERS_PATH='/opt/ms-playwright'" in script
     )
     assert "_internal/playwright/driver" in script
+    assert "libatomic1" in script
+    assert script.index("libatomic1") < script.index("install-deps chromium")
     assert "install-deps chromium" in script
     assert "install chromium" in script
     assert "setup browser" in script
@@ -512,3 +523,54 @@ def test_read_guest_reach_connection_parsing_validation_and_reexports(tmp_path: 
         reach_bridge.read_guest_reach_connection(engine, "inst-1", state_dir="/var/lib/../etc")
     with pytest.raises(ValueError, match="timeout"):
         reach_bridge.read_guest_reach_connection(engine, "inst-1", timeout=0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="AF_UNIX guest-agent sync test")
+def test_qmp_sync_guest_drains_stale_qga_replies_before_exec() -> None:
+    # Keep Unix socket path short for macOS 104-byte sun_path limit.
+    with tempfile.TemporaryDirectory(prefix="sc-qga-", dir="/tmp") as raw_dir:
+        sock_path = Path(raw_dir) / "qga.sock"
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(sock_path))
+        server.listen(2)
+        server.settimeout(5.0)
+        errors: list[BaseException] = []
+
+        def serve() -> None:
+            try:
+                # First connection: wait_agent / sync_guest sees stale buffered replies before matching sync_id.
+                conn, _ = server.accept()
+                with conn:
+                    line = conn.makefile("rb").readline()
+                    req = json.loads(line)
+                    assert req["execute"] == "guest-sync"
+                    sync_id = req["arguments"]["id"]
+                    conn.sendall(
+                        b'{"return": {}}\n{"return": 12345}\n' + json.dumps({"return": sync_id}).encode() + b"\n"
+                    )
+                # Second connection: subsequent guest-exec receives a clean, synchronized reply.
+                conn2, _ = server.accept()
+                with conn2:
+                    line2 = conn2.makefile("rb").readline()
+                    req2 = json.loads(line2)
+                    assert req2["execute"] == "guest-exec"
+                    conn2.sendall(b'{"return": {"pid": 42}}\n')
+            except BaseException as exc:  # pragma: no cover - diagnostic sink
+                errors.append(exc)
+            finally:
+                server.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            with qmp.QMP(sock_path, timeout=2.0, guest_agent=True) as agent:
+                for bad_id in (0, -5, True, "123"):
+                    with pytest.raises(ValueError, match="sync_id"):
+                        agent.sync_guest(bad_id)  # type: ignore[arg-type]
+                agent.sync_guest(987654)
+            with qmp.QMP(sock_path, timeout=2.0, guest_agent=True) as agent:
+                result = agent.call("guest-exec", {"path": "/bin/true"})
+                assert result == {"pid": 42}
+        finally:
+            thread.join(timeout=5.0)
+        assert not errors, f"Fake QGA server failed: {errors}"

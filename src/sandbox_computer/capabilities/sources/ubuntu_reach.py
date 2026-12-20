@@ -44,6 +44,7 @@ _MIN_MEMORY_MB = 512
 _MAX_MEMORY_MB = 65536
 _HTTP_LOOPBACK_PROXY_RE = re.compile(r"^http://127\.0\.0\.1:([1-9][0-9]{0,4})$")
 _UBUNTU_2404_CHROMIUM_DEPS: tuple[str, ...] = (
+    "libatomic1",
     "libnss3",
     "libnspr4",
     "libatk1.0-0t64",
@@ -708,11 +709,14 @@ def chromium_provision_script(
     if _paths_overlap(validated_browsers, DEFAULT_STAGE_DIR) or _paths_overlap(DEFAULT_STAGE_DIR, validated_browsers):
         raise ValueError(f"browsers_path {validated_browsers!r} cannot overlap staging dir {DEFAULT_STAGE_DIR!r}")
     validated_proxy = _validate_http_loopback_proxy_url(proxy_url)
+    proxy_port = validated_proxy.rsplit(":", 1)[1]
+    apt_proxy_url = f"socks5h://127.0.0.1:{proxy_port}"
 
     bin_q = shlex.quote(validated_bin)
     browsers_q = shlex.quote(validated_browsers)
     proxy_q = shlex.quote(validated_proxy)
-    apt_proxy_opts = f"-o Acquire::http::Proxy={proxy_q} -o Acquire::https::Proxy={proxy_q}"
+    apt_proxy_q = shlex.quote(apt_proxy_url)
+    apt_proxy_opts = f"-o Acquire::http::Proxy={apt_proxy_q} -o Acquire::https::Proxy={apt_proxy_q}"
     fallback_pkgs = " ".join(_UBUNTU_2404_CHROMIUM_DEPS)
     lines = [
         "#!/bin/sh",
@@ -727,7 +731,7 @@ def chromium_provision_script(
         f"  printf 'amplifier-reach: executable not found: %s\\n' {bin_q} >&2",
         "  exit 1",
         "fi",
-        f'printf \'Acquire::http::Proxy "%s";\\nAcquire::https::Proxy "%s";\\n\' {proxy_q} {proxy_q} > "$apt_proxy_conf"',
+        f'printf \'Acquire::http::Proxy "%s";\\nAcquire::https::Proxy "%s";\\n\' {apt_proxy_q} {apt_proxy_q} > "$apt_proxy_conf"',
         "export DEBIAN_FRONTEND=noninteractive",
         f"export HTTP_PROXY={proxy_q}",
         f"export HTTPS_PROXY={proxy_q}",
@@ -751,6 +755,7 @@ def chromium_provision_script(
         "done",
         f"apt-get {apt_proxy_opts} update",
         'if [ -n "$pw_node" ] && [ -n "$pw_cli" ]; then',
+        f"  apt-get {apt_proxy_opts} install -y --no-install-recommends libatomic1",
         '  "$pw_node" "$pw_cli" install-deps chromium',
         '  "$pw_node" "$pw_cli" install chromium',
         "else",
