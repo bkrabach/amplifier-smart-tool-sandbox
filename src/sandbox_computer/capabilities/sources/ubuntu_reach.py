@@ -34,10 +34,38 @@ DEFAULT_INSTALL_DIR = "/opt/amplifier-reach"
 DEFAULT_ARCHIVE_EXECUTABLE = "amplifier-reach/amplifier-reach"
 DEFAULT_ARCHIVE_DIR = "/var/lib/sandbox-computer"
 DEFAULT_STAGE_DIR = "/var/lib/amplifier-reach-stage"
+DEFAULT_PLAYWRIGHT_BROWSERS_PATH = "/opt/ms-playwright"
+DEFAULT_PROVISION_HTTP_PROXY_URL = "http://127.0.0.1:1080"
 REACH_SEED_FORMAT = 1
 SEED_ARCHIVE_DIR = "reach"
 NOCLOUD_SEED_DIR = "/var/lib/cloud/seed/nocloud"
 CIDATA_DEVICE = "/dev/disk/by-label/CIDATA"
+_MIN_MEMORY_MB = 512
+_MAX_MEMORY_MB = 65536
+_HTTP_LOOPBACK_PROXY_RE = re.compile(r"^http://127\.0\.0\.1:([1-9][0-9]{0,4})$")
+_UBUNTU_2404_CHROMIUM_DEPS: tuple[str, ...] = (
+    "libnss3",
+    "libnspr4",
+    "libatk1.0-0t64",
+    "libatk-bridge2.0-0t64",
+    "libcups2t64",
+    "libdrm2",
+    "libxkbcommon0",
+    "libxcomposite1",
+    "libxdamage1",
+    "libxfixes3",
+    "libxrandr2",
+    "libgbm1",
+    "libasound2t64",
+    "libpango-1.0-0",
+    "libcairo2",
+    "libatspi2.0-0t64",
+    "fonts-liberation",
+)
+
+open_reach_bridge = reach_bridge.open_reach_bridge
+read_guest_reach_connection = reach_bridge.read_guest_reach_connection
+wait_for_reach_health = reach_bridge.wait_for_reach_health
 REACH_ARCHIVE_FILENAMES: dict[str, str] = {
     "arm64": "amplifier-reach-linux-aarch64.tar.gz",
     "x86_64": "amplifier-reach-linux-x86_64.tar.gz",
@@ -118,6 +146,8 @@ __all__ = [
     "DEFAULT_ARCHIVE_DIR",
     "DEFAULT_ARCHIVE_EXECUTABLE",
     "DEFAULT_INSTALL_DIR",
+    "DEFAULT_PLAYWRIGHT_BROWSERS_PATH",
+    "DEFAULT_PROVISION_HTTP_PROXY_URL",
     "DEFAULT_STAGE_DIR",
     "FILE_OWNER",
     "NOCLOUD_SEED_DIR",
@@ -130,11 +160,15 @@ __all__ = [
     "ReachArchiveSpec",
     "boot_spec",
     "build_reach_seed_iso",
+    "chromium_provision_script",
+    "open_reach_bridge",
     "reach_archive_filename",
     "reach_archive_install_script",
+    "reach_guest_files",
     "reach_provision_script",
     "reach_runcmd",
     "reach_write_files",
+    "read_guest_reach_connection",
     "render_reach_cloud_config",
     "seed_archive_key",
     "seed_files",
@@ -143,6 +177,7 @@ __all__ = [
     "validate_guest_abs_path",
     "validate_sha256",
     "verify_reach_archive",
+    "wait_for_reach_health",
 ]
 
 
@@ -650,7 +685,91 @@ def _validate_proxy_url(proxy_url: str) -> str:
     return reach_bridge._validate_loopback_proxy_url(proxy_url)
 
 
-def reach_write_files(
+def _validate_http_loopback_proxy_url(proxy_url: str) -> str:
+    if not isinstance(proxy_url, str):
+        raise ValueError(f"Invalid loopback HTTP proxy URL: {proxy_url!r}")
+    match = _HTTP_LOOPBACK_PROXY_RE.fullmatch(proxy_url)
+    if not match or not (1 <= int(match.group(1)) <= 65535):
+        raise ValueError(
+            f"Provisioning proxy URL must be a credential-free http://127.0.0.1:<port> URL; got {proxy_url!r}"
+        )
+    return proxy_url
+
+
+def chromium_provision_script(
+    *,
+    reach_bin: str = reach_bridge.DEFAULT_REACH_BINARY,
+    browsers_path: str = DEFAULT_PLAYWRIGHT_BROWSERS_PATH,
+    proxy_url: str = DEFAULT_PROVISION_HTTP_PROXY_URL,
+) -> str:
+    """Return a deterministic, fail-fast ``sh -eu`` script to provision Playwright Chromium inside a prep guest."""
+    validated_bin = validate_guest_abs_path(reach_bin, "reach_bin")
+    validated_browsers = reach_bridge._validate_playwright_browsers_path(browsers_path)
+    if _paths_overlap(validated_browsers, DEFAULT_STAGE_DIR) or _paths_overlap(DEFAULT_STAGE_DIR, validated_browsers):
+        raise ValueError(f"browsers_path {validated_browsers!r} cannot overlap staging dir {DEFAULT_STAGE_DIR!r}")
+    validated_proxy = _validate_http_loopback_proxy_url(proxy_url)
+
+    bin_q = shlex.quote(validated_bin)
+    browsers_q = shlex.quote(validated_browsers)
+    proxy_q = shlex.quote(validated_proxy)
+    apt_proxy_opts = f"-o Acquire::http::Proxy={proxy_q} -o Acquire::https::Proxy={proxy_q}"
+    fallback_pkgs = " ".join(_UBUNTU_2404_CHROMIUM_DEPS)
+    lines = [
+        "#!/bin/sh",
+        "set -eu",
+        "umask 022",
+        'apt_proxy_conf="/etc/apt/apt.conf.d/99sandbox-provision-proxy"',
+        "cleanup() {",
+        '  rm -f "$apt_proxy_conf"',
+        "}",
+        "trap cleanup EXIT",
+        f"if [ ! -e {bin_q} ]; then",
+        f"  printf 'amplifier-reach: executable not found: %s\\n' {bin_q} >&2",
+        "  exit 1",
+        "fi",
+        f'printf \'Acquire::http::Proxy "%s";\\nAcquire::https::Proxy "%s";\\n\' {proxy_q} {proxy_q} > "$apt_proxy_conf"',
+        "export DEBIAN_FRONTEND=noninteractive",
+        f"export HTTP_PROXY={proxy_q}",
+        f"export HTTPS_PROXY={proxy_q}",
+        f"export http_proxy={proxy_q}",
+        f"export https_proxy={proxy_q}",
+        "export NO_PROXY='127.0.0.1,localhost'",
+        "export no_proxy='127.0.0.1,localhost'",
+        f"export PLAYWRIGHT_BROWSERS_PATH={browsers_q}",
+        "export PLAYWRIGHT_SKIP_BROWSER_GC=1",
+        f"mkdir -p {browsers_q}",
+        f'reach_real="$(readlink -f {bin_q})"',
+        'reach_root="$(dirname "$reach_real")"',
+        'pw_node=""',
+        'pw_cli=""',
+        'for pw_dir in "$reach_root/_internal/playwright/driver" "$reach_root/playwright/driver"; do',
+        '  if [ -x "$pw_dir/node" ] && [ -f "$pw_dir/package/cli.js" ]; then',
+        '    pw_node="$pw_dir/node"',
+        '    pw_cli="$pw_dir/package/cli.js"',
+        "    break",
+        "  fi",
+        "done",
+        f"apt-get {apt_proxy_opts} update",
+        'if [ -n "$pw_node" ] && [ -n "$pw_cli" ]; then',
+        '  "$pw_node" "$pw_cli" install-deps chromium',
+        '  "$pw_node" "$pw_cli" install chromium',
+        "else",
+        f"  apt-get {apt_proxy_opts} install -y --no-install-recommends {fallback_pkgs}",
+        f"  {bin_q} setup browser",
+        "fi",
+        f"if [ ! -d {browsers_q} ]; then",
+        f"  printf 'amplifier-reach: browsers directory missing after install: %s\\n' {browsers_q} >&2",
+        "  exit 1",
+        "fi",
+        f"chmod -R a+rX {browsers_q}",
+        "apt-get clean",
+        "rm -rf /var/lib/apt/lists/*",
+        "systemctl restart amplifier-reach.service",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def reach_guest_files(
     *,
     policy: str = "none",
     port: int = reach_bridge.DEFAULT_TARGET_PORT,
@@ -662,8 +781,9 @@ def reach_write_files(
     bridge_user: str | None = None,
     proxy_url: str = reach_bridge.GUEST_PROXY_URL,
     reach_archive: ReachArchiveSpec | None = None,
-) -> list[dict[str, str]]:
-    """Return cloud-init ``write_files`` entries for the 4 guest Reach helper/unit files."""
+    playwright_browsers_path: str | None = None,
+) -> dict[str, str]:
+    """Return validated guest file paths and contents for the 4 Reach helper and systemd unit files."""
     validated_policy = _validate_policy(policy)
     _, validated_port = reach_guest.validate_target(reach_guest.DEFAULT_TARGET_HOST, port)
     validated_port_name = reach_guest.validate_port_name(port_name)
@@ -672,6 +792,18 @@ def reach_write_files(
     if _paths_overlap(validated_state, DEFAULT_STAGE_DIR) or _paths_overlap(DEFAULT_STAGE_DIR, validated_state):
         raise ValueError(f"state_dir {validated_state!r} cannot overlap staging dir {DEFAULT_STAGE_DIR!r}")
     validated_proxy = _validate_proxy_url(proxy_url)
+    validated_browsers = (
+        reach_bridge._validate_playwright_browsers_path(playwright_browsers_path)
+        if playwright_browsers_path is not None
+        else None
+    )
+    if validated_browsers is not None and (
+        _paths_overlap(validated_browsers, DEFAULT_STAGE_DIR)
+        or _paths_overlap(DEFAULT_STAGE_DIR, validated_browsers)
+        or _paths_overlap(validated_browsers, validated_state)
+        or _paths_overlap(validated_state, validated_browsers)
+    ):
+        raise ValueError(f"playwright_browsers_path {validated_browsers!r} cannot overlap state_dir or staging dir")
     if reach_archive is not None:
         if not isinstance(reach_archive, ReachArchiveSpec):
             raise ValueError(
@@ -687,6 +819,16 @@ def reach_write_files(
             raise ValueError(
                 f"lib_dir {validated_lib!r} cannot overlap install_dir {reach_archive.install_dir!r} or its staging path"
             )
+        if validated_browsers is not None and (
+            _paths_overlap(validated_browsers, reach_archive.install_dir)
+            or _paths_overlap(reach_archive.install_dir, validated_browsers)
+            or _paths_overlap(validated_browsers, staging_dir)
+            or _paths_overlap(staging_dir, validated_browsers)
+        ):
+            raise ValueError(
+                f"playwright_browsers_path {validated_browsers!r} cannot overlap install_dir "
+                f"{reach_archive.install_dir!r} or its staging path"
+            )
     raw_exec = (
         executable
         if executable is not None
@@ -694,7 +836,7 @@ def reach_write_files(
     )
     validated_exec = validate_guest_abs_path(raw_exec, "executable")
 
-    units = reach_bridge.guest_reach_units(
+    return reach_bridge.guest_reach_units(
         policy=validated_policy,
         port=validated_port,
         port_name=validated_port_name,
@@ -704,6 +846,38 @@ def reach_write_files(
         user=user,
         bridge_user=bridge_user,
         proxy_url=validated_proxy,
+        playwright_browsers_path=validated_browsers,
+    )
+
+
+def reach_write_files(
+    *,
+    policy: str = "none",
+    port: int = reach_bridge.DEFAULT_TARGET_PORT,
+    port_name: str = reach_bridge.REACH_PORT_NAME,
+    lib_dir: str = reach_bridge.DEFAULT_GUEST_LIB_DIR,
+    executable: str | None = None,
+    state_dir: str = reach_bridge.DEFAULT_REACH_STATE_DIR,
+    user: str = reach_bridge.DEFAULT_GUEST_USER,
+    bridge_user: str | None = None,
+    proxy_url: str = reach_bridge.GUEST_PROXY_URL,
+    reach_archive: ReachArchiveSpec | None = None,
+    playwright_browsers_path: str | None = None,
+) -> list[dict[str, str]]:
+    """Return cloud-init ``write_files`` entries for the 4 guest Reach helper/unit files."""
+    validated_lib = validate_guest_abs_path(lib_dir, "lib_dir")
+    units = reach_guest_files(
+        policy=policy,
+        port=port,
+        port_name=port_name,
+        lib_dir=validated_lib,
+        executable=executable,
+        state_dir=state_dir,
+        user=user,
+        bridge_user=bridge_user,
+        proxy_url=proxy_url,
+        reach_archive=reach_archive,
+        playwright_browsers_path=playwright_browsers_path,
     )
     ordered_specs = [
         (f"{validated_lib}/network_stream.py", SCRIPT_PERMISSIONS),
@@ -799,6 +973,7 @@ def render_reach_cloud_config(
     proxy_url: str = reach_bridge.GUEST_PROXY_URL,
     reach_archive: ReachArchiveSpec | None = None,
     start_services: bool | None = None,
+    playwright_browsers_path: str | None = None,
 ) -> str:
     """Render a standalone ``#cloud-config`` YAML document for guest Reach provisioning."""
     files_yaml = _render_write_files_yaml(
@@ -813,6 +988,7 @@ def render_reach_cloud_config(
             bridge_user=bridge_user,
             proxy_url=proxy_url,
             reach_archive=reach_archive,
+            playwright_browsers_path=playwright_browsers_path,
         )
     )
     runcmd_yaml = _render_runcmd_yaml(reach_runcmd(reach_archive=reach_archive, start_services=start_services))
@@ -855,6 +1031,7 @@ def seed_files(
     reach_archive: ReachArchiveSpec | None = None,
     archive_source: Path | bytes | None = None,
     start_services: bool | None = None,
+    playwright_browsers_path: str | None = None,
 ) -> dict[str, bytes]:
     """Compose opt-in Reach guest provisioning onto the offline ``ubuntu_command`` NoCloud seed."""
     # Validate all Reach inputs fail-closed before touching package seed rendering.
@@ -870,6 +1047,7 @@ def seed_files(
             bridge_user=bridge_user,
             proxy_url=proxy_url,
             reach_archive=reach_archive,
+            playwright_browsers_path=playwright_browsers_path,
         )
     )
     if reach_archive is not None and archive_source is None:
@@ -948,6 +1126,7 @@ def seed_recipe_digest(
     reach_archive: ReachArchiveSpec | None = None,
     start_services: bool | None = None,
     seed_tool: dict[str, Any] | None = None,
+    playwright_browsers_path: str | None = None,
 ) -> str:
     """Compute a deterministic SHA-256 covering the base recipe and all Reach seed inputs."""
     if not isinstance(recipe, dict):
@@ -964,6 +1143,7 @@ def seed_recipe_digest(
         bridge_user=bridge_user,
         proxy_url=proxy_url,
         reach_archive=reach_archive,
+        playwright_browsers_path=playwright_browsers_path,
     )
     archive_seed_key = seed_archive_key(reach_archive) if reach_archive is not None else None
     provision_script = reach_provision_script(
@@ -984,7 +1164,7 @@ def seed_recipe_digest(
         if reach_archive is not None
         else None
     )
-    payload = {
+    payload: dict[str, Any] = {
         "format": REACH_SEED_FORMAT,
         "base_format": ubuntu_command.SEED_FORMAT,
         "base_templates": [
@@ -1013,6 +1193,8 @@ def seed_recipe_digest(
         "write_files": entries,
         "provision_script": provision_script,
     }
+    if playwright_browsers_path is not None:
+        payload["playwright_browsers_path"] = reach_bridge._validate_playwright_browsers_path(playwright_browsers_path)
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -1091,6 +1273,7 @@ def build_reach_seed_iso(
     reach_archive: ReachArchiveSpec | None = None,
     archive_source: Path | bytes | None = None,
     start_services: bool | None = None,
+    playwright_browsers_path: str | None = None,
     staging_dir: Path | None = None,
     timeout: float = 120.0,
 ) -> dict[str, Any]:
@@ -1110,6 +1293,7 @@ def build_reach_seed_iso(
         reach_archive=reach_archive,
         start_services=start_services,
         seed_tool=seed_tool,
+        playwright_browsers_path=playwright_browsers_path,
     )
     files = seed_files(
         recipe,
@@ -1126,6 +1310,7 @@ def build_reach_seed_iso(
         reach_archive=reach_archive,
         archive_source=archive_source,
         start_services=start_services,
+        playwright_browsers_path=playwright_browsers_path,
     )
     target = Path(output)
     iso_sha256 = ubuntu_command.build_seed_iso(
@@ -1151,6 +1336,8 @@ def boot_spec(
     policy: str = "none",
     reach_archive: ReachArchiveSpec | None = None,
     answer_iso: Path | None = None,
+    memory_mb: int | None = None,
+    reach_channel: bool = True,
 ) -> BootSpec:
     """Return a copy of ``base`` configured for opt-in Reach clean-room or internet-only booting."""
     if not isinstance(base, BootSpec):
@@ -1158,6 +1345,12 @@ def boot_spec(
     validated_policy = _validate_policy(policy)
     if reach_archive is not None and not isinstance(reach_archive, ReachArchiveSpec):
         raise ValueError(f"Expected reach_archive to be ReachArchiveSpec or None; got {type(reach_archive).__name__}")
+    if type(reach_channel) is not bool:
+        raise ValueError(f"reach_channel must be a bool; got {reach_channel!r}")
+    if memory_mb is not None and (type(memory_mb) is not int or not (_MIN_MEMORY_MB <= memory_mb <= _MAX_MEMORY_MB)):
+        raise ValueError(
+            f"memory_mb must be an integer between {_MIN_MEMORY_MB} and {_MAX_MEMORY_MB}; got {memory_mb!r}"
+        )
     deviations = list(base.deviations)
     if validated_policy == "internet-only":
         deviations.append(
@@ -1176,8 +1369,11 @@ def boot_spec(
         )
     updates: dict[str, Any] = {
         "network_proxy": validated_policy == "internet-only",
+        "reach_channel": reach_channel,
         "deviations": deviations,
     }
+    if memory_mb is not None:
+        updates["memory_mb"] = memory_mb
     if answer_iso is not None:
         updates["answer_iso"] = Path(answer_iso)
     return base.model_copy(update=updates)

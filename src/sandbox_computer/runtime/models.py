@@ -1,9 +1,9 @@
 """Managed identities and persisted engine configuration."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SerializerFunctionWrapHandler, model_serializer
 
 from sandbox_computer.schemas import Architecture, DataModel, Fidelity, GuestOS, ThreatProfile
 
@@ -56,6 +56,14 @@ class BootSpec(DataModel):
     accelerator: Literal["kvm", "tcg", "hvf"] = "kvm"
     deviations: list[str] = Field(default_factory=list)
     distribution: str | None = None
+    reach_channel: bool = False
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if not self.reach_channel:
+            data.pop("reach_channel", None)
+        return data
 
 
 class ManagedBaseline(DataModel):

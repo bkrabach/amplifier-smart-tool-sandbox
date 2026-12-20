@@ -37,17 +37,38 @@ GUEST_PROXY_URL = "socks5h://127.0.0.1:1080"
 PREVIEW_PORT_NAME = "org.amplifier.preview"
 ALLOWED_POLICIES = ("none", "internet-only")
 MAX_HEALTH_RESPONSE_BYTES = 65536
+MAX_CONNECTION_FILE_BYTES = 65536
 DEFAULT_HEALTH_TIMEOUT = 60.0
 DEFAULT_HEALTH_POLL_INTERVAL = 0.5
+DEFAULT_CONNECTION_READ_TIMEOUT = 15.0
 _MAX_HEALTH_PROBE_SECONDS = 2.0
 _HEALTHY_STATUS_VALUES = frozenset({"ok", "healthy", "ready"})
 _REACH_HEALTH_NAME = "Amplifier Reach"
 _REACH_PROTOCOL_NAME = "amplifier-reach"
 _USER_NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 _LOOPBACK_PROXY_RE = re.compile(r"^(?:http|socks5h)://127\.0\.0\.1:([1-9][0-9]{0,4})$")
+_SAFE_PLAYWRIGHT_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
+_ALLOWED_PLAYWRIGHT_ROOTS = (
+    PurePosixPath("/opt"),
+    PurePosixPath("/usr/local"),
+    PurePosixPath("/var/lib"),
+)
+_READ_CONNECTION_PYTHON = (
+    "import os, stat, sys\n"
+    "path = sys.argv[1]\n"
+    "fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))\n"
+    "with os.fdopen(fd, 'rb') as stream:\n"
+    "    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):\n"
+    "        raise SystemExit('not a regular file')\n"
+    f"    data = stream.read({MAX_CONNECTION_FILE_BYTES + 1})\n"
+    f"if len(data) > {MAX_CONNECTION_FILE_BYTES}:\n"
+    f"    raise SystemExit('file exceeds {MAX_CONNECTION_FILE_BYTES} bytes')\n"
+    "sys.stdout.buffer.write(data)\n"
+)
 
 __all__ = [
     "ALLOWED_POLICIES",
+    "DEFAULT_CONNECTION_READ_TIMEOUT",
     "DEFAULT_GUEST_LIB_DIR",
     "DEFAULT_GUEST_USER",
     "DEFAULT_HEALTH_POLL_INTERVAL",
@@ -57,6 +78,7 @@ __all__ = [
     "DEFAULT_TARGET_HOST",
     "DEFAULT_TARGET_PORT",
     "GUEST_PROXY_URL",
+    "MAX_CONNECTION_FILE_BYTES",
     "MAX_HEALTH_RESPONSE_BYTES",
     "PREVIEW_PORT_NAME",
     "REACH_PORT_NAME",
@@ -65,7 +87,9 @@ __all__ = [
     "bridge_systemd_unit",
     "guest_acceptor_script",
     "guest_reach_units",
+    "open_reach_bridge",
     "reach_systemd_unit",
+    "read_guest_reach_connection",
     "wait_for_reach_health",
 ]
 
@@ -581,6 +605,95 @@ def wait_for_reach_health(
     )
 
 
+def open_reach_bridge(
+    engine: Any,
+    identity: str,
+    *,
+    connect_timeout: float = 5.0,
+) -> ReachBridge:
+    """Open a host-initiator-only ``ReachBridge`` via ``engine.open_reach_bridge``."""
+    if not isinstance(identity, str) or not identity:
+        raise ValueError(f"identity must be a non-empty string; got {identity!r}")
+    validated_timeout = _validate_positive_finite(connect_timeout, "connect_timeout")
+    return engine.open_reach_bridge(identity, connect_timeout=validated_timeout)
+
+
+def _validate_state_dir_for_connection(state_dir: str) -> str:
+    validated = _validate_systemd_path(state_dir, "state_dir")
+    if len(validated) > 256 or "//" in validated:
+        raise ValueError(f"Invalid guest Reach state_dir path: {state_dir!r}")
+    normalized = validated.rstrip("/")
+    if not normalized:
+        raise ValueError("state_dir cannot be filesystem root")
+    if any(part in (".", "..") for part in normalized.split("/")[1:]):
+        raise ValueError(f"Invalid guest Reach state_dir path (dot segments are not allowed): {state_dir!r}")
+    return normalized
+
+
+def read_guest_reach_connection(
+    engine: Any,
+    identity: str,
+    *,
+    state_dir: str = DEFAULT_REACH_STATE_DIR,
+    timeout: float = DEFAULT_CONNECTION_READ_TIMEOUT,
+) -> dict[str, object]:
+    """Read and validate ``<state_dir>/local-connection.json`` from a running guest via QGA ``execute``."""
+    if not isinstance(identity, str) or not identity:
+        raise ValueError(f"identity must be a non-empty string; got {identity!r}")
+    normalized_state_dir = _validate_state_dir_for_connection(state_dir)
+    validated_timeout = _validate_positive_finite(timeout, "timeout")
+    connection_path = f"{normalized_state_dir}/local-connection.json"
+    result = engine.execute(
+        identity,
+        ["/usr/bin/python3", "-I", "-c", _READ_CONNECTION_PYTHON, connection_path],
+        validated_timeout,
+    )
+    if result.timed_out or result.exit_code != 0:
+        detail = result.stderr.strip()[:200]
+        suffix = f" ({detail})" if detail else ""
+        raise SandboxComputerError(
+            "reach-connection-unavailable",
+            f"Could not read guest Reach connection file {connection_path} (exit_code={result.exit_code}){suffix}.",
+            "Ensure amplifier-reach.service is running inside the guest and has created local-connection.json.",
+            details={
+                "instance_id": identity,
+                "state_dir": normalized_state_dir,
+                "exit_code": result.exit_code,
+                "timed_out": result.timed_out,
+            },
+        )
+    raw = result.stdout.encode("utf-8")
+    if len(raw) > MAX_CONNECTION_FILE_BYTES:
+        raise SandboxComputerError(
+            "invalid-reach-connection",
+            f"Guest Reach connection file {connection_path} exceeded {MAX_CONNECTION_FILE_BYTES} bytes.",
+            "Inspect amplifier-reach.service state inside the guest.",
+        )
+    try:
+        payload = json.loads(result.stdout)
+    except ValueError as error:
+        raise SandboxComputerError(
+            "invalid-reach-connection",
+            f"Guest Reach connection file {connection_path} is not valid JSON.",
+            "Inspect amplifier-reach.service state inside the guest.",
+        ) from error
+    if not isinstance(payload, dict):
+        raise SandboxComputerError(
+            "invalid-reach-connection",
+            f"Guest Reach connection file {connection_path} must contain a JSON object.",
+            "Inspect amplifier-reach.service state inside the guest.",
+        )
+    for field in ("token", "device_id"):
+        value = payload.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise SandboxComputerError(
+                "invalid-reach-connection",
+                f"Guest Reach connection file {connection_path} is missing a non-empty {field!r} string.",
+                "Inspect amplifier-reach.service state inside the guest.",
+            )
+    return dict(payload)
+
+
 def _validate_policy(policy: str) -> str:
     if not isinstance(policy, str) or policy not in ALLOWED_POLICIES:
         raise ValueError(f"Unsupported guest Reach network policy: {policy!r} (expected one of {ALLOWED_POLICIES})")
@@ -596,6 +709,28 @@ def _validate_systemd_path(value: str, label: str) -> str:
     ):
         raise ValueError(f"Invalid {label} path for systemd unit: {value!r}")
     return value
+
+
+def _validate_playwright_browsers_path(value: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > 256
+        or not _SAFE_PLAYWRIGHT_PATH_RE.fullmatch(value)
+        or "//" in value
+    ):
+        raise ValueError(
+            f"Invalid playwright_browsers_path (must be a clean absolute POSIX path under /opt, /usr/local, or /var/lib): {value!r}"
+        )
+    normalized = value.rstrip("/")
+    if not normalized or any(part in (".", "..") for part in normalized.split("/")[1:]):
+        raise ValueError(f"Invalid playwright_browsers_path (dot segments or root are not allowed): {value!r}")
+    candidate = PurePosixPath(normalized)
+    if not any(candidate != root and candidate.is_relative_to(root) for root in _ALLOWED_PLAYWRIGHT_ROOTS):
+        raise ValueError(
+            f"Invalid playwright_browsers_path (must be strictly beneath /opt, /usr/local, or /var/lib): {value!r}"
+        )
+    return normalized
 
 
 def _validate_user(user: str) -> str:
@@ -662,18 +797,23 @@ def reach_systemd_unit(
     state_dir: str = DEFAULT_REACH_STATE_DIR,
     user: str = DEFAULT_GUEST_USER,
     proxy_url: str = GUEST_PROXY_URL,
+    playwright_browsers_path: str | None = None,
 ) -> str:
     """Generate the guest ``amplifier-reach.service`` systemd unit.
 
     Sets ``AMPLIFIER_REACH_PROXY`` and ``AMPLIFIER_REACH_PROXY_RESOLVE=remote``
     ONLY when ``policy == "internet-only"``; leaves proxy unset in clean-room
-    (``policy == "none"``) mode.
+    (``policy == "none"``) mode. Emits ``PLAYWRIGHT_BROWSERS_PATH`` only when
+    ``playwright_browsers_path`` is explicitly supplied.
     """
     validated_policy = _validate_policy(policy)
     _, validated_port = validate_target(DEFAULT_TARGET_HOST, port)
     validated_exec = _validate_systemd_path(executable, "executable")
     validated_state = _validate_systemd_path(state_dir, "state_dir")
     validated_user = _validate_user(user)
+    validated_browsers = (
+        _validate_playwright_browsers_path(playwright_browsers_path) if playwright_browsers_path is not None else None
+    )
     state_dir_lines: list[str] = []
     state_posix = PurePosixPath(validated_state)
     if len(state_posix.parts) >= 4 and state_posix.parts[:3] == ("/", "var", "lib") and ".." not in state_posix.parts:
@@ -688,6 +828,8 @@ def reach_systemd_unit(
                 "Environment=AMPLIFIER_REACH_PROXY_RESOLVE=remote",
             ]
         )
+    if validated_browsers is not None:
+        env_lines.append(f"Environment=PLAYWRIGHT_BROWSERS_PATH={validated_browsers}")
     lines = [
         "[Unit]",
         "Description=Amplifier Reach guest loopback service",
@@ -723,6 +865,7 @@ def guest_reach_units(
     user: str = DEFAULT_GUEST_USER,
     bridge_user: str | None = None,
     proxy_url: str = GUEST_PROXY_URL,
+    playwright_browsers_path: str | None = None,
 ) -> dict[str, str]:
     """Return guest file paths and contents for embedding Reach + virtio-serial bridge in a baseline."""
     validated_lib = _validate_systemd_path(lib_dir, "lib_dir").rstrip("/")
@@ -740,6 +883,7 @@ def guest_reach_units(
             state_dir=state_dir,
             user=user,
             proxy_url=proxy_url,
+            playwright_browsers_path=playwright_browsers_path,
         ),
         "/etc/systemd/system/amplifier-reach-bridge.service": bridge_systemd_unit(
             port=port,
