@@ -215,7 +215,11 @@ def recover(
                     "Observe engine-specific state instead.",
                 )
             validated = saved_state.validate(
-                directory, engine.binary(baseline.spec, directory), baseline.spec, partial=True
+                directory,
+                engine.binary(baseline.spec, directory),
+                baseline.spec,
+                partial=True,
+                reach_channel=lifecycle._resolve_saved_reach_channel(baseline.spec, directory, partial=True),
             )
             if actual == "postmigrate":
                 if receipt is None:
@@ -369,7 +373,12 @@ def recover(
             )
         elif "session.bin" in artifacts:
             if baseline.spec.engine == "qemu":
-                saved_state.validate(directory, engine.binary(baseline.spec, directory), baseline.spec)
+                saved_state.validate(
+                    directory,
+                    engine.binary(baseline.spec, directory),
+                    baseline.spec,
+                    reach_channel=lifecycle._resolve_saved_reach_channel(baseline.spec, directory),
+                )
             value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
         elif value.pending_action == "resume":
             raise SandboxComputerError(

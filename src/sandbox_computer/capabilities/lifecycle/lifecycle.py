@@ -14,7 +14,7 @@ import uuid
 
 from sandbox_computer.capabilities.policy.policy import require_profile
 from sandbox_computer.engines import network as network_policy
-from sandbox_computer.engines import qemu_tools
+from sandbox_computer.engines import qemu_tools, saved_state
 from sandbox_computer.engines.qemu import QemuEngine, _run
 from sandbox_computer.engines.tart import TartEngine
 from sandbox_computer.runtime import process
@@ -638,7 +638,13 @@ def mutate(
                 _verify_baseline(store, baseline)
                 value = _begin(store, value, action, actual.state)
                 store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
-                options = {"policy": value.network} if value.network != "none" else {}
+                options: dict[str, object] = {"policy": value.network} if value.network != "none" else {}
+                if baseline.spec.engine == "qemu":
+                    use_reach = _uses_reach_channel(baseline.spec, directory, action)
+                    if use_reach:
+                        options["reach_channel"] = True
+                    elif baseline.spec.reach_channel:
+                        options["reach_channel"] = False
                 pid = engine.start(identity, directory, baseline.spec, resume=action == "resume", **options)
                 value = value.model_copy(
                     update={"pid": pid, "process_identity": _process_identity(pid), "state": "running", "error": None}
@@ -735,6 +741,18 @@ def mutate(
     if action in ("release", "destroy"):
         _trigger_auto_prune(state_root, owner=owner, exclude_instances={identity})
     return value
+
+
+def _resolve_saved_reach_channel(spec: BootSpec, directory: Path, *, partial: bool = False) -> bool:
+    with suppress(SandboxComputerError):
+        return bool(saved_state.read_receipt(directory, partial=partial).get("reach_channel", False))
+    return bool(spec.reach_channel)
+
+
+def _uses_reach_channel(spec: BootSpec, directory: Path, action: str) -> bool:
+    if action == "resume":
+        return _resolve_saved_reach_channel(spec, directory)
+    return bool(spec.reach_channel)
 
 
 def _begin(store: Store, value: ManagedInstance, action: str, prior: str) -> ManagedInstance:

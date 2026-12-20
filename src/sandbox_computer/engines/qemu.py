@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import secrets
 import shutil
 import socket
 import stat
@@ -170,9 +171,10 @@ class QemuEngine:
         resume: bool = False,
         policy: str = "none",
         *,
-        reach_channel: bool = False,
+        reach_channel: bool | None = None,
         preview_channel: bool = False,
     ) -> int:
+        effective_reach_channel = bool(spec.reach_channel) if reach_channel is None else reach_channel
         if policy not in ("none", "internet-only") or (
             policy == "internet-only"
             and (spec.guest_os != "linux" or not spec.guest_agent or not spec.network_proxy or not network.supported())
@@ -190,7 +192,7 @@ class QemuEngine:
                 directory,
                 binary,
                 spec,
-                reach_channel=reach_channel,
+                reach_channel=effective_reach_channel,
                 preview_channel=preview_channel,
             )
         if any(
@@ -356,7 +358,7 @@ class QemuEngine:
                 "-vnc",
                 f"unix:{self.socket(identity, 'vnc')}",
             ]
-        if spec.guest_agent or reach_channel or preview_channel or policy == "internet-only":
+        if spec.guest_agent or effective_reach_channel or preview_channel or policy == "internet-only":
             args += ["-device", "virtio-serial-pci"]
         if spec.guest_agent:
             args += [
@@ -365,7 +367,7 @@ class QemuEngine:
                 "-device",
                 "virtserialport,chardev=ga,name=org.qemu.guest_agent.0",
             ]
-        if reach_channel:
+        if effective_reach_channel:
             args += [
                 "-chardev",
                 f"socket,path={self.socket(identity, 'reach-vm')},server=on,wait=off,id=reach",
@@ -408,11 +410,11 @@ class QemuEngine:
             spec,
             executable_digest=digest(executable) if executable.exists() else None,
             engine_tools=tool_identity,
-            reach_channel=reach_channel,
+            reach_channel=effective_reach_channel,
             preview_channel=preview_channel,
         )
         process_extra: dict[str, object] = {"runtime_signature": runtime, "engine_tools": tool_identity}
-        if reach_channel:
+        if effective_reach_channel:
             process_extra["reach_channel"] = True
         if preview_channel:
             process_extra["preview_channel"] = True
@@ -561,12 +563,18 @@ class QemuEngine:
     def wait_agent(self, identity: str, timeout: float = 60) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            remaining = deadline - time.monotonic()
+            attempt_timeout = min(1.0, max(0.05, remaining))
+            sync_id = secrets.randbelow((1 << 62) - 1) + 1
             try:
-                with QMP(self.socket(identity, "agent"), timeout=1, guest_agent=True) as agent:
-                    agent.call("guest-ping")
+                with QMP(self.socket(identity, "agent"), timeout=attempt_timeout, guest_agent=True) as agent:
+                    agent.sync_guest(sync_id, timeout=attempt_timeout)
                 return
             except SandboxComputerError:
-                time.sleep(0.3)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.3, remaining))
         raise SandboxComputerError(
             "readiness-timeout",
             "The disclosed guest agent is not ready.",
