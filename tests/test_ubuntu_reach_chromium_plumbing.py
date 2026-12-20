@@ -7,8 +7,10 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -408,7 +410,10 @@ def test_chromium_provision_script_generation_validation_and_shell_syntax() -> N
     assert "install-deps chromium" in script
     assert "install chromium" in script
     assert "setup browser" in script
-    assert "chmod -R a+rX" in script
+    assert "chmod -R -- a+rX" in script
+    assert ubuntu_reach._BROWSERS_OWNER_MARKER in script
+    assert "must not be a symlink" in script
+    assert "refusing to modify pre-existing unowned browsers_path" in script
     assert "no provisioned Chromium entries found" in script
     assert "*chromium*" in script
     assert "apt-get clean" in script
@@ -477,6 +482,144 @@ def test_chromium_provision_script_generation_validation_and_shell_syntax() -> N
     for bad_bin in ("relative/reach", "/usr/local/bin/reach;id", "/"):
         with pytest.raises(ValueError, match="reach_bin"):
             ubuntu_reach.chromium_provision_script(reach_bin=bad_bin)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX sh ownership-guard execution test")
+def test_chromium_provision_script_ownership_guard_execution(tmp_path: Path) -> None:
+    sh_bin = shutil.which("sh")
+    assert sh_bin is not None
+    marker_name = ubuntu_reach._BROWSERS_OWNER_MARKER
+    fake_reach = tmp_path / "amplifier-reach"
+    fake_reach.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_reach.chmod(0o755)
+
+    base_script = ubuntu_reach.chromium_provision_script()
+    assert f"browsers_path={ubuntu_reach.DEFAULT_PLAYWRIGHT_BROWSERS_PATH}\n" in base_script
+    assert reach_bridge.DEFAULT_REACH_BINARY in base_script
+
+    def _retarget_full_script(target_browsers: Path) -> str:
+        return base_script.replace(
+            f"browsers_path={ubuntu_reach.DEFAULT_PLAYWRIGHT_BROWSERS_PATH}\n",
+            f"browsers_path={shlex.quote(str(target_browsers))}\n",
+            1,
+        ).replace(
+            reach_bridge.DEFAULT_REACH_BINARY,
+            shlex.quote(str(fake_reach)),
+        )
+
+    def _run_sh(script_text: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sh_bin, "-eu"], input=script_text, text=True, capture_output=True, check=False)
+
+    # 1. Pre-existing directory without ownership marker refuses before touching 0600 file or /etc/apt.
+    unowned_dir = tmp_path / "unowned"
+    unowned_dir.mkdir(mode=0o700)
+    secret = unowned_dir / "secret.key"
+    secret.write_text("top-secret", encoding="utf-8")
+    secret.chmod(0o600)
+    res_unowned = _run_sh(_retarget_full_script(unowned_dir))
+    assert res_unowned.returncode != 0
+    assert "refusing to modify pre-existing unowned browsers_path" in res_unowned.stderr
+    assert stat.S_IMODE(secret.stat().st_mode) == 0o600
+    assert not (unowned_dir / marker_name).exists()
+
+    # 2. Pre-existing directory whose marker is a symlink refuses and leaves 0600 file untouched.
+    sym_marker_dir = tmp_path / "symlink-marker"
+    sym_marker_dir.mkdir(mode=0o700)
+    sym_secret = sym_marker_dir / "secret.key"
+    sym_secret.write_text("top-secret", encoding="utf-8")
+    sym_secret.chmod(0o600)
+    external_file = tmp_path / "decoy-marker"
+    external_file.write_text("decoy\n", encoding="utf-8")
+    (sym_marker_dir / marker_name).symlink_to(external_file)
+    res_sym_marker = _run_sh(_retarget_full_script(sym_marker_dir))
+    assert res_sym_marker.returncode != 0
+    assert "refusing to modify pre-existing unowned browsers_path" in res_sym_marker.stderr
+    assert stat.S_IMODE(sym_secret.stat().st_mode) == 0o600
+
+    # 3. Pre-existing directory whose marker is a directory (non-regular) refuses and leaves 0600 file untouched.
+    dir_marker_dir = tmp_path / "dir-marker"
+    dir_marker_dir.mkdir(mode=0o700)
+    dir_secret = dir_marker_dir / "secret.key"
+    dir_secret.write_text("top-secret", encoding="utf-8")
+    dir_secret.chmod(0o600)
+    (dir_marker_dir / marker_name).mkdir()
+    res_dir_marker = _run_sh(_retarget_full_script(dir_marker_dir))
+    assert res_dir_marker.returncode != 0
+    assert "refusing to modify pre-existing unowned browsers_path" in res_dir_marker.stderr
+    assert stat.S_IMODE(dir_secret.stat().st_mode) == 0o600
+
+    # 4. Symlink browsers_path pointing to a marked directory refuses and leaves 0600 file untouched.
+    marked_target = tmp_path / "marked-target"
+    marked_target.mkdir(mode=0o700)
+    (marked_target / marker_name).write_text("sandbox-computer-playwright-browsers\n", encoding="utf-8")
+    marked_secret = marked_target / "secret.key"
+    marked_secret.write_text("top-secret", encoding="utf-8")
+    marked_secret.chmod(0o600)
+    symlink_browsers = tmp_path / "browsers-link"
+    symlink_browsers.symlink_to(marked_target)
+    res_symlink = _run_sh(_retarget_full_script(symlink_browsers))
+    assert res_symlink.returncode != 0
+    assert "must not be a symlink" in res_symlink.stderr
+    assert stat.S_IMODE(marked_secret.stat().st_mode) == 0o600
+
+    # 5. Dangling symlink browsers_path refuses.
+    dangling_link = tmp_path / "dangling-link"
+    dangling_link.symlink_to(tmp_path / "does-not-exist")
+    res_dangling = _run_sh(_retarget_full_script(dangling_link))
+    assert res_dangling.returncode != 0
+    assert "must not be a symlink" in res_dangling.stderr
+
+    # 6. Pre-existing regular file at browsers_path refuses and preserves 0600 mode.
+    file_browsers = tmp_path / "regular-file"
+    file_browsers.write_text("not-a-dir", encoding="utf-8")
+    file_browsers.chmod(0o600)
+    res_file = _run_sh(_retarget_full_script(file_browsers))
+    assert res_file.returncode != 0
+    assert "refusing to modify pre-existing unowned browsers_path" in res_file.stderr
+    assert stat.S_IMODE(file_browsers.stat().st_mode) == 0o600
+
+    # 7. Fresh non-existent directory creates marker, installs Chromium, and applies chmod -R a+rX;
+    #    re-running on the same marked directory succeeds idempotently.
+    prelude, _ = base_script.split('apt_proxy_conf="/etc/apt/apt.conf.d/99sandbox-provision-proxy"\n', 1)
+    _, after_install = base_script.split("chromium_found=0\n", 1)
+    verify_and_chmod, _ = after_install.split("apt-get clean\n", 1)
+
+    def _provision_harness(target_browsers: Path, binary_name: str) -> str:
+        retargeted_prelude = prelude.replace(
+            f"browsers_path={ubuntu_reach.DEFAULT_PLAYWRIGHT_BROWSERS_PATH}\n",
+            f"browsers_path={shlex.quote(str(target_browsers))}\n",
+            1,
+        ).replace(
+            reach_bridge.DEFAULT_REACH_BINARY,
+            shlex.quote(str(fake_reach)),
+        )
+        fake_install = (
+            'mkdir -p -- "$browsers_path/chromium-1208"\n'
+            f'printf "#!/bin/sh\\nexit 0\\n" > "$browsers_path/chromium-1208/{binary_name}"\n'
+            f'chmod 0700 "$browsers_path/chromium-1208/{binary_name}"\n'
+        )
+        return f"{retargeted_prelude}{fake_install}chromium_found=0\n{verify_and_chmod}"
+
+    fresh_dir = tmp_path / "fresh-browsers"
+    assert not fresh_dir.exists()
+    res_fresh = _run_sh(_provision_harness(fresh_dir, "chrome"))
+    assert res_fresh.returncode == 0, f"fresh run failed: {res_fresh.stderr}"
+    marker_file = fresh_dir / marker_name
+    assert fresh_dir.is_dir()
+    assert not fresh_dir.is_symlink()
+    assert marker_file.is_file()
+    assert not marker_file.is_symlink()
+    assert marker_file.read_text(encoding="utf-8") == "sandbox-computer-playwright-browsers\n"
+    chrome_bin = fresh_dir / "chromium-1208" / "chrome"
+    assert stat.S_IMODE(chrome_bin.stat().st_mode) & 0o555 == 0o555
+
+    # Idempotent second run on the already-marked directory succeeds cleanly.
+    res_rerun = _run_sh(_provision_harness(fresh_dir, "chrome-updated"))
+    assert res_rerun.returncode == 0, f"idempotent rerun failed: {res_rerun.stderr}"
+    assert marker_file.is_file()
+    assert not marker_file.is_symlink()
+    chrome_updated = fresh_dir / "chromium-1208" / "chrome-updated"
+    assert stat.S_IMODE(chrome_updated.stat().st_mode) & 0o555 == 0o555
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX guest path test")
@@ -762,7 +905,7 @@ def test_qmp_sync_guest_enforces_deadline_byte_cap_strict_int_and_random_ids(
         finally:
             t_budget.join(timeout=3.0)
 
-    # 4. QemuEngine.wait_agent generates distinct random positive 63-bit sync IDs across attempts.
+    # 4. QemuEngine.wait_agent generates distinct random positive 62-bit sync IDs across attempts.
     state = tmp_path / "wait-agent-state"
     state.mkdir(mode=0o700)
     engine = qemu.QemuEngine(state)
