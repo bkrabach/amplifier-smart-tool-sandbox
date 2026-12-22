@@ -525,7 +525,14 @@ class QemuEngine:
                     )
                 except BaseException:
                     with suppress(SandboxComputerError):
-                        qmp.call("cont")
+                        migration = qmp.call("query-migrate")
+                        if isinstance(migration, dict) and migration.get("status") in (
+                            None,
+                            "none",
+                            "failed",
+                            "cancelled",
+                        ):
+                            qmp.call("cont")
                     raise
                 qmp.call("quit")
             os.fsync(fd)

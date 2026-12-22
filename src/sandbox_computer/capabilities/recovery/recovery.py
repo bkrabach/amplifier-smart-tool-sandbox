@@ -270,6 +270,15 @@ def recover(
                     "Incomplete save can be set aside only for a verified running or paused QEMU guest.",
                     "Preserve partial state until the engine outcome is known.",
                 )
+            if (
+                value.network == "internet-only"
+                and process.verified(directory, "network-process.json", identity) is None
+            ):
+                raise SandboxComputerError(
+                    "network-gateway-unavailable",
+                    "The existing guest has no verified running restricted gateway.",
+                    "Retain or explicitly discard the instance; no ordinary NAT or replacement helper is started.",
+                )
             _control_identity(engine, baseline, identity)
             with QMP(engine.socket(identity, "qmp")) as qmp:
                 status = qmp.call("query-migrate").get("status")
@@ -282,9 +291,31 @@ def recover(
                 if actual == "paused":
                     qmp.call("cont")
                     actual = "running"
+            connection = dict(value.connection)
+            if value.network == "internet-only":
+                if baseline.spec.guest_agent:
+                    engine.wait_agent(identity)
+                try:
+                    proxy_conn = network.check_guest(engine, identity)
+                except SandboxComputerError as error:
+                    if error.code != "guest-proxy-unavailable":
+                        raise
+                    extra_listen = lifecycle._guest_proxy_extra_listen(
+                        lifecycle._active_preview_channel(baseline.spec, directory, identity, receipt)
+                    )
+                    if extra_listen:
+                        proxy_conn = network.prepare_guest(engine, identity, extra_listen=extra_listen)
+                    else:
+                        proxy_conn = network.prepare_guest(engine, identity)
+                connection.update(proxy_conn)
             _quarantine(directory, ["session.partial", "session.json", "session.json.new"])
             value = value.model_copy(
-                update={"state": "running", "pid": receipt["pid"], "process_identity": receipt["identity"]}
+                update={
+                    "state": "running",
+                    "pid": receipt["pid"],
+                    "process_identity": receipt["identity"],
+                    "connection": connection,
+                }
             )
             notes.append("Incomplete saved files retained in a private subdirectory; the existing guest continues.")
         elif value.pending_action == "capture":
