@@ -16,19 +16,26 @@ from sandbox_computer.schemas import SandboxComputerError
 # Published wire-compatible network runtimes whose suspended internet-only sessions
 # can be safely resumed by the current runtime (guest proxy is quiesced before
 # suspend and freshly prepared after resume; virtio-serial device layout is unchanged).
+_V020_NETWORK_RUNTIME: dict[str, str] = {
+    "network.py": "35c9c2a8b7ba274d88cc3138813fef437954b86886249cb67fe4c157f59cabe7",
+    "network_stream.py": "400621301f34d45af3cafe5e9260e1dae639dae22c8ed461a6bf87b4e3fdf95b",
+    "gateway.py": "cf6f16d04545add047365a6637ac129fd795f1ab74f70ea6d690cdec153c4f8c",
+}
+_REACH_COMPAT_NETWORK_RUNTIME: dict[str, str] = {
+    # Pre-container-egress network runtime (7e5c16d; wire-compatible virtio-serial layout
+    # for both plain and reach_channel=True internet-only sessions)
+    "network.py": "efc681b0226fef89125f1ec8d29394e164f19af8aa40b018e3d61c9dabd18991",
+    "network_stream.py": "e869b04fe96f93f400419f8dd2540782c0ded507a8cd31c73873c6be3b2e9a4e",
+    "gateway.py": "ea268e939e6df63b31644eb99dcba9286b8a188bf3215ca67c7e89e12740f2d1",
+}
 COMPATIBLE_NETWORK_RUNTIMES: tuple[dict[str, str], ...] = (
-    # Published v0.20 network runtime
-    {
-        "network.py": "35c9c2a8b7ba274d88cc3138813fef437954b86886249cb67fe4c157f59cabe7",
-        "network_stream.py": "400621301f34d45af3cafe5e9260e1dae639dae22c8ed461a6bf87b4e3fdf95b",
-        "gateway.py": "cf6f16d04545add047365a6637ac129fd795f1ab74f70ea6d690cdec153c4f8c",
-    },
-    # Pre-container-egress network runtime (7e5c16d; wire-compatible virtio-serial layout)
-    {
-        "network.py": "efc681b0226fef89125f1ec8d29394e164f19af8aa40b018e3d61c9dabd18991",
-        "network_stream.py": "e869b04fe96f93f400419f8dd2540782c0ded507a8cd31c73873c6be3b2e9a4e",
-        "gateway.py": "ea268e939e6df63b31644eb99dcba9286b8a188bf3215ca67c7e89e12740f2d1",
-    },
+    _V020_NETWORK_RUNTIME,
+    _REACH_COMPAT_NETWORK_RUNTIME,
+)
+# (network_runtime_hashes, supports_reach_channel)
+COMPATIBLE_NETWORK_RUNTIME_SPECS: tuple[tuple[dict[str, str], bool], ...] = (
+    (_V020_NETWORK_RUNTIME, False),
+    (_REACH_COMPAT_NETWORK_RUNTIME, True),
 )
 
 
@@ -91,15 +98,17 @@ def compatible_signatures(
             preview_channel=preview_channel,
         )
     }
-    if spec.network_proxy and not reach_channel and not preview_channel:
-        for compat_runtime in COMPATIBLE_NETWORK_RUNTIMES:
+    if spec.network_proxy and not preview_channel:
+        for compat_runtime, supports_reach in COMPATIBLE_NETWORK_RUNTIME_SPECS:
+            if reach_channel and not supports_reach:
+                continue
             accepted.add(
                 signature(
                     binary,
                     spec,
                     executable_digest,
                     engine_tools=engine_tools,
-                    reach_channel=False,
+                    reach_channel=reach_channel,
                     preview_channel=False,
                     network_runtime=compat_runtime,
                 )

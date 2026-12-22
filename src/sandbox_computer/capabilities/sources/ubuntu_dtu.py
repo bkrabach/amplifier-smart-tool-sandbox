@@ -54,7 +54,8 @@ DEFAULT_DOCKER_BIND_IP = "127.0.0.1"
 DEFAULT_DOCKER_BRIDGE_CIDR = "172.30.0.1/24"
 DEFAULT_DOCKER_BRIDGE_IP = "172.30.0.1"
 DEFAULT_DOCKER_POOL_BASE = "172.30.0.0/16"
-DEFAULT_CONTAINER_PROXY_URL = f"http://{DEFAULT_DOCKER_BRIDGE_IP}:{GUEST_PROXY_PORT}"
+DEFAULT_CONTAINER_PROXY_LISTEN = f"{DEFAULT_DOCKER_BRIDGE_IP}:{GUEST_PROXY_PORT}"
+DEFAULT_CONTAINER_PROXY_URL = f"http://{DEFAULT_CONTAINER_PROXY_LISTEN}"
 DEFAULT_CONTAINER_NO_PROXY = f"127.0.0.1,localhost,{DEFAULT_DOCKER_POOL_BASE}"
 DEFAULT_DTU_INSTALL_DIR = "/opt/digital-twin-universe"
 DEFAULT_DTU_SYMLINK = "/usr/local/bin/digital-twin-universe"
@@ -131,6 +132,7 @@ _RESERVED_PREVIEW_PORT_NAMES = frozenset(
 __all__ = [
     "CONFIG_PERMISSIONS",
     "DEFAULT_CONTAINER_NO_PROXY",
+    "DEFAULT_CONTAINER_PROXY_LISTEN",
     "DEFAULT_CONTAINER_PROXY_URL",
     "DEFAULT_DOCKER_BIND_IP",
     "DEFAULT_DOCKER_BRIDGE_CIDR",
@@ -327,6 +329,97 @@ def _validate_container_proxy_url(proxy_url: str) -> str:
             f"Guest Docker container proxy URL must target 127.0.0.1 or an RFC 1918 IPv4 address with port 1..65535; got {proxy_url!r}"
         )
     return proxy_url
+
+
+def _container_proxy_host_port(validated_proxy_url: str) -> tuple[str, int]:
+    match = _HTTP_IPV4_PROXY_RE.fullmatch(validated_proxy_url)
+    assert match is not None
+    return match.group(1), int(match.group(2))
+
+
+def _validate_container_proxy_consistency(
+    *,
+    bridge_cidr: str | None,
+    container_proxy_url: str | None,
+    proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
+    policy: str = "internet-only",
+    require_default_listen: bool = False,
+) -> None:
+    """Enforce single-source consistency between Docker ``bridge_cidr``, ``proxy_url``, and ``container_proxy_url``."""
+    guest_proxy_port = _proxy_port(_validate_http_proxy_url(proxy_url))
+    bridge_ip = str(ipaddress.IPv4Interface(_validate_bridge_cidr(bridge_cidr)).ip) if bridge_cidr is not None else None
+    container_host, container_port = (
+        _container_proxy_host_port(_validate_container_proxy_url(container_proxy_url))
+        if container_proxy_url is not None
+        else (None, None)
+    )
+
+    if container_port is not None:
+        if container_port != guest_proxy_port or container_port != GUEST_PROXY_PORT:
+            raise SandboxComputerError(
+                "invalid-dtu-config",
+                f"Container proxy port {container_port} must match guest proxy port "
+                f"{guest_proxy_port} and GUEST_PROXY_PORT ({GUEST_PROXY_PORT}).",
+                f"Use port {GUEST_PROXY_PORT} for both proxy_url and container_proxy_url.",
+            )
+        if bridge_ip is not None and container_host != bridge_ip:
+            raise SandboxComputerError(
+                "invalid-dtu-config",
+                f"Container proxy host {container_host!r} does not match Docker bridge_cidr "
+                f"interface IP {bridge_ip!r} ({bridge_cidr!r}).",
+                "Set container_proxy_url to target the bridge_cidr interface IP.",
+            )
+        if bridge_ip is None and policy == "internet-only":
+            raise SandboxComputerError(
+                "invalid-dtu-config",
+                "bridge_cidr must be set when container_proxy_url is enabled under policy='internet-only'.",
+                f"Provide bridge_cidr matching {container_host!r} or disable container_proxy_url.",
+            )
+
+    if require_default_listen:
+        _validate_lifecycle_default_listen(
+            guest_proxy_port=guest_proxy_port,
+            bridge_cidr=bridge_cidr,
+            bridge_ip=bridge_ip,
+            container_proxy_url=container_proxy_url,
+            container_host=container_host,
+            container_port=container_port,
+        )
+
+
+def _validate_lifecycle_default_listen(
+    *,
+    guest_proxy_port: int,
+    bridge_cidr: str | None,
+    bridge_ip: str | None,
+    container_proxy_url: str | None,
+    container_host: str | None,
+    container_port: int | None,
+) -> None:
+    if guest_proxy_port != GUEST_PROXY_PORT:
+        raise SandboxComputerError(
+            "invalid-dtu-config",
+            f"Guest proxy port {guest_proxy_port} disagrees with managed lifecycle proxy port {GUEST_PROXY_PORT}.",
+            f"Use {DEFAULT_DOCKER_HTTP_PROXY_URL!r} when configuring BootSpec for managed lifecycle.",
+        )
+    if bridge_ip is not None and bridge_ip != DEFAULT_DOCKER_BRIDGE_IP:
+        raise SandboxComputerError(
+            "invalid-dtu-config",
+            f"Docker bridge_cidr {bridge_cidr!r} (IP {bridge_ip!r}) disagrees with managed "
+            f"lifecycle container proxy listener {DEFAULT_CONTAINER_PROXY_LISTEN!r}.",
+            f"Use bridge_cidr with interface IP {DEFAULT_DOCKER_BRIDGE_IP!r} (e.g. {DEFAULT_DOCKER_BRIDGE_CIDR!r}).",
+        )
+    if (
+        container_host is not None
+        and container_port is not None
+        and f"{container_host}:{container_port}" != DEFAULT_CONTAINER_PROXY_LISTEN
+    ):
+        raise SandboxComputerError(
+            "invalid-dtu-config",
+            f"container_proxy_url {container_proxy_url!r} disagrees with managed lifecycle "
+            f"container proxy listener {DEFAULT_CONTAINER_PROXY_LISTEN!r}.",
+            f"Use {DEFAULT_CONTAINER_PROXY_URL!r} when configuring BootSpec for managed lifecycle.",
+        )
 
 
 def _validate_container_no_proxy(no_proxy: str) -> str:
@@ -649,10 +742,16 @@ def dtu_guest_files(
     )
     dropin = docker_proxy_dropin(policy=validated_policy, proxy_url=proxy_url, no_proxy=no_proxy)
     proxy_profile = guest_proxy_profile_script(policy=validated_policy, proxy_url=proxy_url, no_proxy=no_proxy)
-    client_proxy = docker_client_proxy_config(
+    docker_client_proxy_config(
         policy=validated_policy,
         container_proxy_url=container_proxy_url,
         no_proxy=container_no_proxy,
+    )
+    _validate_container_proxy_consistency(
+        bridge_cidr=bridge_cidr,
+        container_proxy_url=container_proxy_url,
+        proxy_url=proxy_url,
+        policy=validated_policy,
     )
     script_path = f"{validated_lib}/reach_guest.py"
     preview_unit = preview_bridge_systemd_unit(
@@ -667,12 +766,10 @@ def dtu_guest_files(
         files[DOCKER_PROXY_DROPIN_PATH] = dropin
     if proxy_profile is not None:
         files[GUEST_PROXY_PROFILE_PATH] = proxy_profile
-    if client_proxy is not None:
-        # Never write under /home/sandbox during cloud-init write_files: write_files runs
-        # before users_groups creates the sandbox user and would pre-create /home/sandbox
-        # owned by root:root. dtu_provision_script() installs the sandbox user's copy
-        # with sandbox:sandbox ownership during runcmd instead.
-        files[DOCKER_ROOT_CLIENT_CONFIG_PATH] = client_proxy
+    # Never overwrite /root/.docker/config.json or /home/sandbox/.docker/config.json via
+    # cloud-init write_files: write_files would clobber pre-existing Docker client settings
+    # (e.g. auths/credsStore) and runs before users_groups creates /home/sandbox.
+    # dtu_provision_script() merges only the "proxies" key safely in runcmd instead.
     if include_bridge_scripts:
         network_stream_file = network_stream.__file__
         if network_stream_file is None:
@@ -762,44 +859,224 @@ def compose_write_files(*groups: list[dict[str, str]]) -> list[dict[str, str]]:
     return merged
 
 
+_DOCKER_CONFIG_SET_PY = r"""
+import json, os, pwd, secrets, stat, sys
+
+target, owner, http_proxy, no_proxy = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+parent, name = os.path.dirname(target), os.path.basename(target)
+home = os.path.dirname(parent)
+
+if os.path.islink(home):
+    raise SystemExit(f"sandbox-dtu: refusing symlink home directory: {home}")
+if not os.path.isdir(home):
+    raise SystemExit(f"sandbox-dtu: home directory missing: {home}")
+if os.path.islink(parent):
+    raise SystemExit(f"sandbox-dtu: refusing symlink directory: {parent}")
+
+uid = gid = None
+if owner and os.geteuid() == 0:
+    pw = pwd.getpwnam(owner)
+    uid, gid = pw.pw_uid, pw.pw_gid
+
+created_parent = False
+if not os.path.lexists(parent):
+    try:
+        os.mkdir(parent, 0o700)
+        created_parent = True
+    except FileExistsError:
+        pass
+
+dfd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    if created_parent:
+        if uid is not None and gid is not None:
+            os.fchown(dfd, uid, gid)
+        os.fchmod(dfd, 0o700)
+
+    existing_stat = None
+    data = {}
+    try:
+        st = os.lstat(name, dir_fd=dfd)
+    except FileNotFoundError:
+        pass
+    else:
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise SystemExit(f"sandbox-dtu: refusing symlink or non-regular Docker config: {target}")
+        rfd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        with os.fdopen(rfd, "rb") as stream:
+            rst = os.fstat(stream.fileno())
+            if not stat.S_ISREG(rst.st_mode):
+                raise SystemExit(f"sandbox-dtu: refusing non-regular Docker config: {target}")
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise SystemExit(f"sandbox-dtu: Docker config exceeds 1 MiB limit: {target}")
+        existing_stat = rst
+        if raw.strip():
+            parsed = json.loads(raw.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise SystemExit(f"sandbox-dtu: Docker config must be a JSON object: {target}")
+            data = parsed
+
+    data["proxies"] = {
+        "default": {
+            "httpProxy": http_proxy,
+            "httpsProxy": http_proxy,
+            "noProxy": no_proxy,
+        }
+    }
+
+    file_mode = stat.S_IMODE(existing_stat.st_mode) if existing_stat is not None else 0o600
+    tmp_name = f".{name}.tmp.{os.getpid()}.{secrets.token_hex(6)}"
+    wfd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, file_mode, dir_fd=dfd)
+    try:
+        with os.fdopen(wfd, "wb") as out:
+            out.write((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+            if uid is not None and gid is not None:
+                os.fchown(out.fileno(), uid, gid)
+            os.fchmod(out.fileno(), file_mode)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp_name, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    except BaseException:
+        try:
+            os.unlink(tmp_name, dir_fd=dfd)
+        except OSError:
+            pass
+        raise
+finally:
+    os.close(dfd)
+""".strip()
+
+_DOCKER_CONFIG_CLEAR_PY = r"""
+import json, os, secrets, stat, sys
+
+target = sys.argv[1]
+parent, name = os.path.dirname(target), os.path.basename(target)
+home = os.path.dirname(parent)
+
+if os.path.islink(home):
+    raise SystemExit(f"sandbox-dtu: refusing symlink home directory: {home}")
+if os.path.islink(parent):
+    raise SystemExit(f"sandbox-dtu: refusing symlink directory: {parent}")
+if not os.path.lexists(parent):
+    sys.exit(0)
+
+dfd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    try:
+        st = os.lstat(name, dir_fd=dfd)
+    except FileNotFoundError:
+        sys.exit(0)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        raise SystemExit(f"sandbox-dtu: refusing symlink or non-regular Docker config: {target}")
+    rfd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    with os.fdopen(rfd, "rb") as stream:
+        rst = os.fstat(stream.fileno())
+        if not stat.S_ISREG(rst.st_mode):
+            raise SystemExit(f"sandbox-dtu: refusing non-regular Docker config: {target}")
+        raw = stream.read(1048577)
+    if len(raw) > 1048576:
+        raise SystemExit(f"sandbox-dtu: Docker config exceeds 1 MiB limit: {target}")
+    if not raw.strip():
+        os.unlink(name, dir_fd=dfd)
+        sys.exit(0)
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise SystemExit(f"sandbox-dtu: Docker config must be a JSON object: {target}")
+    had_proxies = "proxies" in data
+    data.pop("proxies", None)
+    if not data:
+        os.unlink(name, dir_fd=dfd)
+        sys.exit(0)
+    if not had_proxies:
+        sys.exit(0)
+    file_mode = stat.S_IMODE(rst.st_mode)
+    tmp_name = f".{name}.tmp.{os.getpid()}.{secrets.token_hex(6)}"
+    wfd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, file_mode, dir_fd=dfd)
+    try:
+        with os.fdopen(wfd, "wb") as out:
+            out.write((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+            if os.geteuid() == 0:
+                os.fchown(out.fileno(), rst.st_uid, rst.st_gid)
+            os.fchmod(out.fileno(), file_mode)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp_name, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    except BaseException:
+        try:
+            os.unlink(tmp_name, dir_fd=dfd)
+        except OSError:
+            pass
+        raise
+finally:
+    os.close(dfd)
+""".strip()
+
+
+def _docker_client_config_clear_lines() -> list[str]:
+    script_q = shlex.quote(_DOCKER_CONFIG_CLEAR_PY)
+    return [
+        "_sandbox_clear_docker_cfg() {",
+        f'  /usr/bin/python3 -I -c {script_q} "$1"',
+        "}",
+        f"_sandbox_clear_docker_cfg {shlex.quote(DOCKER_ROOT_CLIENT_CONFIG_PATH)}",
+        f"_sandbox_clear_docker_cfg {shlex.quote(DOCKER_SANDBOX_CLIENT_CONFIG_PATH)}",
+    ]
+
+
+def _docker_client_config_set_lines(container_proxy_url: str, container_no_proxy: str) -> list[str]:
+    script_q = shlex.quote(_DOCKER_CONFIG_SET_PY)
+    proxy_q = shlex.quote(container_proxy_url)
+    no_proxy_q = shlex.quote(container_no_proxy)
+    return [
+        "_sandbox_merge_docker_cfg() {",
+        f'  /usr/bin/python3 -I -c {script_q} "$1" "$2" {proxy_q} {no_proxy_q}',
+        "}",
+        f"_sandbox_merge_docker_cfg {shlex.quote(DOCKER_ROOT_CLIENT_CONFIG_PATH)} root",
+        "if id sandbox >/dev/null 2>&1; then",
+        f"  _sandbox_merge_docker_cfg {shlex.quote(DOCKER_SANDBOX_CLIENT_CONFIG_PATH)} sandbox",
+        "fi",
+    ]
+
+
 def dtu_provision_script(
     *,
     policy: str = "none",
     start_services: bool = False,
     require_docker: bool = False,
+    proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
+    container_proxy_url: str = DEFAULT_CONTAINER_PROXY_URL,
+    container_no_proxy: str = DEFAULT_CONTAINER_NO_PROXY,
+    bridge_cidr: str | None = DEFAULT_DOCKER_BRIDGE_CIDR,
 ) -> str:
     """Return a single fail-fast POSIX ``sh -eu`` script for DTU guest systemd activation.
 
     Does not install ``docker.io`` or ``digital-twin-universe`` packages; expects a
-    guest image with Docker preinstalled. When ``require_docker=True``, fails loudly
-    via ``systemctl cat docker.service`` if ``docker.service`` is absent.
+    guest image with Docker preinstalled. Merges only the ``proxies`` key in
+    Docker client ``config.json`` files (preserving unrelated keys and refusing
+    symlinks fail-closed). When ``require_docker=True``, fails loudly via
+    ``systemctl cat docker.service`` if ``docker.service`` is absent.
     """
     validated_policy = _validate_policy(policy)
     if type(start_services) is not bool:
         raise ValueError(f"start_services must be a bool; got {start_services!r}")
     if type(require_docker) is not bool:
         raise ValueError(f"require_docker must be a bool; got {require_docker!r}")
+    validated_container_proxy = _validate_container_proxy_url(container_proxy_url)
+    validated_container_no_proxy = _validate_container_no_proxy(container_no_proxy)
+    _validate_container_proxy_consistency(
+        bridge_cidr=bridge_cidr,
+        container_proxy_url=validated_container_proxy,
+        proxy_url=proxy_url,
+        policy=validated_policy,
+    )
 
     parts: list[str] = []
     if validated_policy == "none":
         parts.append(f"rm -f {DOCKER_PROXY_DROPIN_PATH} {GUEST_PROXY_PROFILE_PATH}")
-        cfg_list = " ".join(DOCKER_CLIENT_CONFIG_PATHS)
-        parts.append(f"for cfg in {cfg_list}; do")
-        parts.append('  if [ -e "$cfg" ] || [ -L "$cfg" ]; then')
-        parts.append('    rm -f "$cfg"')
-        parts.append("  fi")
-        parts.append("done")
+        parts.extend(_docker_client_config_clear_lines())
     else:
-        parts.extend(
-            [
-                f"if id sandbox >/dev/null 2>&1 && [ ! -L /home/sandbox ] && [ -d /home/sandbox ] && [ -f {DOCKER_ROOT_CLIENT_CONFIG_PATH} ]; then",
-                f"  if [ ! -L /home/sandbox/.docker ] && [ ! -L {DOCKER_SANDBOX_CLIENT_CONFIG_PATH} ]; then",
-                "    install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker",
-                f"    install -m 0644 -o sandbox -g sandbox {DOCKER_ROOT_CLIENT_CONFIG_PATH} {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
-                "  fi",
-                "fi",
-            ]
-        )
+        parts.extend(_docker_client_config_set_lines(validated_container_proxy, validated_container_no_proxy))
     parts.append("systemctl daemon-reload")
     parts.append(f"systemctl enable {PREVIEW_BRIDGE_SERVICE}")
     if start_services:
@@ -823,12 +1100,20 @@ def dtu_runcmd(
     policy: str = "none",
     start_services: bool = False,
     require_docker: bool = False,
+    proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
+    container_proxy_url: str = DEFAULT_CONTAINER_PROXY_URL,
+    container_no_proxy: str = DEFAULT_CONTAINER_NO_PROXY,
+    bridge_cidr: str | None = DEFAULT_DOCKER_BRIDGE_CIDR,
 ) -> list[list[str]]:
     """Return a single fail-fast cloud-init ``runcmd`` entry for DTU guest activation."""
     script = dtu_provision_script(
         policy=policy,
         start_services=start_services,
         require_docker=require_docker,
+        proxy_url=proxy_url,
+        container_proxy_url=container_proxy_url,
+        container_no_proxy=container_no_proxy,
+        bridge_cidr=bridge_cidr,
     )
     return [["sh", "-eu", "-c", script]]
 
@@ -893,7 +1178,15 @@ def render_dtu_cloud_config(
         )
     )
     runcmd_yaml = _render_runcmd_yaml(
-        dtu_runcmd(policy=policy, start_services=start_services, require_docker=require_docker)
+        dtu_runcmd(
+            policy=policy,
+            start_services=start_services,
+            require_docker=require_docker,
+            proxy_url=proxy_url,
+            container_proxy_url=container_proxy_url,
+            container_no_proxy=container_no_proxy,
+            bridge_cidr=bridge_cidr,
+        )
     )
     return f"#cloud-config\nwrite_files:\n{files_yaml}\nruncmd:\n{runcmd_yaml}\n"
 
@@ -1032,6 +1325,10 @@ def compose_seed_files(
         policy=validated_policy,
         start_services=start_services,
         require_docker=require_docker,
+        proxy_url=proxy_url,
+        container_proxy_url=container_proxy_url,
+        container_no_proxy=container_no_proxy,
+        bridge_cidr=bridge_cidr,
     )
     if not isinstance(base_seed, dict) or "user-data" not in base_seed or not isinstance(base_seed["user-data"], bytes):
         raise ValueError("base_seed must be a seed dictionary containing bytes 'user-data'")
@@ -1136,7 +1433,15 @@ def seed_files(
         log_max_size=log_max_size,
         log_max_file=log_max_file,
     )
-    dtu_provision_script(policy=policy, start_services=start_services, require_docker=require_docker)
+    dtu_provision_script(
+        policy=policy,
+        start_services=start_services,
+        require_docker=require_docker,
+        proxy_url=proxy_url,
+        container_proxy_url=container_proxy_url,
+        container_no_proxy=container_no_proxy,
+        bridge_cidr=bridge_cidr,
+    )
     base = ubuntu_command.seed_files(recipe, packages)
     return compose_seed_files(
         base,
@@ -1166,6 +1471,8 @@ def dtu_install_script(
     dtu_source: str = DEFAULT_DTU_SOURCE,
     proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
     container_proxy_url: str | None = DEFAULT_CONTAINER_PROXY_URL,
+    container_no_proxy: str = DEFAULT_CONTAINER_NO_PROXY,
+    bridge_cidr: str | None = DEFAULT_DOCKER_BRIDGE_CIDR,
     python_version: str = DEFAULT_DTU_PYTHON_VERSION,
 ) -> str:
     """Return a fail-fast POSIX ``sh -eu`` script installing Docker + DTU into a prep guest.
@@ -1174,9 +1481,11 @@ def dtu_install_script(
     checked before any side effects and re-verified before ``chmod -R -- a+rX``,
     configures temporary apt proxy settings cleaned on ``EXIT``, installs
     ``docker.io``, ``docker-compose-v2``, ``docker-buildx``, standalone ``uv``,
-    and a Python 3.13+ ``digital-twin-universe`` venv, symlinks the CLI to
-    ``symlink_path``, verifies ``docker compose version``, ``docker buildx version``,
-    and ``digital-twin-universe check``, and restarts ``docker.service`` and
+    and a Python 3.13+ ``digital-twin-universe`` venv, merges only the ``proxies``
+    key in Docker client ``config.json`` files (preserving unrelated keys and
+    refusing symlinks fail-closed), symlinks the CLI to ``symlink_path``, verifies
+    ``docker compose version``, ``docker buildx version``, and
+    ``digital-twin-universe check``, and restarts ``docker.service`` and
     ``sandbox-preview-bridge.service``.
     """
     validated_install = _validate_dtu_install_dir(install_dir)
@@ -1189,6 +1498,13 @@ def dtu_install_script(
     validated_proxy = _validate_http_proxy_url(proxy_url)
     validated_container_proxy = (
         _validate_container_proxy_url(container_proxy_url) if container_proxy_url is not None else None
+    )
+    validated_container_no_proxy = _validate_container_no_proxy(container_no_proxy)
+    _validate_container_proxy_consistency(
+        bridge_cidr=bridge_cidr,
+        container_proxy_url=validated_container_proxy,
+        proxy_url=validated_proxy,
+        policy="internet-only",
     )
     validated_python = _validate_dtu_python_version(python_version)
 
@@ -1253,27 +1569,7 @@ def dtu_install_script(
         ]
     )
     if validated_container_proxy is not None:
-        client_proxy_json = docker_client_proxy_config(
-            policy="internet-only",
-            container_proxy_url=validated_container_proxy,
-        )
-        assert client_proxy_json is not None
-        client_proxy_q = shlex.quote(client_proxy_json)
-        lines.extend(
-            [
-                "mkdir -p /root/.docker",
-                f"printf '%s' {client_proxy_q} > {DOCKER_ROOT_CLIENT_CONFIG_PATH}",
-                f"chmod 0644 {DOCKER_ROOT_CLIENT_CONFIG_PATH}",
-                "if id sandbox >/dev/null 2>&1 && [ ! -L /home/sandbox ] && [ -d /home/sandbox ]; then",
-                f"  if [ ! -L /home/sandbox/.docker ] && [ ! -L {DOCKER_SANDBOX_CLIENT_CONFIG_PATH} ]; then",
-                "    install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker",
-                f"    printf '%s' {client_proxy_q} > {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
-                f"    chown sandbox:sandbox {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
-                f"    chmod 0644 {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
-                "  fi",
-                "fi",
-            ]
-        )
+        lines.extend(_docker_client_config_set_lines(validated_container_proxy, validated_container_no_proxy))
     lines.extend(
         [
             'export UV_INSTALL_DIR="$install_dir/bin"',
@@ -1326,6 +1622,8 @@ def boot_spec(
     preview_port: int = DEFAULT_PREVIEW_PORT,
     port_name: str = PREVIEW_PORT_NAME,
     proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
+    container_proxy_url: str = DEFAULT_CONTAINER_PROXY_URL,
+    bridge_cidr: str | None = DEFAULT_DOCKER_BRIDGE_CIDR,
     answer_iso: Path | None = None,
     memory_mb: int | None = None,
     preview_channel: bool = True,
@@ -1335,6 +1633,8 @@ def boot_spec(
     Sets ``BootSpec.preview_channel`` (default ``True``) so ``QemuEngine.start``
     and ``lifecycle.mutate`` attach ``org.amplifier.preview`` automatically while
     keeping ``v0.20`` serialization byte-identical whenever ``preview_channel=False``.
+    Enforces single-source consistency with ``DEFAULT_CONTAINER_PROXY_LISTEN``
+    (bound by ``lifecycle.mutate`` on ``internet-only`` starts/resumes).
     """
     if not isinstance(base, BootSpec):
         raise ValueError(f"Expected a BootSpec instance; got {type(base).__name__}")
@@ -1342,6 +1642,14 @@ def boot_spec(
     validated_port = _validate_preview_port(preview_port, proxy_url=proxy_url)
     validated_port_name = _validate_preview_port_name(port_name)
     validated_proxy = _validate_http_proxy_url(proxy_url)
+    validated_container_proxy = _validate_container_proxy_url(container_proxy_url)
+    _validate_container_proxy_consistency(
+        bridge_cidr=bridge_cidr,
+        container_proxy_url=validated_container_proxy,
+        proxy_url=validated_proxy,
+        policy=validated_policy,
+        require_default_listen=True,
+    )
     if type(preview_channel) is not bool:
         raise ValueError(f"preview_channel must be a bool; got {preview_channel!r}")
     if memory_mb is not None and (type(memory_mb) is not int or not (_MIN_MEMORY_MB <= memory_mb <= _MAX_MEMORY_MB)):
@@ -1353,7 +1661,7 @@ def boot_spec(
     if validated_policy == "internet-only":
         deviations.append(
             f"Embedded opt-in DTU-in-Guest dockerd configuration (daemon image-pull proxy {validated_proxy} "
-            f"via network_proxy=true; container build/runtime egress proxied via {DEFAULT_CONTAINER_PROXY_URL}; "
+            f"via network_proxy=true; container build/runtime egress proxied via {validated_container_proxy}; "
             "loopback-only container port binding for default and Compose bridges; requires guest image with "
             "docker.io/digital-twin-universe preinstalled) and host-initiator preview bridge "
             f"({validated_port_name} -> 127.0.0.1:{validated_port}; preview_channel={preview_channel})."

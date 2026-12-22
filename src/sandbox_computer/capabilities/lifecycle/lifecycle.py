@@ -673,7 +673,7 @@ def mutate(
                         proxy_conn = network_policy.prepare_guest(
                             engine,
                             identity,
-                            extra_listen=(f"{ubuntu_dtu.DEFAULT_DOCKER_BRIDGE_IP}:{ubuntu_dtu.GUEST_PROXY_PORT}",),
+                            extra_listen=(ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,),
                         )
                     else:
                         proxy_conn = network_policy.prepare_guest(engine, identity)

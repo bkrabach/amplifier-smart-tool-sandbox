@@ -302,13 +302,14 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
             {
                 "/etc/systemd/system/docker.service.d/sandbox-proxy.conf",
                 "/etc/profile.d/sandbox-proxy.sh",
-                "/root/.docker/config.json",
             }
         )
     assert set(files_by_path) == expected_paths
-    # Regression guard: cloud-init write_files must never touch /home/sandbox because
-    # write_files runs before users_groups and would pre-create /home/sandbox as root:root.
+    # Regression guard: cloud-init write_files must never overwrite /root/.docker/config.json
+    # or touch /home/sandbox (runcmd merges only the "proxies" key safely for both).
     assert not any(path.startswith("/home/sandbox") for path in files_by_path)
+    for cfg_path in ubuntu_dtu.DOCKER_CLIENT_CONFIG_PATHS:
+        assert cfg_path not in files_by_path
 
     for path, (entry, decoded) in files_by_path.items():
         assert entry["owner"] == "root:root"
@@ -335,13 +336,9 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
         assert "export HTTP_PROXY=http://127.0.0.1:1080" in profile_sh
         assert "export HTTPS_PROXY=http://127.0.0.1:1080" in profile_sh
         assert "export NO_PROXY=127.0.0.1,localhost" in profile_sh
-        _, cfg_raw = files_by_path["/root/.docker/config.json"]
-        assert json.loads(cfg_raw)["proxies"]["default"]["httpProxy"] == "http://172.30.0.1:1080"
     else:
         assert "/etc/systemd/system/docker.service.d/sandbox-proxy.conf" not in files_by_path
         assert "/etc/profile.d/sandbox-proxy.sh" not in files_by_path
-        for cfg_path in ubuntu_dtu.DOCKER_CLIENT_CONFIG_PATHS:
-            assert cfg_path not in files_by_path
         assert "HTTP_PROXY" not in cloud_config
         assert "HTTPS_PROXY" not in cloud_config
         assert "httpProxy" not in cloud_config
@@ -361,18 +358,20 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
     script = parsed["runcmd"][0][3]
     assert "systemctl daemon-reload" in script
     assert "systemctl enable sandbox-preview-bridge.service" in script
-    assert all(term not in script for term in ("curl", "wget", "apt ", "pip ", "http://", "https://"))
+    assert all(term not in script for term in ("curl", "wget", "apt ", "pip ", "https://"))
+    assert "/usr/bin/python3 -I -c" in script
+    assert "/root/.docker/config.json" in script
+    assert "/home/sandbox/.docker/config.json" in script
     if policy == "none":
+        assert "http://" not in script
         assert "rm -f /etc/systemd/system/docker.service.d/sandbox-proxy.conf /etc/profile.d/sandbox-proxy.sh" in script
-        assert "/root/.docker/config.json" in script
-        assert "/home/sandbox/.docker/config.json" in script
+        assert "_sandbox_clear_docker_cfg /root/.docker/config.json" in script
+        assert "_sandbox_clear_docker_cfg /home/sandbox/.docker/config.json" in script
     else:
         assert "rm -f /etc/systemd/system/docker.service.d/sandbox-proxy.conf" not in script
-        assert "install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker" in script
-        assert (
-            "install -m 0644 -o sandbox -g sandbox /root/.docker/config.json /home/sandbox/.docker/config.json"
-            in script
-        )
+        assert "http://172.30.0.1:1080" in script
+        assert "_sandbox_merge_docker_cfg /root/.docker/config.json root" in script
+        assert "_sandbox_merge_docker_cfg /home/sandbox/.docker/config.json sandbox" in script
 
 
 def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
@@ -387,7 +386,6 @@ def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
         "/etc/docker/daemon.json",
         "/etc/systemd/system/docker.service.d/sandbox-proxy.conf",
         "/etc/profile.d/sandbox-proxy.sh",
-        "/root/.docker/config.json",
         "/etc/systemd/system/sandbox-preview-bridge.service",
     ]
     # Re-merging identical entries deduplicates cleanly; conflicting entries fail closed.
@@ -407,7 +405,7 @@ def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
     assert dtu_only_seed["meta-data"] == base_files["meta-data"]
     assert dtu_only_seed["network-config"] == base_files["network-config"]
     dtu_only_parsed = yaml.safe_load(dtu_only_seed["user-data"].decode("utf-8"))
-    assert len(dtu_only_parsed["write_files"]) == len(packages) + 7
+    assert len(dtu_only_parsed["write_files"]) == len(packages) + 6
     dtu_only_script = dtu_only_parsed["runcmd"][0][3]
     assert dtu_only_script.index("dpkg --install") < dtu_only_script.index(
         "systemctl enable sandbox-preview-bridge.service"
@@ -421,7 +419,7 @@ def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
     composed = ubuntu_dtu.compose_seed_files(reach_seed, policy="internet-only", preview_port=8080, start_services=True)
     parsed = yaml.safe_load(composed["user-data"].decode("utf-8"))
     paths = [entry["path"] for entry in parsed["write_files"]]
-    assert len(paths) == len(set(paths)) == len(packages) + 9
+    assert len(paths) == len(set(paths)) == len(packages) + 8
     script = parsed["runcmd"][0][3]
     assert script.index("systemctl enable amplifier-reach.service amplifier-reach-bridge.service") < script.index(
         "systemctl enable sandbox-preview-bridge.service"
@@ -667,13 +665,27 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
                 )
                 subprocess.run(["sh", "-n"], input=script, text=True, check=True)
 
+    def _retarget_provision(raw_script: str, root_dir: Path) -> str:
+        root_home = root_dir / "root"
+        root_home.mkdir(parents=True, exist_ok=True)
+        user_home = root_dir / "home" / "sandbox"
+        user_home.mkdir(parents=True, exist_ok=True)
+        return (
+            raw_script.replace("/usr/bin/python3", shlex.quote(sys.executable))
+            .replace("/root/.docker/config.json", shlex.quote(str(root_home / ".docker" / "config.json")))
+            .replace("/home/sandbox/.docker/config.json", shlex.quote(str(user_home / ".docker" / "config.json")))
+        )
+
     # Docker installed + internet-only + start_services: enables & restarts docker.service and starts preview bridge.
     case_a = tmp_path / "docker-present"
     case_a.mkdir()
     stub_bin, log_file = _make_stub_systemctl(case_a, docker_installed=True)
     env = dict(os.environ)
     env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '/usr/bin:/bin:/sbin')}"
-    script = ubuntu_dtu.dtu_provision_script(policy="internet-only", start_services=True, require_docker=False)
+    script = _retarget_provision(
+        ubuntu_dtu.dtu_provision_script(policy="internet-only", start_services=True, require_docker=False),
+        case_a,
+    )
     res = subprocess.run(["sh", "-eu", "-c", script], env=env, text=True, capture_output=True, check=False)
     assert res.returncode == 0, res.stderr
     assert log_file.read_text(encoding="utf-8").splitlines() == [
@@ -684,6 +696,15 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
         "enable docker.service",
         "restart docker.service",
     ]
+    assert json.loads((case_a / "root" / ".docker" / "config.json").read_text(encoding="utf-8")) == {
+        "proxies": {
+            "default": {
+                "httpProxy": ubuntu_dtu.DEFAULT_CONTAINER_PROXY_URL,
+                "httpsProxy": ubuntu_dtu.DEFAULT_CONTAINER_PROXY_URL,
+                "noProxy": ubuntu_dtu.DEFAULT_CONTAINER_NO_PROXY,
+            }
+        }
+    }
 
     # Docker absent + require_docker=False: skips docker.service cleanly.
     case_b = tmp_path / "docker-absent-optional"
@@ -691,7 +712,11 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
     stub_bin_b, log_file_b = _make_stub_systemctl(case_b, docker_installed=False)
     env_b = dict(os.environ)
     env_b["PATH"] = f"{stub_bin_b}{os.pathsep}{env_b.get('PATH', '/usr/bin:/bin:/sbin')}"
-    res_b = subprocess.run(["sh", "-eu", "-c", script], env=env_b, text=True, capture_output=True, check=False)
+    script_b = _retarget_provision(
+        ubuntu_dtu.dtu_provision_script(policy="internet-only", start_services=True, require_docker=False),
+        case_b,
+    )
+    res_b = subprocess.run(["sh", "-eu", "-c", script_b], env=env_b, text=True, capture_output=True, check=False)
     assert res_b.returncode == 0, res_b.stderr
     assert log_file_b.read_text(encoding="utf-8").splitlines() == [
         "daemon-reload",
@@ -707,7 +732,10 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
     env_c = dict(os.environ)
     env_c["PATH"] = f"{stub_bin_c}{os.pathsep}{env_c.get('PATH', '/usr/bin:/bin:/sbin')}"
     req_script = (
-        ubuntu_dtu.dtu_provision_script(policy="internet-only", start_services=True, require_docker=True)
+        _retarget_provision(
+            ubuntu_dtu.dtu_provision_script(policy="internet-only", start_services=True, require_docker=True),
+            case_c,
+        )
         + "systemctl start qemu-guest-agent.service\n"
     )
     res_c = subprocess.run(["sh", "-eu", "-c", req_script], env=env_c, text=True, capture_output=True, check=False)
@@ -716,7 +744,7 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
     assert "start qemu-guest-agent.service" not in logged_c
     assert "enable docker.service" not in logged_c
 
-    # Offline policy removes stale proxy drop-in, login profile, and Docker client proxy configs cleanly.
+    # Offline policy removes stale proxy drop-in, login profile, and proxy-only Docker client configs cleanly.
     case_d = tmp_path / "offline-dropin-cleanup"
     case_d.mkdir()
     stale = case_d / "etc/systemd/system/docker.service.d/sandbox-proxy.conf"
@@ -735,11 +763,9 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
     env_d = dict(os.environ)
     env_d["PATH"] = f"{stub_bin_d}{os.pathsep}{env_d.get('PATH', '/usr/bin:/bin:/sbin')}"
     offline_script = (
-        ubuntu_dtu.dtu_provision_script(policy="none")
-        .replace(ubuntu_dtu.DOCKER_PROXY_DROPIN_PATH, str(stale))
-        .replace(ubuntu_dtu.GUEST_PROXY_PROFILE_PATH, str(stale_profile))
-        .replace("/root/.docker/config.json", str(stale_root_cfg))
-        .replace("/home/sandbox/.docker/config.json", str(stale_user_cfg))
+        _retarget_provision(ubuntu_dtu.dtu_provision_script(policy="none"), case_d)
+        .replace(ubuntu_dtu.DOCKER_PROXY_DROPIN_PATH, shlex.quote(str(stale)))
+        .replace(ubuntu_dtu.GUEST_PROXY_PROFILE_PATH, shlex.quote(str(stale_profile)))
     )
     res_d = subprocess.run(["sh", "-eu", "-c", offline_script], env=env_d, text=True, capture_output=True, check=False)
     assert res_d.returncode == 0, res_d.stderr
@@ -1322,8 +1348,9 @@ def test_dtu_install_script_generation_validation_and_shell_syntax() -> None:
     assert '"$symlink_path" check' in script
     assert "http://172.30.0.1:1080" in script
     assert "/etc/profile.d/sandbox-proxy.sh" in script
-    assert "install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker" in script
-    assert "chown sandbox:sandbox /home/sandbox/.docker/config.json" in script
+    assert "/usr/bin/python3 -I -c" in script
+    assert "_sandbox_merge_docker_cfg /root/.docker/config.json root" in script
+    assert "_sandbox_merge_docker_cfg /home/sandbox/.docker/config.json sandbox" in script
 
     # guest_proxy_profile_script fails closed on bad inputs even under policy="none".
     assert ubuntu_dtu.guest_proxy_profile_script(policy="none") is None
@@ -1536,3 +1563,244 @@ def test_dtu_install_script_ownership_guard_execution(tmp_path: Path) -> None:
     assert res_rerun.returncode == 0, f"idempotent rerun failed: {res_rerun.stderr}"
     assert marker_file.is_file()
     assert not marker_file.is_symlink()
+
+
+def test_container_proxy_and_bridge_cidr_consistency_fails_closed() -> None:
+    assert ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN == "172.30.0.1:1080"
+    assert f"http://{ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN}" == ubuntu_dtu.DEFAULT_CONTAINER_PROXY_URL
+
+    recipe, packages = _synthetic_ubuntu_recipe()
+    base_seed = ubuntu_command.seed_files(recipe, packages)
+    base_spec = _synthetic_boot_spec()
+
+    mismatched_cases: list[dict[str, Any]] = [
+        {"bridge_cidr": "172.31.0.1/24", "container_proxy_url": "http://172.30.0.1:1080"},
+        {"bridge_cidr": "172.30.0.1/24", "container_proxy_url": "http://172.31.0.1:1080"},
+        {"bridge_cidr": "172.30.0.1/24", "container_proxy_url": "http://127.0.0.1:1080"},
+        {"bridge_cidr": "172.30.0.1/24", "container_proxy_url": "http://172.30.0.1:2080"},
+        {
+            "bridge_cidr": "172.30.0.1/24",
+            "proxy_url": "http://127.0.0.1:2080",
+            "container_proxy_url": "http://172.30.0.1:1080",
+        },
+        {
+            "bridge_cidr": "172.30.0.1/24",
+            "proxy_url": "http://127.0.0.1:2080",
+            "container_proxy_url": "http://172.30.0.1:2080",
+        },
+        {"bridge_cidr": None, "container_proxy_url": "http://172.30.0.1:1080"},
+    ]
+
+    for kwargs in mismatched_cases:
+        for fn in (
+            lambda kw=kwargs: ubuntu_dtu.dtu_guest_files(policy="internet-only", **kw),
+            lambda kw=kwargs: ubuntu_dtu.dtu_write_files(policy="internet-only", **kw),
+            lambda kw=kwargs: ubuntu_dtu.dtu_provision_script(policy="internet-only", **kw),
+            lambda kw=kwargs: ubuntu_dtu.render_dtu_cloud_config(policy="internet-only", **kw),
+            lambda kw=kwargs: ubuntu_dtu.compose_seed_files(base_seed, policy="internet-only", **kw),
+            lambda kw=kwargs: ubuntu_dtu.seed_files(recipe, packages, policy="internet-only", **kw),
+            lambda kw=kwargs: ubuntu_dtu.dtu_install_script(**kw),
+            lambda kw=kwargs: ubuntu_dtu.boot_spec(base_spec, policy="internet-only", **kw),
+        ):
+            with pytest.raises(SandboxComputerError) as failed:
+                fn()
+            assert failed.value.code == "invalid-dtu-config"
+
+    # Mismatched bridge_cidr vs container_proxy_url also fails closed under policy="none".
+    with pytest.raises(SandboxComputerError) as offline_mismatch:
+        ubuntu_dtu.dtu_guest_files(
+            policy="none", bridge_cidr="172.31.0.1/24", container_proxy_url="http://172.30.0.1:1080"
+        )
+    assert offline_mismatch.value.code == "invalid-dtu-config"
+
+    # Consistent custom RFC 1918 bridge_cidr + container_proxy_url succeeds for direct guest helpers...
+    custom_cloud = ubuntu_dtu.render_dtu_cloud_config(
+        policy="internet-only",
+        bridge_cidr="172.31.0.1/24",
+        container_proxy_url="http://172.31.0.1:1080",
+    )
+    assert "http://172.31.0.1:1080" in custom_cloud
+    custom_install = ubuntu_dtu.dtu_install_script(
+        bridge_cidr="172.31.0.1/24",
+        container_proxy_url="http://172.31.0.1:1080",
+    )
+    assert "http://172.31.0.1:1080" in custom_install
+
+    # ...but boot_spec() rejects non-default container proxy listeners because lifecycle binds
+    # DEFAULT_CONTAINER_PROXY_LISTEN (172.30.0.1:1080).
+    for policy in ("none", "internet-only"):
+        with pytest.raises(SandboxComputerError) as lifecycle_mismatch:
+            ubuntu_dtu.boot_spec(
+                base_spec,
+                policy=policy,
+                bridge_cidr="172.31.0.1/24",
+                container_proxy_url="http://172.31.0.1:1080",
+            )
+        assert lifecycle_mismatch.value.code == "invalid-dtu-config"
+
+
+@_POSIX_SH
+def test_docker_client_config_json_merge_preserves_unrelated_keys_and_refuses_symlinks(tmp_path: Path) -> None:
+    sh_bin = shutil.which("sh")
+    assert sh_bin is not None
+
+    def _make_env(case_dir: Path) -> dict[str, str]:
+        stub_bin, _ = _make_stub_systemctl(case_dir, docker_installed=False)
+        # Provide a deterministic `id` stub that succeeds for `sandbox` so both root and sandbox paths execute.
+        id_stub = stub_bin / "id"
+        id_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        id_stub.chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '/usr/bin:/bin:/sbin')}"
+        return env
+
+    def _retarget(script_text: str, case_dir: Path) -> str:
+        dropin = case_dir / "etc/systemd/system/docker.service.d/sandbox-proxy.conf"
+        profile = case_dir / "etc/profile.d/sandbox-proxy.sh"
+        return (
+            script_text.replace("/usr/bin/python3", shlex.quote(sys.executable))
+            .replace(ubuntu_dtu.DOCKER_PROXY_DROPIN_PATH, shlex.quote(str(dropin)))
+            .replace(ubuntu_dtu.GUEST_PROXY_PROFILE_PATH, shlex.quote(str(profile)))
+            .replace(
+                ubuntu_dtu.DOCKER_ROOT_CLIENT_CONFIG_PATH,
+                shlex.quote(str(case_dir / "root" / ".docker" / "config.json")),
+            )
+            .replace(
+                ubuntu_dtu.DOCKER_SANDBOX_CLIENT_CONFIG_PATH,
+                shlex.quote(str(case_dir / "home" / "sandbox" / ".docker" / "config.json")),
+            )
+        )
+
+    # 1. Pre-existing unrelated keys in both root and sandbox config.json are preserved across
+    #    policy="internet-only" (adds proxies) AND policy="none" (removes ONLY proxies).
+    preserve_dir = tmp_path / "preserve"
+    preserve_dir.mkdir()
+    env = _make_env(preserve_dir)
+    existing_payload = {"auths": {"ghcr.io": {}}, "credsStore": "pass"}
+    root_cfg = preserve_dir / "root" / ".docker" / "config.json"
+    user_cfg = preserve_dir / "home" / "sandbox" / ".docker" / "config.json"
+    for cfg in (root_cfg, user_cfg):
+        cfg.parent.mkdir(parents=True, mode=0o700)
+        cfg.write_text(json.dumps(existing_payload) + "\n", encoding="utf-8")
+        cfg.chmod(0o600)
+
+    online_script = _retarget(ubuntu_dtu.dtu_provision_script(policy="internet-only"), preserve_dir)
+    res_online = subprocess.run([sh_bin, "-eu", "-c", online_script], env=env, text=True, capture_output=True)
+    assert res_online.returncode == 0, res_online.stderr
+    expected_online = {
+        **existing_payload,
+        "proxies": {
+            "default": {
+                "httpProxy": ubuntu_dtu.DEFAULT_CONTAINER_PROXY_URL,
+                "httpsProxy": ubuntu_dtu.DEFAULT_CONTAINER_PROXY_URL,
+                "noProxy": ubuntu_dtu.DEFAULT_CONTAINER_NO_PROXY,
+            }
+        },
+    }
+    for cfg in (root_cfg, user_cfg):
+        assert json.loads(cfg.read_text(encoding="utf-8")) == expected_online
+        assert stat.S_IMODE(cfg.stat().st_mode) == 0o600
+
+    offline_script = _retarget(ubuntu_dtu.dtu_provision_script(policy="none"), preserve_dir)
+    res_offline = subprocess.run([sh_bin, "-eu", "-c", offline_script], env=env, text=True, capture_output=True)
+    assert res_offline.returncode == 0, res_offline.stderr
+    for cfg in (root_cfg, user_cfg):
+        assert cfg.is_file()
+        assert json.loads(cfg.read_text(encoding="utf-8")) == existing_payload
+        assert stat.S_IMODE(cfg.stat().st_mode) == 0o600
+
+    # 2. Proxy-only config.json is removed cleanly under policy="none".
+    proxy_only_dir = tmp_path / "proxy-only"
+    proxy_only_dir.mkdir()
+    env_proxy_only = _make_env(proxy_only_dir)
+    po_root = proxy_only_dir / "root" / ".docker" / "config.json"
+    po_root.parent.mkdir(parents=True, mode=0o700)
+    po_root.write_text(json.dumps({"proxies": {"default": {"httpProxy": "http://172.30.0.1:1080"}}}), encoding="utf-8")
+    res_po = subprocess.run(
+        [sh_bin, "-eu", "-c", _retarget(ubuntu_dtu.dtu_provision_script(policy="none"), proxy_only_dir)],
+        env=env_proxy_only,
+        text=True,
+        capture_output=True,
+    )
+    assert res_po.returncode == 0, res_po.stderr
+    assert not po_root.exists()
+
+    # 3. Symlinks (config.json file symlink, .docker directory symlink, home directory symlink)
+    #    are refused fail-closed under BOTH policy="internet-only" and policy="none".
+    for policy in ("internet-only", "none"):
+        # 3a. Symlinked config.json
+        case_file_link = tmp_path / f"sym-file-{policy}"
+        case_file_link.mkdir()
+        decoy = case_file_link / "decoy.json"
+        decoy.write_text('{"secret":"untouched"}\n', encoding="utf-8")
+        link_cfg = case_file_link / "root" / ".docker" / "config.json"
+        link_cfg.parent.mkdir(parents=True)
+        link_cfg.symlink_to(decoy)
+        res_file_link = subprocess.run(
+            [sh_bin, "-eu", "-c", _retarget(ubuntu_dtu.dtu_provision_script(policy=policy), case_file_link)],
+            env=_make_env(case_file_link),
+            text=True,
+            capture_output=True,
+        )
+        assert res_file_link.returncode != 0
+        assert "symlink" in res_file_link.stderr
+        assert decoy.read_text(encoding="utf-8") == '{"secret":"untouched"}\n'
+
+        # 3b. Symlinked .docker directory
+        case_dir_link = tmp_path / f"sym-dir-{policy}"
+        case_dir_link.mkdir()
+        target_dir = case_dir_link / "target-dir"
+        target_dir.mkdir()
+        target_cfg = target_dir / "config.json"
+        target_cfg.write_text('{"proxies":{"default":{"httpProxy":"http://172.30.0.1:1080"}}}\n', encoding="utf-8")
+        (case_dir_link / "root").mkdir()
+        (case_dir_link / "root" / ".docker").symlink_to(target_dir)
+        res_dir_link = subprocess.run(
+            [sh_bin, "-eu", "-c", _retarget(ubuntu_dtu.dtu_provision_script(policy=policy), case_dir_link)],
+            env=_make_env(case_dir_link),
+            text=True,
+            capture_output=True,
+        )
+        assert res_dir_link.returncode != 0
+        assert "symlink" in res_dir_link.stderr
+        assert "httpProxy" in target_cfg.read_text(encoding="utf-8")
+
+        # 3c. Symlinked home directory (/root)
+        case_home_link = tmp_path / f"sym-home-{policy}"
+        case_home_link.mkdir()
+        real_home = case_home_link / "real-home"
+        (real_home / ".docker").mkdir(parents=True)
+        (real_home / ".docker" / "config.json").write_text('{"auths":{"example.com":{}}}\n', encoding="utf-8")
+        (case_home_link / "root").symlink_to(real_home)
+        res_home_link = subprocess.run(
+            [sh_bin, "-eu", "-c", _retarget(ubuntu_dtu.dtu_provision_script(policy=policy), case_home_link)],
+            env=_make_env(case_home_link),
+            text=True,
+            capture_output=True,
+        )
+        assert res_home_link.returncode != 0
+        assert "symlink" in res_home_link.stderr
+        assert json.loads((real_home / ".docker" / "config.json").read_text(encoding="utf-8")) == {
+            "auths": {"example.com": {}}
+        }
+
+    # 4. dtu_install_script() merge section also preserves unrelated keys in config.json.
+    install_dir = tmp_path / "install-preserve"
+    install_dir.mkdir()
+    inst_root = install_dir / "root" / ".docker" / "config.json"
+    inst_user = install_dir / "home" / "sandbox" / ".docker" / "config.json"
+    for cfg in (inst_root, inst_user):
+        cfg.parent.mkdir(parents=True, mode=0o700)
+        cfg.write_text(json.dumps(existing_payload) + "\n", encoding="utf-8")
+    install_script = ubuntu_dtu.dtu_install_script()
+    _, after_profile = install_script.split(f"chmod 0644 {ubuntu_dtu.GUEST_PROXY_PROFILE_PATH}\n", 1)
+    merge_section, _ = after_profile.split('export UV_INSTALL_DIR="$install_dir/bin"\n', 1)
+    res_inst = subprocess.run(
+        [sh_bin, "-eu", "-c", _retarget(merge_section, install_dir)],
+        env=_make_env(install_dir),
+        text=True,
+        capture_output=True,
+    )
+    assert res_inst.returncode == 0, res_inst.stderr
+    for cfg in (inst_root, inst_user):
+        assert json.loads(cfg.read_text(encoding="utf-8")) == expected_online
