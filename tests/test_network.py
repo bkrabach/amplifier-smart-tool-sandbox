@@ -705,7 +705,7 @@ def test_http_connect_rejects_non_connect_methods_and_malformed_authorities():
     worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
     worker.start()
     try:
-        client.sendall(b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n")
+        client.sendall(b"TRACE http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n")
         assert client.recv(1024).startswith(b"HTTP/1.1 405 Method Not Allowed\r\n")
     finally:
         client.close()
@@ -723,6 +723,255 @@ def test_http_connect_rejects_non_connect_methods_and_malformed_authorities():
     ):
         with pytest.raises(ValueError, match=r"Invalid|Only HTTP|Port"):
             gateway.parse_connect_request(bad)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/",
+        "http://127.0.0.1:80/secret",
+        "http://localhost/",
+        "http://service.local/",
+        "http://metadata.internal/",
+        "http://192.168.1.1/",
+        "http://10.0.0.1/",
+        "http://172.16.0.1/",
+        "http://100.64.0.1/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://168.63.129.16/machine/?comp=goalstate",
+        "http://[::1]/",
+        "http://[::ffff:93.184.215.14]/",
+        "http://93.184.215.14:8080/",
+        "http://93.184.215.14:443/",
+        "http://93.184.215.14:22/",
+        "https://example.com/",
+        "ftp://example.com/file",
+    ],
+)
+def test_http_forward_denies_private_host_lan_metadata_non_port_80_and_non_http_schemes(url):
+    client, server = socket.socketpair()
+    client.settimeout(3)
+    worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
+    worker.start()
+    try:
+        request = f"GET {url} HTTP/1.1\r\nHost: target.example\r\n\r\n".encode()
+        client.sendall(request)
+        response = client.recv(1024)
+        assert response.startswith(b"HTTP/1.1 403 Forbidden\r\n"), f"Expected 403 for {url}, got {response!r}"
+        assert b"Content-Length: 0\r\n" in response
+        assert b"Connection: close\r\n" in response
+    finally:
+        client.close()
+        worker.join(timeout=3)
+        server.close()
+
+
+@pytest.mark.parametrize(
+    ("raw_request", "expected_status"),
+    [
+        (b"GET http://user:pass@example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n", b"HTTP/1.1 400 Bad Request\r\n"),
+        (b"GET /relative/path HTTP/1.1\r\nHost: example.com\r\n\r\n", b"HTTP/1.1 400 Bad Request\r\n"),
+        (b"GET http://example.com/a#frag HTTP/1.1\r\nHost: example.com\r\n\r\n", b"HTTP/1.1 400 Bad Request\r\n"),
+        (
+            b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nHost: other.example\r\n\r\n",
+            b"HTTP/1.1 400 Bad Request\r\n",
+        ),
+        (b"GET http://example.com/ HTTP/1.1\r\n Bad-Fold: 1\r\n\r\n", b"HTTP/1.1 400 Bad Request\r\n"),
+        (b"GET http://example.com/\x00 HTTP/1.1\r\nHost: example.com\r\n\r\n", b"HTTP/1.1 400 Bad Request\r\n"),
+        (b"PROPFIND http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n", b"HTTP/1.1 405 Method Not Allowed\r\n"),
+    ],
+)
+def test_http_forward_rejects_credentialed_relative_malformed_and_disallowed_methods(raw_request, expected_status):
+    client, server = socket.socketpair()
+    client.settimeout(3)
+    worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
+    worker.start()
+    try:
+        client.sendall(raw_request)
+        response = client.recv(1024)
+        assert response.startswith(expected_status), f"Expected {expected_status!r}, got {response!r}"
+    finally:
+        client.close()
+        worker.join(timeout=3)
+        server.close()
+
+
+def test_http_forward_rewrites_origin_target_strips_hop_headers_and_relays_response(monkeypatch):
+    captured: list[tuple[str, int, bytes]] = []
+
+    def open_fixture(host, port):
+        upstream, service = socket.socketpair()
+        upstream.settimeout(3)
+
+        def respond():
+            with service:
+                raw = bytearray()
+                while b"\r\n\r\n" not in raw:
+                    chunk = service.recv(4096)
+                    if not chunk:
+                        break
+                    raw.extend(chunk)
+                if b"Content-Length: 11\r\n" in raw:
+                    header_end = raw.index(b"\r\n\r\n") + 4
+                    while len(raw) - header_end < 11:
+                        chunk = service.recv(4096)
+                        if not chunk:
+                            break
+                        raw.extend(chunk)
+                captured.append((host, port, bytes(raw)))
+                body = b"forwarded-ok"
+                service.sendall(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: "
+                    + str(len(body)).encode()
+                    + b"\r\nConnection: close\r\n\r\n"
+                    + body
+                )
+                service.shutdown(socket.SHUT_WR)
+
+        threading.Thread(target=respond, daemon=True).start()
+        return upstream
+
+    monkeypatch.setattr(gateway, "open_public", open_fixture)
+
+    # 1. GET with hop-by-hop headers + custom Connection token + pipelined trailing bytes (must not be forwarded).
+    client, server = socket.socketpair()
+    client.settimeout(3)
+    worker = threading.Thread(target=gateway.serve_client, args=(server,), daemon=True)
+    worker.start()
+    try:
+        client.sendall(
+            b"GET http://archive.ubuntu.com:80/ubuntu/dists/noble/InRelease?v=1 HTTP/1.1\r\n"
+            b"Host: archive.ubuntu.com\r\n"
+            b"User-Agent: apt-test/1.0\r\n"
+            b"Proxy-Connection: keep-alive\r\n"
+            b"Proxy-Authorization: Basic c2VjcmV0\r\n"
+            b"Keep-Alive: timeout=5\r\n"
+            b"TE: trailers\r\n"
+            b"Trailer: Expires\r\n"
+            b"Upgrade: h2c\r\n"
+            b"Connection: keep-alive, X-Hop-Only\r\n"
+            b"X-Hop-Only: drop-me\r\n"
+            b"\r\n"
+            b"GET http://evil.internal/smuggled HTTP/1.1\r\nHost: evil.internal\r\n\r\n"
+        )
+        chunks = []
+        while True:
+            block = client.recv(4096)
+            if not block:
+                break
+            chunks.append(block)
+        response = b"".join(chunks)
+        assert response.startswith(b"HTTP/1.1 200 OK\r\n")
+        assert response.endswith(b"forwarded-ok")
+    finally:
+        client.close()
+        worker.join(timeout=3)
+        server.close()
+
+    host, port, forwarded = captured[0]
+    assert (host, port) == ("archive.ubuntu.com", 80)
+    assert forwarded.startswith(b"GET /ubuntu/dists/noble/InRelease?v=1 HTTP/1.1\r\n")
+    assert b"Host: archive.ubuntu.com\r\n" in forwarded
+    assert b"User-Agent: apt-test/1.0\r\n" in forwarded
+    assert b"Connection: close\r\n" in forwarded
+    for stripped in (
+        b"Proxy-Connection",
+        b"Proxy-Authorization",
+        b"Keep-Alive",
+        b"TE:",
+        b"Trailer:",
+        b"Upgrade:",
+        b"X-Hop-Only",
+        b"evil.internal",
+    ):
+        assert stripped not in forwarded
+
+    # 2. POST with Content-Length forwards buffered body and synthesizes Host when omitted.
+    client2, server2 = socket.socketpair()
+    client2.settimeout(3)
+    worker2 = threading.Thread(target=gateway.serve_client, args=(server2,), daemon=True)
+    worker2.start()
+    try:
+        client2.sendall(b"POST http://upload.example/submit HTTP/1.1\r\nContent-Length: 11\r\n\r\nhello-world")
+        chunks2 = []
+        while True:
+            block = client2.recv(4096)
+            if not block:
+                break
+            chunks2.append(block)
+        assert b"".join(chunks2).endswith(b"forwarded-ok")
+    finally:
+        client2.close()
+        worker2.join(timeout=3)
+        server2.close()
+
+    host2, port2, forwarded2 = captured[1]
+    assert (host2, port2) == ("upload.example", 80)
+    assert forwarded2.startswith(b"POST /submit HTTP/1.1\r\n")
+    assert b"Host: upload.example\r\n" in forwarded2
+    assert b"Content-Length: 11\r\n" in forwarded2
+    assert forwarded2.endswith(b"\r\n\r\nhello-world")
+
+
+def test_network_stream_extra_listen_validation_and_prepare_guest_argv():
+    assert streams.parse_extra_listen("172.30.0.1:1080") == ("172.30.0.1", 1080)
+    assert streams.parse_extra_listen("10.0.0.1:8080") == ("10.0.0.1", 8080)
+    assert streams.parse_extra_listen("192.168.10.1:3128") == ("192.168.10.1", 3128)
+    assert streams.parse_cli_args([]) == ()
+    assert streams.parse_cli_args(
+        ["--extra-listen", "172.30.0.1:1080", "--extra-listen=172.30.0.1:1080", "--extra-listen=10.1.0.1:1080"]
+    ) == (("172.30.0.1", 1080), ("10.1.0.1", 1080))
+
+    for bad in (
+        "",
+        "0.0.0.0:1080",
+        "127.0.0.1:1080",
+        "127.0.0.2:1080",
+        "8.8.8.8:1080",
+        "1.1.1.1:1080",
+        "169.254.169.254:1080",
+        "100.64.0.1:1080",
+        "[::1]:1080",
+        "localhost:1080",
+        "172.30.0.1",
+        "172.30.0.1:0",
+        "172.30.0.1:65536",
+        "172.30.0.1:01080",
+        "172.30.0.1:1080;id",
+        "172.30.0.1:1080\n",
+    ):
+        with pytest.raises(ValueError, match="extra-listen"):
+            streams.parse_extra_listen(bad)
+
+    with pytest.raises(ValueError, match="extra-listen"):
+        streams.parse_cli_args(["--extra-listen"])
+    with pytest.raises(ValueError, match="Unsupported"):
+        streams.parse_cli_args(["--unknown", "172.30.0.1:1080"])
+
+    # prepare_guest keeps default argv identical when extra_listen is empty, passes flags when supplied,
+    # and fails closed before provider.execute on invalid addresses.
+    seen_argv: list[list[str]] = []
+
+    class FakeProvider:
+        def execute(self, _identity: str, argv: list[str], _timeout: float):
+            seen_argv.append(list(argv))
+            from types import SimpleNamespace
+
+            return SimpleNamespace(exit_code=0, stdout='{"guest_proxy_pid": 42, "guest_proxy_start": "100"}', stderr="")
+
+    provider = FakeProvider()
+    network.prepare_guest(provider, "inst-default")
+    assert seen_argv[0][:3] == ["/usr/bin/python3", "-I", "-c"]
+    assert len(seen_argv[0]) == 4
+
+    network.prepare_guest(provider, "inst-dtu", extra_listen=("172.30.0.1:1080",))
+    assert seen_argv[2][:3] == ["/usr/bin/python3", "-I", "-c"]
+    assert seen_argv[2][4:] == ["--extra-listen", "172.30.0.1:1080"]
+
+    before = len(seen_argv)
+    with pytest.raises(ValueError, match="extra-listen"):
+        network.prepare_guest(provider, "inst-bad", extra_listen=("0.0.0.0:1080",))
+    assert len(seen_argv) == before
 
 
 def test_http_connect_and_socks5_both_multiplex_through_serve_client(monkeypatch):

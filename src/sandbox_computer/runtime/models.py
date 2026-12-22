@@ -57,12 +57,15 @@ class BootSpec(DataModel):
     deviations: list[str] = Field(default_factory=list)
     distribution: str | None = None
     reach_channel: bool = False
+    preview_channel: bool = False
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
         if not self.reach_channel:
             data.pop("reach_channel", None)
+        if not self.preview_channel:
+            data.pop("preview_channel", None)
         return data
 
 

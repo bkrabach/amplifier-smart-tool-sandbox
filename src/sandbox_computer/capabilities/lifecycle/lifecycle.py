@@ -639,12 +639,18 @@ def mutate(
                 value = _begin(store, value, action, actual.state)
                 store.save_instance(value.model_copy(update={"state": "starting", "updated_at": now()}))
                 options: dict[str, object] = {"policy": value.network} if value.network != "none" else {}
+                use_preview = False
                 if baseline.spec.engine == "qemu":
                     use_reach = _uses_reach_channel(baseline.spec, directory, action)
                     if use_reach:
                         options["reach_channel"] = True
                     elif baseline.spec.reach_channel:
                         options["reach_channel"] = False
+                    use_preview = _uses_preview_channel(baseline.spec, directory, action)
+                    if use_preview:
+                        options["preview_channel"] = True
+                    elif baseline.spec.preview_channel:
+                        options["preview_channel"] = False
                 pid = engine.start(identity, directory, baseline.spec, resume=action == "resume", **options)
                 value = value.model_copy(
                     update={"pid": pid, "process_identity": _process_identity(pid), "state": "running", "error": None}
@@ -661,11 +667,21 @@ def mutate(
                     )
                     value = value.model_copy(update={"connection": connection})
                 if value.network == "internet-only":
+                    if baseline.spec.engine == "qemu" and use_preview:
+                        from sandbox_computer.capabilities.sources import ubuntu_dtu
+
+                        proxy_conn = network_policy.prepare_guest(
+                            engine,
+                            identity,
+                            extra_listen=(ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,),
+                        )
+                    else:
+                        proxy_conn = network_policy.prepare_guest(engine, identity)
                     value = value.model_copy(
                         update={
                             "connection": {
                                 **value.connection,
-                                **network_policy.prepare_guest(engine, identity),
+                                **proxy_conn,
                             }
                         }
                     )
@@ -753,6 +769,18 @@ def _uses_reach_channel(spec: BootSpec, directory: Path, action: str) -> bool:
     if action == "resume":
         return _resolve_saved_reach_channel(spec, directory)
     return bool(spec.reach_channel)
+
+
+def _resolve_saved_preview_channel(spec: BootSpec, directory: Path, *, partial: bool = False) -> bool:
+    with suppress(SandboxComputerError):
+        return bool(saved_state.read_receipt(directory, partial=partial).get("preview_channel", False))
+    return bool(spec.preview_channel)
+
+
+def _uses_preview_channel(spec: BootSpec, directory: Path, action: str) -> bool:
+    if action == "resume":
+        return _resolve_saved_preview_channel(spec, directory)
+    return bool(spec.preview_channel)
 
 
 def _begin(store: Store, value: ManagedInstance, action: str, prior: str) -> ManagedInstance:

@@ -4,11 +4,13 @@ This file is also the guest helper: it imports only Python's standard library.
 It never chooses a destination or host command; the host SOCKS policy does that.
 """
 
-from contextlib import suppress
+from contextlib import ExitStack, suppress
+import ipaddress
 import json
 import os
 from pathlib import Path
 import select
+import signal
 import socket
 import struct
 import sys
@@ -20,6 +22,12 @@ MAGIC = b"SCNET\x00\x01"
 MAX_DATA = 32768
 MAX_STREAMS = 64
 PORT_NAME = "org.sandbox-computer.network"
+_IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)
+_RFC1918_NETWORKS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+)
 
 
 def read_exact(fd: int, count: int) -> bytes:
@@ -223,6 +231,65 @@ class Multiplexer:
             self.close()
 
 
+def parse_extra_listen(value: str) -> tuple[str, int]:
+    """Validate an optional RFC 1918 IPv4 <ip>:<port> container-bridge listener address."""
+    if not isinstance(value, str) or not value or any(ord(char) < 33 or ord(char) > 126 for char in value):
+        raise ValueError(f"Invalid --extra-listen address: {value!r}")
+    host, sep, port_text = value.partition(":")
+    if not sep or not host or ":" in port_text:
+        raise ValueError(f"Invalid --extra-listen host:port format: {value!r}")
+    try:
+        ip = ipaddress.IPv4Address(host)
+    except ValueError as error:
+        raise ValueError(f"--extra-listen host must be a canonical IPv4 address: {value!r}") from error
+    if str(ip) != host or not any(ip in network for network in _RFC1918_NETWORKS):
+        raise ValueError(f"--extra-listen host must be a private RFC 1918 IPv4 address: {value!r}")
+    if not port_text.isascii() or not port_text.isdigit():
+        raise ValueError(f"Invalid --extra-listen port: {value!r}")
+    port = int(port_text)
+    if str(port) != port_text or port < 1 or port > 65535:
+        raise ValueError(f"--extra-listen port out of range 1..65535: {value!r}")
+    return host, port
+
+
+def parse_cli_args(argv: list[str]) -> tuple[tuple[str, int], ...]:
+    """Parse optional CLI arguments for guest_main (currently repeatable --extra-listen)."""
+    result: list[tuple[str, int]] = []
+    seen: set[tuple[str, int]] = set()
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--extra-listen":
+            if index + 1 >= len(argv):
+                raise ValueError("--extra-listen requires an <ip>:<port> argument")
+            parsed = parse_extra_listen(argv[index + 1])
+            index += 2
+        elif token.startswith("--extra-listen="):
+            parsed = parse_extra_listen(token.removeprefix("--extra-listen="))
+            index += 1
+        else:
+            raise ValueError(f"Unsupported network_stream argument: {token!r}")
+        if parsed not in seen:
+            seen.add(parsed)
+            result.append(parsed)
+    return tuple(result)
+
+
+def _open_extra_listener(host: str, port: int) -> socket.socket:
+    extra = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        extra.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform == "linux":
+            extra.setsockopt(socket.IPPROTO_IP, _IP_FREEBIND, 1)
+        extra.bind((host, port))
+        extra.listen(MAX_STREAMS)
+        extra.settimeout(1)
+    except BaseException:
+        extra.close()
+        raise
+    return extra
+
+
 def guest_device(port_name: str = PORT_NAME) -> Path:
     for path in Path("/sys/class/virtio-ports").glob("*/name"):
         if path.read_text().strip() == port_name:
@@ -230,30 +297,45 @@ def guest_device(port_name: str = PORT_NAME) -> Path:
     raise OSError("The explicitly configured proxy serial port is absent")
 
 
-def guest_main(ready: int) -> None:
+def guest_main(ready: int, extra_listeners: tuple[tuple[str, int], ...] = ()) -> None:
     device = guest_device()
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 1080))
-        listener.listen(MAX_STREAMS)
-        listener.settimeout(1)
+    stop_event = threading.Event()
+
+    def _on_sigterm(_signum: int, _frame: object) -> None:
+        stop_event.set()
+
+    signal.signal(signal.SIGTERM, _on_sigterm)
+
+    with ExitStack() as stack:
+        primary = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+        primary.bind(("127.0.0.1", 1080))
+        primary.listen(MAX_STREAMS)
+        primary.settimeout(1)
+        listeners: list[socket.socket] = [primary]
+        for host, port in extra_listeners:
+            listeners.append(stack.enter_context(_open_extra_listener(host, port)))
         current: list[Multiplexer | None] = [None]
 
-        def accept_clients():
-            while True:
+        def accept_clients(sock: socket.socket) -> None:
+            while not stop_event.is_set():
                 try:
-                    client, _ = listener.accept()
+                    client, _ = sock.accept()
                 except TimeoutError:
                     continue
+                except OSError:
+                    break
                 mux = current[0]
-                if mux is None:
+                if mux is None or stop_event.is_set():
                     client.close()
                 else:
                     mux.add_client(client)
 
-        threading.Thread(target=accept_clients, daemon=True).start()
+        for sock in listeners:
+            threading.Thread(target=accept_clients, args=(sock,), daemon=True).start()
         reported = False
-        while True:
+        while not stop_event.is_set():
             fd = os.open(device, os.O_RDWR | os.O_NONBLOCK | os.O_NOCTTY)
+            mux: Multiplexer | None = None
             try:
                 # Discard bytes from a previous, explicitly terminated proxy
                 # session. The host replies only after this session's hello.
@@ -263,13 +345,23 @@ def guest_main(ready: int) -> None:
                 mux = Multiplexer(fd)
                 worker = threading.Thread(target=mux.run, daemon=True)
                 worker.start()
-                if not mux.ready.wait(5):
+                deadline = time.monotonic() + 5
+                while not mux.ready.is_set() and not stop_event.is_set():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    mux.ready.wait(min(0.2, remaining))
+                if stop_event.is_set():
+                    break
+                if not mux.ready.is_set():
                     mux.close()
                     raise OSError("Guest network handshake unavailable")
                 current[0] = mux
                 if not reported:
                     identity = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
-                    record = {"guest_proxy_pid": os.getpid(), "guest_proxy_start": identity}
+                    record: dict[str, object] = {"guest_proxy_pid": os.getpid(), "guest_proxy_start": identity}
+                    if extra_listeners:
+                        record["extra_listen"] = [f"{host}:{port}" for host, port in extra_listeners]
                     receipt = os.open(
                         "/run/sandbox-network-proxy.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
                     )
@@ -278,14 +370,23 @@ def guest_main(ready: int) -> None:
                     os.write(ready, json.dumps(record).encode())
                     os.close(ready)
                     reported = True
-                worker.join()
+                while worker.is_alive() and not stop_event.is_set():
+                    worker.join(timeout=0.2)
             finally:
                 current[0] = None
+                if mux is not None:
+                    mux.close()
                 os.close(fd)
-            time.sleep(0.2)
+            if not stop_event.is_set():
+                time.sleep(0.2)
 
 
 def main() -> None:
+    try:
+        extra_listeners = parse_cli_args(sys.argv[1:])
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(2)
     read_fd, write_fd = os.pipe()
     child = os.fork()
     if child:
@@ -308,7 +409,7 @@ def main() -> None:
     if null > 2:
         os.close(null)
     try:
-        guest_main(write_fd)
+        guest_main(write_fd, extra_listeners=extra_listeners)
     except OSError as error:
         with suppress(OSError):
             os.write(write_fd, ("error:" + str(error)).encode()[:4096])

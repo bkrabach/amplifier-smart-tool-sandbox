@@ -172,9 +172,10 @@ class QemuEngine:
         policy: str = "none",
         *,
         reach_channel: bool | None = None,
-        preview_channel: bool = False,
+        preview_channel: bool | None = None,
     ) -> int:
         effective_reach_channel = bool(spec.reach_channel) if reach_channel is None else reach_channel
+        effective_preview_channel = bool(spec.preview_channel) if preview_channel is None else preview_channel
         if policy not in ("none", "internet-only") or (
             policy == "internet-only"
             and (spec.guest_os != "linux" or not spec.guest_agent or not spec.network_proxy or not network.supported())
@@ -193,7 +194,7 @@ class QemuEngine:
                 binary,
                 spec,
                 reach_channel=effective_reach_channel,
-                preview_channel=preview_channel,
+                preview_channel=effective_preview_channel,
             )
         if any(
             process.verified(directory, name, identity)
@@ -358,7 +359,7 @@ class QemuEngine:
                 "-vnc",
                 f"unix:{self.socket(identity, 'vnc')}",
             ]
-        if spec.guest_agent or effective_reach_channel or preview_channel or policy == "internet-only":
+        if spec.guest_agent or effective_reach_channel or effective_preview_channel or policy == "internet-only":
             args += ["-device", "virtio-serial-pci"]
         if spec.guest_agent:
             args += [
@@ -374,7 +375,7 @@ class QemuEngine:
                 "-device",
                 f"virtserialport,chardev=reach,name={REACH_PORT_NAME}",
             ]
-        if preview_channel:
+        if effective_preview_channel:
             args += [
                 "-chardev",
                 f"socket,path={self.socket(identity, 'preview-vm')},server=on,wait=off,id=preview",
@@ -411,12 +412,12 @@ class QemuEngine:
             executable_digest=digest(executable) if executable.exists() else None,
             engine_tools=tool_identity,
             reach_channel=effective_reach_channel,
-            preview_channel=preview_channel,
+            preview_channel=effective_preview_channel,
         )
         process_extra: dict[str, object] = {"runtime_signature": runtime, "engine_tools": tool_identity}
         if effective_reach_channel:
             process_extra["reach_channel"] = True
-        if preview_channel:
+        if effective_preview_channel:
             process_extra["preview_channel"] = True
         process.record(
             directory,

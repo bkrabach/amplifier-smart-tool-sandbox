@@ -118,26 +118,106 @@ def test_v020_network_saved_session_seal_and_validate(tmp_path, monkeypatch):
     spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(update={"network_proxy": True})
     monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
     monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
-    # End-to-end saved_state.validate check on a v0.20-sealed internet-only session receipt.
+    # End-to-end saved_state.validate check on a v0.20-sealed internet-only session receipt
+    # and every subsequent wire-compatible prior runtime in COMPATIBLE_NETWORK_RUNTIMES.
     binary = tmp_path / "qemu-binary"
     binary.write_bytes(b"v020-qemu-fixture")
     bin_digest = saved_state.digest(binary)
-    v020_sig = saved_state.signature(
+    for idx, compat_runtime in enumerate(saved_state.COMPATIBLE_NETWORK_RUNTIMES):
+        compat_sig = saved_state.signature(
+            str(binary),
+            spec,
+            bin_digest,
+            network_runtime=compat_runtime,
+        )
+        session_dir = tmp_path / f"inst-{idx}"
+        session_dir.mkdir(mode=0o700)
+        (session_dir / "session.partial").write_bytes(b"v020-saved-ram")
+        saved_state.seal(session_dir, str(binary), spec, runtime_signature=compat_sig)
+        (session_dir / "session.partial").rename(session_dir / "session.bin")
+        validated = saved_state.validate(session_dir, str(binary), spec)
+        assert validated["signature"] == compat_sig
+        with pytest.raises(saved_state.SandboxComputerError) as mismatched:
+            saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
+        assert mismatched.value.code == "saved-state-incompatible"
+        with pytest.raises(saved_state.SandboxComputerError) as mismatched_preview:
+            saved_state.validate(session_dir, str(binary), spec, preview_channel=True)
+        assert mismatched_preview.value.code == "saved-state-incompatible"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NOFOLLOW saved-state validation")
+def test_7e5c16d_network_reach_saved_session_round_trips_and_rejects_mismatches(tmp_path, monkeypatch):
+    spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(
+        update={"network_proxy": True, "reach_channel": True}
+    )
+    monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
+    monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
+
+    binary = tmp_path / "qemu-binary"
+    binary.write_bytes(b"7e5c16d-qemu-fixture")
+    bin_digest = saved_state.digest(binary)
+
+    v020_runtime, reach_compat_runtime = saved_state.COMPATIBLE_NETWORK_RUNTIMES
+    reach_sig = saved_state.signature(
         str(binary),
         spec,
         bin_digest,
-        network_runtime=saved_state.COMPATIBLE_NETWORK_RUNTIMES[0],
+        reach_channel=True,
+        network_runtime=reach_compat_runtime,
     )
-    session_dir = tmp_path / "inst"
+    plain_sig = saved_state.signature(
+        str(binary),
+        spec,
+        bin_digest,
+        reach_channel=False,
+        network_runtime=reach_compat_runtime,
+    )
+    v020_reach_sig = saved_state.signature(
+        str(binary),
+        spec,
+        bin_digest,
+        reach_channel=True,
+        network_runtime=v020_runtime,
+    )
+
+    accepted_reach = saved_state.compatible_signatures(str(binary), spec, bin_digest, reach_channel=True)
+    assert reach_sig in accepted_reach
+    assert plain_sig not in accepted_reach
+    assert v020_reach_sig not in accepted_reach
+
+    accepted_plain = saved_state.compatible_signatures(str(binary), spec, bin_digest, reach_channel=False)
+    assert reach_sig not in accepted_plain
+
+    accepted_preview = saved_state.compatible_signatures(
+        str(binary), spec, bin_digest, reach_channel=True, preview_channel=True
+    )
+    assert reach_sig not in accepted_preview
+
+    # End-to-end seal + validate round-trip for a 7e5c16d reach_channel=True internet-only saved state.
+    session_dir = tmp_path / "inst-7e5c16d-reach"
     session_dir.mkdir(mode=0o700)
-    (session_dir / "session.partial").write_bytes(b"v020-saved-ram")
-    saved_state.seal(session_dir, str(binary), spec, runtime_signature=v020_sig)
+    (session_dir / "session.partial").write_bytes(b"7e5c16d-reach-ram")
+    saved_state.seal(session_dir, str(binary), spec, runtime_signature=reach_sig, reach_channel=True)
     (session_dir / "session.partial").rename(session_dir / "session.bin")
-    validated = saved_state.validate(session_dir, str(binary), spec)
-    assert validated["signature"] == v020_sig
-    with pytest.raises(saved_state.SandboxComputerError) as mismatched:
-        saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
-    assert mismatched.value.code == "saved-state-incompatible"
+
+    validated = saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
+    assert validated["signature"] == reach_sig
+    assert validated["reach_channel"] is True
+
+    with pytest.raises(saved_state.SandboxComputerError) as mismatched_reach:
+        saved_state.validate(session_dir, str(binary), spec, reach_channel=False)
+    assert mismatched_reach.value.code == "saved-state-incompatible"
+
     with pytest.raises(saved_state.SandboxComputerError) as mismatched_preview:
-        saved_state.validate(session_dir, str(binary), spec, preview_channel=True)
+        saved_state.validate(session_dir, str(binary), spec, reach_channel=True, preview_channel=True)
     assert mismatched_preview.value.code == "saved-state-incompatible"
+
+    # A hypothetical v0.20 receipt claiming reach_channel=True must still be rejected.
+    v020_dir = tmp_path / "inst-v020-reach"
+    v020_dir.mkdir(mode=0o700)
+    (v020_dir / "session.partial").write_bytes(b"v020-bad-reach")
+    saved_state.seal(v020_dir, str(binary), spec, runtime_signature=v020_reach_sig, reach_channel=True)
+    (v020_dir / "session.partial").rename(v020_dir / "session.bin")
+    with pytest.raises(saved_state.SandboxComputerError) as rejected_v020:
+        saved_state.validate(v020_dir, str(binary), spec, reach_channel=True)
+    assert rejected_v020.value.code == "saved-state-incompatible"
