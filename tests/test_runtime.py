@@ -320,3 +320,166 @@ def test_uncommitted_engine_identity_blocks_deletion(managed):
     assert failed.value.code == "operation-recovery-required"
     assert Store(root).directory(value.id).exists()
     assert not any(call[0] == "stop" for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("action", "preview_channel"),
+    [("suspend", False), ("suspend", True), ("release", True)],
+)
+def test_suspend_failure_restores_internet_only_proxy_when_guest_remains_running(
+    managed, monkeypatch, action, preview_channel
+):
+    from sandbox_computer.capabilities.sources import ubuntu_dtu
+    from sandbox_computer.engines import network
+
+    root, spec, _, statuses, _ = managed
+    tag = "preview" if preview_channel else "plain"
+    lib.baseline_import(
+        f"online-suspend-{action}-{tag}",
+        spec.model_copy(update={"network_proxy": True, "preview_channel": preview_channel}),
+        root,
+    )
+    monkeypatch.setattr(lifecycle.network_policy, "supported", lambda: True)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine,
+        "start",
+        lambda self, identity, directory, spec, resume=False, **kwargs: (
+            statuses.__setitem__(identity, "running") or 123456789
+        ),
+    )
+    prepare_calls: list[tuple[str, tuple[str, ...]]] = []
+    quiesce_calls: list[str] = []
+    counter = [0]
+
+    def fake_prepare(engine, identity, *, extra_listen=()):
+        counter[0] += 1
+        prepare_calls.append((identity, tuple(extra_listen)))
+        return {
+            "network_proxy_url": network.PROXY_URL,
+            "network_http_proxy_url": network.HTTP_PROXY_URL,
+            "network_transport": "disclosed-guest-helper-over-virtio-serial",
+            "guest_proxy_pid": str(100 + counter[0]),
+            "guest_proxy_start": str(200 + counter[0]),
+        }
+
+    def fake_quiesce(engine, identity, connection):
+        quiesce_calls.append(identity)
+
+    def failing_suspend(self, identity, directory, spec):
+        statuses[identity] = "running"
+        raise SandboxComputerError("suspend-failed", "migration aborted", "inspect")
+
+    monkeypatch.setattr(lifecycle.network_policy, "prepare_guest", fake_prepare)
+    monkeypatch.setattr(lifecycle.network_policy, "quiesce_guest", fake_quiesce)
+    monkeypatch.setattr(lifecycle.QemuEngine, "suspend", failing_suspend)
+
+    retention = "park" if action == "release" else "retain-on-failure"
+    value = lib.acquire(
+        f"online-suspend-{action}-{tag}",
+        f"rollback-{action}-{tag}",
+        "alice",
+        network="internet-only",
+        retention=retention,
+        state_root=root,
+    )
+    assert value.connection["guest_proxy_pid"] == "101"
+    prepare_calls.clear()
+
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.lifecycle(value.id, action, "alice", state_root=root)
+    assert failed.value.code == "suspend-failed"
+    assert quiesce_calls == [value.id]
+    expected_extra = (ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,) if preview_channel else ()
+    assert prepare_calls == [(value.id, expected_extra)]
+    saved = Store(root).instance(value.id)
+    assert saved.connection["guest_proxy_pid"] == "102"
+    assert saved.connection["guest_proxy_start"] == "202"
+    assert saved.pending_action == "suspend"
+
+
+def test_suspend_failure_surfaces_degraded_error_when_proxy_restore_fails_and_skips_when_paused(managed, monkeypatch):
+    from sandbox_computer.engines import network
+
+    root, spec, _, statuses, _ = managed
+    lib.baseline_import("online-degraded", spec.model_copy(update={"network_proxy": True}), root)
+    monkeypatch.setattr(lifecycle.network_policy, "supported", lambda: True)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine,
+        "start",
+        lambda self, identity, directory, spec, resume=False, **kwargs: (
+            statuses.__setitem__(identity, "running") or 123456789
+        ),
+    )
+    monkeypatch.setattr(lifecycle.network_policy, "quiesce_guest", lambda engine, identity, connection: None)
+    monkeypatch.setattr(
+        lifecycle.network_policy,
+        "prepare_guest",
+        lambda engine, identity, *, extra_listen=(): {
+            "network_proxy_url": network.PROXY_URL,
+            "network_http_proxy_url": network.HTTP_PROXY_URL,
+            "network_transport": "disclosed-guest-helper-over-virtio-serial",
+            "guest_proxy_pid": "101",
+            "guest_proxy_start": "201",
+        },
+    )
+
+    # 1. Guest remains running after failed suspend, and proxy restore fails -> explicit degraded error & cleared proxy keys.
+    v1 = lib.acquire("online-degraded", "degraded-case", "alice", network="internet-only", state_root=root)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine,
+        "suspend",
+        lambda self, identity, directory, spec: (
+            statuses.__setitem__(identity, "running")
+            or (_ for _ in ()).throw(SandboxComputerError("suspend-failed", "aborted", "inspect"))
+        ),
+    )
+    monkeypatch.setattr(
+        lifecycle.network_policy,
+        "prepare_guest",
+        lambda engine, identity, *, extra_listen=(): (_ for _ in ()).throw(
+            SandboxComputerError("guest-proxy-unavailable", "proxy bind failed", "inspect")
+        ),
+    )
+    with pytest.raises(SandboxComputerError) as degraded:
+        lib.lifecycle(v1.id, "suspend", "alice", state_root=root)
+    assert degraded.value.code == "suspend-rollback-degraded"
+    assert degraded.value.details["suspend_error_code"] == "suspend-failed"
+    assert degraded.value.details["proxy_restore_error_code"] == "guest-proxy-unavailable"
+    saved1 = Store(root).instance(v1.id)
+    assert "guest_proxy_pid" not in saved1.connection
+    assert "network_proxy_url" not in saved1.connection
+    assert saved1.error is not None
+    assert "restoring the internet-only guest proxy failed" in saved1.error
+
+    # 2. Guest remains paused after failed suspend (e.g. continuity-timeout) -> do NOT call prepare_guest.
+    monkeypatch.setattr(
+        lifecycle.network_policy,
+        "prepare_guest",
+        lambda engine, identity, *, extra_listen=(): {
+            "network_proxy_url": network.PROXY_URL,
+            "network_http_proxy_url": network.HTTP_PROXY_URL,
+            "network_transport": "disclosed-guest-helper-over-virtio-serial",
+            "guest_proxy_pid": "301",
+            "guest_proxy_start": "401",
+        },
+    )
+    v2 = lib.acquire("online-degraded", "paused-case", "alice", network="internet-only", state_root=root)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine,
+        "suspend",
+        lambda self, identity, directory, spec: (
+            statuses.__setitem__(identity, "paused")
+            or (_ for _ in ()).throw(SandboxComputerError("continuity-timeout", "still migrating", "inspect"))
+        ),
+    )
+    monkeypatch.setattr(
+        lifecycle.network_policy,
+        "prepare_guest",
+        lambda *args, **kwargs: pytest.fail("prepare_guest must not run on a paused guest"),
+    )
+    with pytest.raises(SandboxComputerError) as paused_err:
+        lib.lifecycle(v2.id, "suspend", "alice", state_root=root)
+    assert paused_err.value.code == "continuity-timeout"
+    saved2 = Store(root).instance(v2.id)
+    assert "guest_proxy_pid" not in saved2.connection
+    assert saved2.pending_action == "suspend"

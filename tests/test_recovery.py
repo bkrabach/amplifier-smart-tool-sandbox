@@ -463,3 +463,327 @@ def test_process_receipt_from_another_host_boot_is_never_adopted(tmp_path, monke
     process.record(tmp_path, "provider-process.json", "test", os.getpid())
     monkeypatch.setattr(process, "boot_identity", lambda: "different-host-boot")
     assert process.verified(tmp_path, "provider-process.json", "test") is None
+
+
+def test_discard_incomplete_save_resumes_paused_guest_via_cont(managed_recovery, monkeypatch):
+    state, statuses, calls, _, _ = managed_recovery
+    v = lib.acquire("test", "paused-incomplete-save", "owner", state_root=state)
+    directory = Store(state).directory(v.id)
+    (directory / "session.partial").write_bytes(b"interrupted before migrate")
+    Store(state).save_instance(v.model_copy(update={"pending_action": "suspend"}))
+    statuses[v.id] = "paused"
+    monkeypatch.setattr(
+        recovery,
+        "_process",
+        lambda directory, value: (
+            {"pid": 2147483646, "identity": "test-process"} if statuses.get(value.id) in ("running", "paused") else None
+        ),
+    )
+    qmp_calls: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            qmp_calls.append(execute)
+            if execute == "query-migrate":
+                return {"status": "none"}
+            if execute == "cont":
+                statuses[v.id] = "running"
+            return {}
+
+    monkeypatch.setattr(recovery, "QMP", FakeQMP)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine, "socket", lambda self, identity, name: directory / f"{name}.sock", raising=False
+    )
+
+    report = lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert qmp_calls == ["query-migrate", "cont"]
+    assert report.instance.state == "running"
+    assert report.instance.pending_action is None
+    assert report.engine_state == "running"
+    assert not (directory / "session.partial").exists()
+    retained = list(directory.glob("retained-*/session.partial"))
+    assert len(retained) == 1
+    assert retained[0].read_bytes() == b"interrupted before migrate"
+    assert calls == ["clone", "start"]
+
+
+@pytest.mark.parametrize("migrate_status", ["active", "completed"])
+def test_discard_incomplete_save_does_not_resume_paused_guest_when_migration_is_active_or_complete(
+    managed_recovery, monkeypatch, migrate_status
+):
+    state, statuses, _, _, _ = managed_recovery
+    v = lib.acquire("test", f"paused-{migrate_status}", "owner", state_root=state)
+    directory = Store(state).directory(v.id)
+    (directory / "session.partial").write_bytes(b"still-saving")
+    Store(state).save_instance(v.model_copy(update={"pending_action": "suspend"}))
+    statuses[v.id] = "paused"
+    monkeypatch.setattr(
+        recovery,
+        "_process",
+        lambda directory, value: (
+            {"pid": 2147483646, "identity": "test-process"} if statuses.get(value.id) in ("running", "paused") else None
+        ),
+    )
+    qmp_calls: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            qmp_calls.append(execute)
+            if execute == "query-migrate":
+                return {"status": migrate_status}
+            return {}
+
+    monkeypatch.setattr(recovery, "QMP", FakeQMP)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine, "socket", lambda self, identity, name: directory / f"{name}.sock", raising=False
+    )
+
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert failed.value.code == "recovery-not-settled"
+    assert qmp_calls == ["query-migrate"]
+    assert (directory / "session.partial").exists()
+
+
+@pytest.mark.parametrize("preview_channel", [False, True])
+def test_discard_incomplete_save_restores_internet_only_proxy_after_paused_guest(
+    managed_recovery, monkeypatch, preview_channel
+):
+    from sandbox_computer.capabilities.sources import ubuntu_dtu
+    from sandbox_computer.engines import network
+    from sandbox_computer.runtime import process
+
+    state, statuses, _, _, _ = managed_recovery
+    base_spec = Store(state).baseline("test").spec
+    tag = "preview" if preview_channel else "plain"
+    lib.baseline_import(
+        f"online-{tag}",
+        base_spec.model_copy(update={"network_proxy": True, "preview_channel": preview_channel}),
+        state,
+    )
+    monkeypatch.setattr(lifecycle.network_policy, "supported", lambda: True)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine,
+        "start",
+        lambda self, identity, directory, spec, resume=False, **kwargs: (
+            statuses.__setitem__(identity, "running") or 2147483646
+        ),
+    )
+    prepare_calls: list[tuple[str, tuple[str, ...]]] = []
+    check_calls: list[str] = []
+
+    def fake_prepare(engine, identity, *, extra_listen=()):
+        prepare_calls.append((identity, tuple(extra_listen)))
+        return {
+            "network_proxy_url": network.PROXY_URL,
+            "network_http_proxy_url": network.HTTP_PROXY_URL,
+            "network_transport": "disclosed-guest-helper-over-virtio-serial",
+            "guest_proxy_pid": "999",
+            "guest_proxy_start": "888",
+        }
+
+    def fake_check(engine, identity):
+        check_calls.append(identity)
+        raise SandboxComputerError("guest-proxy-unavailable", "quiesced before suspend", "inspect")
+
+    monkeypatch.setattr(network, "prepare_guest", fake_prepare)
+    v = lib.acquire(
+        f"online-{tag}",
+        f"paused-online-{tag}",
+        "owner",
+        network="internet-only",
+        state_root=state,
+    )
+    prepare_calls.clear()
+    directory = Store(state).directory(v.id)
+    (directory / "session.partial").write_bytes(b"interrupted before migrate")
+    Store(state).save_instance(v.model_copy(update={"pending_action": "suspend"}))
+    statuses[v.id] = "paused"
+    receipt_payload: dict[str, object] = {
+        "pid": 2147483646,
+        "identity": "test-process",
+        "runtime_signature": "sig-1",
+    }
+    if preview_channel:
+        receipt_payload["preview_channel"] = True
+    monkeypatch.setattr(recovery, "_process", lambda _dir, _val: receipt_payload)
+    monkeypatch.setattr(
+        process,
+        "verified",
+        lambda _dir, filename, _id: (
+            {"pid": 2147483645, "identity": "gw-proc"} if filename == "network-process.json" else receipt_payload
+        ),
+    )
+    monkeypatch.setattr(network, "check_guest", fake_check)
+    qmp_calls: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            qmp_calls.append(execute)
+            if execute == "query-migrate":
+                return {"status": "none"}
+            if execute == "cont":
+                statuses[v.id] = "running"
+            return {}
+
+    monkeypatch.setattr(recovery, "QMP", FakeQMP)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine, "socket", lambda self, identity, name: directory / f"{name}.sock", raising=False
+    )
+
+    report = lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert qmp_calls == ["query-migrate", "cont"]
+    assert check_calls == [v.id]
+    expected_extra = (ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,) if preview_channel else ()
+    assert prepare_calls == [(v.id, expected_extra)]
+    assert report.instance.state == "running"
+    assert report.instance.pending_action is None
+    assert report.instance.connection["guest_proxy_pid"] == "999"
+    assert report.instance.connection["guest_proxy_start"] == "888"
+    assert not (directory / "session.partial").exists()
+
+
+def test_discard_incomplete_save_reuses_healthy_internet_only_proxy_and_fails_closed_when_unavailable(
+    managed_recovery, monkeypatch
+):
+    from sandbox_computer.engines import network
+    from sandbox_computer.runtime import process
+
+    state, statuses, _, _, _ = managed_recovery
+    base_spec = Store(state).baseline("test").spec
+    lib.baseline_import("online-check", base_spec.model_copy(update={"network_proxy": True}), state)
+    monkeypatch.setattr(lifecycle.network_policy, "supported", lambda: True)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine,
+        "start",
+        lambda self, identity, directory, spec, resume=False, **kwargs: (
+            statuses.__setitem__(identity, "running") or 2147483646
+        ),
+    )
+    monkeypatch.setattr(
+        network,
+        "prepare_guest",
+        lambda engine, identity, *, extra_listen=(): {
+            "network_proxy_url": network.PROXY_URL,
+            "network_http_proxy_url": network.HTTP_PROXY_URL,
+            "network_transport": "disclosed-guest-helper-over-virtio-serial",
+            "guest_proxy_pid": "100",
+            "guest_proxy_start": "200",
+        },
+    )
+    v = lib.acquire("online-check", "running-online", "owner", network="internet-only", state_root=state)
+    directory = Store(state).directory(v.id)
+    (directory / "session.partial").write_bytes(b"partial")
+    Store(state).save_instance(v.model_copy(update={"pending_action": "suspend"}))
+    monkeypatch.setattr(recovery, "_process", lambda _dir, _val: {"pid": 2147483646, "identity": "test-process"})
+    monkeypatch.setattr(
+        lifecycle.QemuEngine, "socket", lambda self, identity, name: directory / f"{name}.sock", raising=False
+    )
+    qmp_calls: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            qmp_calls.append(execute)
+            if execute == "query-migrate":
+                return {"status": "failed"}
+            if execute == "cont":
+                statuses[v.id] = "running"
+            return {}
+
+    monkeypatch.setattr(recovery, "QMP", FakeQMP)
+
+    # 1. Missing host restricted gateway fails closed before QMP cont or quarantining session.partial.
+    statuses[v.id] = "paused"
+    monkeypatch.setattr(process, "verified", lambda _dir, filename, _id: None)
+    with pytest.raises(SandboxComputerError) as no_gw:
+        lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert no_gw.value.code == "network-gateway-unavailable"
+    assert qmp_calls == []
+    assert (directory / "session.partial").exists()
+
+    # 2. Gateway verified, but proxy restore fails -> explicit error, session.partial preserved.
+    monkeypatch.setattr(
+        process,
+        "verified",
+        lambda _dir, filename, _id: (
+            {"pid": 2147483645, "identity": "gw-proc"} if filename == "network-process.json" else None
+        ),
+    )
+    monkeypatch.setattr(
+        network,
+        "check_guest",
+        lambda engine, identity: (_ for _ in ()).throw(
+            SandboxComputerError("guest-proxy-unavailable", "proxy down", "inspect")
+        ),
+    )
+    monkeypatch.setattr(
+        network,
+        "prepare_guest",
+        lambda engine, identity, *, extra_listen=(): (_ for _ in ()).throw(
+            SandboxComputerError("guest-proxy-unavailable", "restore failed", "inspect")
+        ),
+    )
+    with pytest.raises(SandboxComputerError) as restore_err:
+        lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert restore_err.value.code == "guest-proxy-unavailable"
+    assert (directory / "session.partial").exists()
+    assert Store(state).instance(v.id).pending_action == "suspend"
+
+    # 3. Proxy already healthy (e.g. restored during suspend rollback) -> check_guest succeeds without calling prepare_guest.
+    monkeypatch.setattr(
+        network,
+        "check_guest",
+        lambda engine, identity: {
+            "network_proxy_url": network.PROXY_URL,
+            "network_http_proxy_url": network.HTTP_PROXY_URL,
+            "network_transport": "disclosed-guest-helper-over-virtio-serial",
+            "guest_proxy_pid": "555",
+            "guest_proxy_start": "666",
+        },
+    )
+    monkeypatch.setattr(
+        network,
+        "prepare_guest",
+        lambda *args, **kwargs: pytest.fail("prepare_guest must not run when proxy is already healthy"),
+    )
+    report = lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert report.instance.state == "running"
+    assert report.instance.pending_action is None
+    assert report.instance.connection["guest_proxy_pid"] == "555"
+    assert not (directory / "session.partial").exists()

@@ -628,3 +628,217 @@ def test_live_apple_silicon_hvf_internet_only_boots_and_stops_cleanly(tmp_path):
             for child in engine.sockets.iterdir():
                 child.unlink(missing_ok=True)
             engine.sockets.rmdir()
+
+
+def test_suspend_stops_vcpus_before_migrate_and_quits_after_seal(tmp_path, monkeypatch):
+    from sandbox_computer.engines import saved_state
+    from sandbox_computer.runtime import process
+
+    state_root = tmp_path / "state"
+    state_root.mkdir(mode=0o700)
+    engine = qemu.QemuEngine(state_root)
+    directory = state_root / "inst-stop-first"
+    directory.mkdir(mode=0o700)
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="test",
+        fidelity="prepared",
+        source_url="test",
+        memory_mb=256,
+        cpus=1,
+    )
+    events: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            events.append("qmp-open")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            events.append("qmp-close")
+
+        def call(self, execute, arguments=None, fd=None):
+            events.append(execute)
+            return {}
+
+    def fake_migrate(qmp, fd, *, incoming, timeout=180):
+        assert incoming is False
+        events.append("migrate-via-fd")
+        os.write(fd, b"consistent paused snapshot")
+
+    def fake_seal(directory_arg, binary_arg, spec_arg, **kwargs):
+        events.append("seal")
+        return {"runtime_signature": kwargs["runtime_signature"]}
+
+    monkeypatch.setattr(process, "verified", lambda *args: {"runtime_signature": "sig-1", "engine_tools": None})
+    monkeypatch.setattr(qemu.shutil, "disk_usage", lambda _path: SimpleNamespace(total=10**12, used=0, free=10**12))
+    monkeypatch.setattr(qemu, "QMP", FakeQMP)
+    monkeypatch.setattr(qemu, "_migrate_via_fd", fake_migrate)
+    monkeypatch.setattr(saved_state, "seal", fake_seal)
+    monkeypatch.setattr(process, "sync_directory", lambda _dir: None)
+
+    try:
+        engine.suspend("inst-stop-first", directory, spec)
+        assert events == ["qmp-open", "stop", "migrate-via-fd", "seal", "quit", "qmp-close"]
+        assert (directory / "session.bin").read_bytes() == b"consistent paused snapshot"
+    finally:
+        if engine.sockets.exists():
+            engine.sockets.rmdir()
+
+
+@pytest.mark.parametrize(
+    ("migrate_reply", "cont_fails"),
+    [
+        ({"status": "failed"}, False),
+        ({"status": "cancelled"}, False),
+        ({"status": "none"}, False),
+        ({}, False),
+        ({"status": "failed"}, True),
+    ],
+)
+def test_suspend_resumes_guest_with_cont_only_when_migration_is_inactive(
+    tmp_path, monkeypatch, migrate_reply, cont_fails
+):
+    from sandbox_computer.engines import saved_state
+    from sandbox_computer.runtime import process
+
+    state_root = tmp_path / "state"
+    state_root.mkdir(mode=0o700)
+    engine = qemu.QemuEngine(state_root)
+    directory = state_root / "inst-cont-on-error"
+    directory.mkdir(mode=0o700)
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="test",
+        fidelity="prepared",
+        source_url="test",
+        memory_mb=256,
+        cpus=1,
+    )
+    events: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            events.append(execute)
+            if execute == "query-migrate":
+                return migrate_reply
+            if execute == "cont" and cont_fails:
+                raise SandboxComputerError("provider-operation-failed", "cont failed", "inspect")
+            return {}
+
+    def fake_migrate(qmp, fd, *, incoming, timeout=180):
+        events.append("migrate-via-fd")
+        raise SandboxComputerError("suspend-failed", "migration aborted", "inspect")
+
+    monkeypatch.setattr(process, "verified", lambda *args: {"runtime_signature": "sig-1", "engine_tools": None})
+    monkeypatch.setattr(qemu.shutil, "disk_usage", lambda _path: SimpleNamespace(total=10**12, used=0, free=10**12))
+    monkeypatch.setattr(qemu, "QMP", FakeQMP)
+    monkeypatch.setattr(qemu, "_migrate_via_fd", fake_migrate)
+    monkeypatch.setattr(saved_state, "seal", lambda *args, **kwargs: {})
+
+    try:
+        with pytest.raises(SandboxComputerError) as failed:
+            engine.suspend("inst-cont-on-error", directory, spec)
+        assert failed.value.code == "suspend-failed"
+        assert events == ["stop", "migrate-via-fd", "query-migrate", "cont"]
+        assert "quit" not in events
+        assert not (directory / "session.bin").exists()
+        assert (directory / "session.partial").exists()
+    finally:
+        if engine.sockets.exists():
+            engine.sockets.rmdir()
+
+
+@pytest.mark.parametrize(
+    ("failure_stage", "migrate_reply", "query_raises"),
+    [
+        ("migrate", {"status": "active"}, False),
+        ("migrate", {"status": "setup"}, False),
+        ("seal", {"status": "completed"}, False),
+        ("migrate", None, True),
+    ],
+)
+def test_suspend_does_not_call_cont_when_migration_is_active_complete_or_unknown(
+    tmp_path, monkeypatch, failure_stage, migrate_reply, query_raises
+):
+    from sandbox_computer.engines import saved_state
+    from sandbox_computer.runtime import process
+
+    state_root = tmp_path / "state"
+    state_root.mkdir(mode=0o700)
+    engine = qemu.QemuEngine(state_root)
+    directory = state_root / "inst-no-cont-on-active"
+    directory.mkdir(mode=0o700)
+    spec = BootSpec(
+        guest_os="linux",
+        architecture="arm64",
+        release="test",
+        fidelity="prepared",
+        source_url="test",
+        memory_mb=256,
+        cpus=1,
+    )
+    events: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            events.append(execute)
+            if execute == "query-migrate":
+                if query_raises:
+                    raise SandboxComputerError("provider-operation-failed", "qmp lost", "inspect")
+                return migrate_reply
+            return {}
+
+    def fake_migrate(qmp, fd, *, incoming, timeout=180):
+        events.append("migrate-via-fd")
+        if failure_stage == "migrate":
+            raise SandboxComputerError("continuity-timeout", "migration timed out", "inspect")
+        os.write(fd, b"complete snapshot bytes")
+
+    def fake_seal(directory_arg, binary_arg, spec_arg, **kwargs):
+        events.append("seal")
+        if failure_stage == "seal":
+            raise SandboxComputerError("saved-state-seal-failed", "seal failed", "inspect")
+        return {}
+
+    monkeypatch.setattr(process, "verified", lambda *args: {"runtime_signature": "sig-1", "engine_tools": None})
+    monkeypatch.setattr(qemu.shutil, "disk_usage", lambda _path: SimpleNamespace(total=10**12, used=0, free=10**12))
+    monkeypatch.setattr(qemu, "QMP", FakeQMP)
+    monkeypatch.setattr(qemu, "_migrate_via_fd", fake_migrate)
+    monkeypatch.setattr(saved_state, "seal", fake_seal)
+
+    try:
+        with pytest.raises(SandboxComputerError) as failed:
+            engine.suspend("inst-no-cont-on-active", directory, spec)
+        expected_code = "continuity-timeout" if failure_stage == "migrate" else "saved-state-seal-failed"
+        assert failed.value.code == expected_code
+        assert "query-migrate" in events
+        assert "cont" not in events
+        assert "quit" not in events
+        assert not (directory / "session.bin").exists()
+        assert (directory / "session.partial").exists()
+    finally:
+        if engine.sockets.exists():
+            engine.sockets.rmdir()

@@ -4,9 +4,11 @@ import base64
 from contextlib import suppress
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import stat
+from typing import Any
 import uuid
 
 from sandbox_computer.capabilities.lifecycle.lifecycle import _owned
@@ -15,6 +17,18 @@ from sandbox_computer.runtime.store import Store, digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
 MAX_BYTES = 4 * 1024 * 1024
+ALLOWED_MODES = (0o600, 0o644)
+_UNCERTAIN_UPLOAD_CODES = frozenset(
+    {
+        "uncertain-provider-effect",
+        "guest-command-timeout",
+        "guest-output-truncated",
+        "malformed-guest-response",
+        "malformed-transfer-response",
+        "uncertain-transfer-effect",
+        "provider-operation-failed",
+    }
+)
 
 
 def _guest_path(path: str, windows: bool) -> str:
@@ -137,6 +151,141 @@ def _guest_result(result, direction: str, content: bytes) -> tuple[dict, bytes]:
         ) from error
 
 
+def _validate_transfer_options(direction: str, *, create_parents: bool, mode: int) -> None:
+    if direction not in ("upload", "export"):
+        raise SandboxComputerError(
+            "invalid-transfer", "Transfer direction must be upload or export.", "Choose a supported operation."
+        )
+    if type(create_parents) is not bool:
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "create_parents must be a boolean.",
+            "Pass True or False for create_parents.",
+        )
+    if direction == "export" and create_parents:
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "Export cannot create parent directories.",
+            "Omit create_parents when exporting from the guest.",
+        )
+    if type(mode) is not int or mode not in ALLOWED_MODES:
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "Transfer file mode must be 0o600 or 0o644.",
+            "Use 0o600 (private) or 0o644 (world-readable inside the guest).",
+        )
+
+
+def _prepare_bytes_payload(direction: str, content: bytes | bytearray | None) -> bytes:
+    if direction == "upload":
+        if not isinstance(content, (bytes, bytearray)):
+            raise SandboxComputerError(
+                "missing-input",
+                "Upload content must be bytes.",
+                "Provide bounded upload bytes of at most 4 MiB.",
+            )
+        payload_bytes = bytes(content)
+        if len(payload_bytes) > MAX_BYTES:
+            raise SandboxComputerError(
+                "input-too-large",
+                "Upload exceeds the 4 MiB bound.",
+                "Split larger artifacts or use explicit read-only installer media; no guest input was written.",
+            )
+        return payload_bytes
+    if content is not None and content != b"":
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "Export does not accept upload content.",
+            "Omit content when exporting from the guest.",
+        )
+    return b""
+
+
+def guest_transfer_bytes(
+    engine: Any,
+    identity: str,
+    direction: str,
+    guest_path: str,
+    *,
+    content: bytes | bytearray | None = None,
+    create_parents: bool = False,
+    mode: int = 0o600,
+    timeout: float = 60.0,
+) -> dict[str, object]:
+    """Run the openat2/O_TMPFILE/linkat guest file transfer helper directly against an engine handle."""
+    _validate_transfer_options(direction, create_parents=create_parents, mode=mode)
+    execute = getattr(engine, "execute", None)
+    if not callable(execute):
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "Engine does not expose a callable execute method.",
+            "Pass an active QEMU engine handle supporting guest execution.",
+        )
+    if not isinstance(identity, str) or not identity.strip():
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "Instance identity must be a non-empty string.",
+            "Pass the running instance identifier.",
+        )
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
+        raise SandboxComputerError(
+            "invalid-transfer",
+            "Transfer timeout must be a positive finite number.",
+            "Pass a positive timeout in seconds.",
+        )
+    path = _guest_path(guest_path, False)
+    payload_bytes = _prepare_bytes_payload(direction, content)
+    expected_sha256 = hashlib.sha256(payload_bytes).hexdigest()
+    header: dict[str, object] = {
+        "direction": direction,
+        "path": path,
+        "bytes": len(payload_bytes),
+        "sha256": expected_sha256,
+    }
+    if create_parents:
+        header["create_parents"] = True
+    if mode != 0o600:
+        header["mode"] = mode
+    payload = json.dumps(header).encode() + b"\n" + payload_bytes
+    helper = Path(__file__).with_name("guest_transfer.py").read_text()
+    try:
+        result = execute(identity, ["/usr/bin/python3", "-B", "-I", "-c", helper], float(timeout), input_data=payload)
+        observed, data = _guest_result(result, direction, payload_bytes)
+    except SandboxComputerError as error:
+        if direction == "upload" and error.code in _UNCERTAIN_UPLOAD_CODES:
+            raise SandboxComputerError(
+                "uncertain-transfer-effect",
+                "The new guest file may have been published before its acknowledgement was lost or rejected.",
+                "Explicitly export and compare the target with the expected checksum before retrying; no write is replayed.",
+                details={
+                    "instance_id": identity,
+                    "guest_path": path,
+                    "expected_bytes": len(payload_bytes),
+                    "expected_sha256": expected_sha256,
+                    "cause": error.code,
+                },
+            ) from error
+        raise
+    if direction == "upload":
+        return {
+            "instance_id": identity,
+            "direction": direction,
+            "guest_path": path,
+            "bytes": len(payload_bytes),
+            "sha256": expected_sha256,
+            "guest_scope_observation": observed["scope"],
+        }
+    return {
+        "instance_id": identity,
+        "direction": direction,
+        "guest_path": path,
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "data": data,
+        "guest_scope_observation": observed["scope"],
+    }
+
+
 def transfer(
     identity: str,
     direction: str,
@@ -145,11 +294,11 @@ def transfer(
     source: Path | None = None,
     state_root: Path | None = None,
     generation: int | None = None,
+    *,
+    create_parents: bool = False,
+    mode: int = 0o600,
 ) -> dict[str, object]:
-    if direction not in ("upload", "export"):
-        raise SandboxComputerError(
-            "invalid-transfer", "Transfer direction must be upload or export.", "Choose a supported operation."
-        )
+    _validate_transfer_options(direction, create_parents=create_parents, mode=mode)
     store = Store(state_root)
     with store.lock(identity):
         value = _owned(store, identity, owner, generation)
@@ -178,40 +327,24 @@ def transfer(
             raise SandboxComputerError(
                 "invalid-state", "Transfers require a running guest.", "Inspect and explicitly start or resume it."
             )
-        content = _input_content(source) if direction == "upload" else b""
-        header = {
-            "direction": direction,
-            "path": path,
-            "bytes": len(content),
-            "sha256": hashlib.sha256(content).hexdigest(),
-        }
-        payload = json.dumps(header).encode() + b"\n" + content
-        helper = Path(__file__).with_name("guest_transfer.py").read_text()
+        content = _input_content(source) if direction == "upload" else None
         try:
-            result = engine.execute(identity, ["/usr/bin/python3", "-I", "-c", helper], 60, input_data=payload)
-            observed, data = _guest_result(result, direction, content)
+            transferred = guest_transfer_bytes(
+                engine,
+                identity,
+                direction,
+                path,
+                content=content,
+                create_parents=create_parents,
+                mode=mode,
+            )
         except SandboxComputerError as error:
-            if direction == "upload" and error.code in {
-                "uncertain-provider-effect",
-                "guest-command-timeout",
-                "guest-output-truncated",
-                "malformed-guest-response",
-                "malformed-transfer-response",
-                "uncertain-transfer-effect",
-                "provider-operation-failed",
-            }:
+            if error.code == "uncertain-transfer-effect":
                 raise SandboxComputerError(
-                    "uncertain-transfer-effect",
-                    "The new guest file may have been published before its acknowledgement was lost or rejected.",
-                    "Explicitly export and compare the target with the expected checksum before retrying; no write is replayed.",
-                    details={
-                        "instance_id": identity,
-                        "generation": value.generation,
-                        "guest_path": path,
-                        "expected_bytes": len(content),
-                        "expected_sha256": hashlib.sha256(content).hexdigest(),
-                        "cause": error.code,
-                    },
+                    error.code,
+                    error.message,
+                    error.remedy,
+                    details={**error.details, "generation": value.generation},
                 ) from error
             raise
         if direction == "upload":
@@ -219,12 +352,14 @@ def transfer(
                 "instance_id": identity,
                 "generation": value.generation,
                 "guest_path": path,
-                "bytes": len(content),
-                "sha256": hashlib.sha256(content).hexdigest(),
+                "bytes": transferred["bytes"],
+                "sha256": transferred["sha256"],
                 "direction": direction,
-                "guest_scope_observation": observed["scope"],
+                "guest_scope_observation": transferred["guest_scope_observation"],
                 "next_step": "Inspect the newly created guest file; a moved opened directory is not its replacement.",
             }
+        data = transferred["data"]
+        assert isinstance(data, bytes)
         return stage_export(
             store.root / "staging",
             data,
@@ -234,7 +369,7 @@ def transfer(
                 "baseline_id": value.baseline_id,
                 "baseline_revision": value.baseline_revision,
                 "guest_path": path,
-                "guest_scope_observation": observed["scope"],
+                "guest_scope_observation": transferred["guest_scope_observation"],
             },
         )
 

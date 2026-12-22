@@ -510,17 +510,30 @@ class QemuEngine:
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with QMP(self.socket(identity, "qmp")) as qmp:
-                _migrate_via_fd(qmp, fd, incoming=False, timeout=180)
-                os.fsync(fd)
-                saved_state.seal(
-                    directory,
-                    "",
-                    spec,
-                    runtime_signature=receipt["runtime_signature"],
-                    engine_tools=receipt.get("engine_tools"),
-                    reach_channel=bool(receipt.get("reach_channel", False)),
-                    preview_channel=bool(receipt.get("preview_channel", False)),
-                )
+                qmp.call("stop")
+                try:
+                    _migrate_via_fd(qmp, fd, incoming=False, timeout=180)
+                    os.fsync(fd)
+                    saved_state.seal(
+                        directory,
+                        "",
+                        spec,
+                        runtime_signature=receipt["runtime_signature"],
+                        engine_tools=receipt.get("engine_tools"),
+                        reach_channel=bool(receipt.get("reach_channel", False)),
+                        preview_channel=bool(receipt.get("preview_channel", False)),
+                    )
+                except BaseException:
+                    with suppress(SandboxComputerError):
+                        migration = qmp.call("query-migrate")
+                        if isinstance(migration, dict) and migration.get("status") in (
+                            None,
+                            "none",
+                            "failed",
+                            "cancelled",
+                        ):
+                            qmp.call("cont")
+                    raise
                 qmp.call("quit")
             os.fsync(fd)
             temporary.replace(directory / "session.bin")

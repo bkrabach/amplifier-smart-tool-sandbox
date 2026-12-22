@@ -667,16 +667,11 @@ def mutate(
                     )
                     value = value.model_copy(update={"connection": connection})
                 if value.network == "internet-only":
-                    if baseline.spec.engine == "qemu" and use_preview:
-                        from sandbox_computer.capabilities.sources import ubuntu_dtu
-
-                        proxy_conn = network_policy.prepare_guest(
-                            engine,
-                            identity,
-                            extra_listen=(ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,),
-                        )
-                    else:
-                        proxy_conn = network_policy.prepare_guest(engine, identity)
+                    proxy_conn = _prepare_guest_proxy(
+                        engine,
+                        identity,
+                        preview_channel=baseline.spec.engine == "qemu" and use_preview,
+                    )
                     value = value.model_copy(
                         update={
                             "connection": {
@@ -696,12 +691,7 @@ def mutate(
                         "Inspect the instance; stop is not a substitute for suspend.",
                     )
                 value = _begin(store, value, action, actual.state)
-                if value.network == "internet-only":
-                    network_policy.quiesce_guest(engine, identity, value.connection)
-                engine.suspend(identity, directory, baseline.spec)
-                _wait_released(value)
-                network_policy.stop(directory, identity)
-                value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
+                value = _suspend_instance(store, engine, directory, baseline, value)
             elif action == "stop":
                 if actual.state != "running":
                     raise SandboxComputerError(
@@ -725,12 +715,7 @@ def mutate(
                     value = _destroy(store, value, baseline)
                 elif value.retention == "park" and actual.state == "running":
                     value = _begin(store, value, "suspend", actual.state)
-                    if value.network == "internet-only":
-                        network_policy.quiesce_guest(engine, identity, value.connection)
-                    engine.suspend(identity, directory, baseline.spec)
-                    _wait_released(value)
-                    network_policy.stop(directory, identity)
-                    value = value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
+                    value = _suspend_instance(store, engine, directory, baseline, value)
                 else:
                     value = actual
             elif action == "destroy":
@@ -757,6 +742,94 @@ def mutate(
     if action in ("release", "destroy"):
         _trigger_auto_prune(state_root, owner=owner, exclude_instances={identity})
     return value
+
+
+_PROXY_CONNECTION_KEYS = (
+    "network_proxy_url",
+    "network_http_proxy_url",
+    "network_transport",
+    "guest_proxy_pid",
+    "guest_proxy_start",
+)
+
+
+def _active_preview_channel(spec: BootSpec, directory: Path, identity: str, receipt: dict | None = None) -> bool:
+    if spec.engine != "qemu":
+        return False
+    verified = receipt if receipt is not None else process.verified(directory, "provider-process.json", identity)
+    if verified is not None and "preview_channel" in verified:
+        return bool(verified["preview_channel"])
+    if verified is not None and "runtime_signature" in verified:
+        return False
+    return bool(spec.preview_channel)
+
+
+def _guest_proxy_extra_listen(preview_channel: bool) -> tuple[str, ...]:
+    if not preview_channel:
+        return ()
+    from sandbox_computer.capabilities.sources import ubuntu_dtu
+
+    return (ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,)
+
+
+def _prepare_guest_proxy(engine, identity: str, *, preview_channel: bool) -> dict[str, str]:
+    extra_listen = _guest_proxy_extra_listen(preview_channel)
+    if extra_listen:
+        return network_policy.prepare_guest(engine, identity, extra_listen=extra_listen)
+    return network_policy.prepare_guest(engine, identity)
+
+
+def _suspend_instance(
+    store: Store,
+    engine,
+    directory: Path,
+    baseline: ManagedBaseline,
+    value: ManagedInstance,
+) -> ManagedInstance:
+    identity = value.id
+    quiesced = False
+    if value.network == "internet-only":
+        network_policy.quiesce_guest(engine, identity, value.connection)
+        quiesced = True
+        cleared = {k: v for k, v in value.connection.items() if k not in _PROXY_CONNECTION_KEYS}
+        value = value.model_copy(update={"connection": cleared})
+        store.save_instance(value)
+    try:
+        engine.suspend(identity, directory, baseline.spec)
+    except Exception as suspend_error:
+        if quiesced and engine.status(identity) == "running":
+            try:
+                if baseline.spec.guest_agent and baseline.spec.engine == "qemu":
+                    engine.wait_agent(identity)
+                proxy_conn = _prepare_guest_proxy(
+                    engine,
+                    identity,
+                    preview_channel=_active_preview_channel(baseline.spec, directory, identity),
+                )
+            except SandboxComputerError as restore_error:
+                suspend_code = (
+                    suspend_error.code
+                    if isinstance(suspend_error, SandboxComputerError)
+                    else type(suspend_error).__name__
+                )
+                suspend_msg = (
+                    suspend_error.message if isinstance(suspend_error, SandboxComputerError) else str(suspend_error)
+                )
+                raise SandboxComputerError(
+                    "suspend-rollback-degraded",
+                    f"Suspend failed ({suspend_code}: {suspend_msg}) and restoring the internet-only guest proxy failed ({restore_error.code}: {restore_error.message}).",
+                    "The guest is still running without a verified internet-only proxy; recover the instance (discard-incomplete-save or discard-instance) before using guest networking.",
+                    details={
+                        "suspend_error_code": suspend_code,
+                        "proxy_restore_error_code": restore_error.code,
+                    },
+                ) from restore_error
+            value = value.model_copy(update={"connection": {**value.connection, **proxy_conn}})
+            store.save_instance(value)
+        raise
+    _wait_released(value)
+    network_policy.stop(directory, identity)
+    return value.model_copy(update={"state": "suspended", "pid": None, "process_identity": None})
 
 
 def _resolve_saved_reach_channel(spec: BootSpec, directory: Path, *, partial: bool = False) -> bool:

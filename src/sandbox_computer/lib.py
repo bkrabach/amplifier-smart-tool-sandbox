@@ -329,10 +329,48 @@ def transfer(
     source: Path | None = None,
     state_root: Path | None = None,
     generation: int | None = None,
+    *,
+    create_parents: bool = False,
+    mode: int = 0o600,
 ) -> dict[str, object]:
     from sandbox_computer.capabilities.transfer import transfer as operation
 
-    return operation.transfer(instance_id, direction, guest_path, owner, source, state_root, generation)
+    return operation.transfer(
+        instance_id,
+        direction,
+        guest_path,
+        owner,
+        source,
+        state_root,
+        generation,
+        create_parents=create_parents,
+        mode=mode,
+    )
+
+
+def guest_transfer_bytes(
+    engine: object,
+    identity: str,
+    direction: str,
+    guest_path: str,
+    *,
+    content: bytes | bytearray | None = None,
+    create_parents: bool = False,
+    mode: int = 0o600,
+    timeout: float = 60.0,
+) -> dict[str, object]:
+    from sandbox_computer.capabilities.transfer import transfer as operation
+
+    return operation.guest_transfer_bytes(
+        engine,
+        identity,
+        direction,
+        guest_path,
+        content=content,
+        create_parents=create_parents,
+        mode=mode,
+        timeout=timeout,
+    )
 
 
 def source_resolve(
