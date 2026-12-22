@@ -23,6 +23,12 @@ COMPATIBLE_NETWORK_RUNTIMES: tuple[dict[str, str], ...] = (
         "network_stream.py": "400621301f34d45af3cafe5e9260e1dae639dae22c8ed461a6bf87b4e3fdf95b",
         "gateway.py": "cf6f16d04545add047365a6637ac129fd795f1ab74f70ea6d690cdec153c4f8c",
     },
+    # Pre-container-egress network runtime (7e5c16d; wire-compatible virtio-serial layout)
+    {
+        "network.py": "efc681b0226fef89125f1ec8d29394e164f19af8aa40b018e3d61c9dabd18991",
+        "network_stream.py": "e869b04fe96f93f400419f8dd2540782c0ded507a8cd31c73873c6be3b2e9a4e",
+        "gateway.py": "ea268e939e6df63b31644eb99dcba9286b8a188bf3215ca67c7e89e12740f2d1",
+    },
 )
 
 

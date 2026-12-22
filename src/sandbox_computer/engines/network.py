@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from sandbox_computer.engines import gateway
+from sandbox_computer.engines import gateway, network_stream
 from sandbox_computer.runtime import process
 from sandbox_computer.schemas import SandboxComputerError
 
@@ -176,9 +176,15 @@ def stop(directory: Path, identity: str) -> None:
     process.stop_verified(directory, "network-process.json", identity)
 
 
-def prepare_guest(provider, identity: str) -> dict[str, str]:
+def prepare_guest(provider, identity: str, *, extra_listen: tuple[str, ...] = ()) -> dict[str, str]:
+    validated_extra = [
+        f"{host}:{port}" for host, port in (network_stream.parse_extra_listen(addr) for addr in extra_listen)
+    ]
     code = Path(__file__).with_name("network_stream.py").read_text()
-    result = provider.execute(identity, ["/usr/bin/python3", "-I", "-c", code], 20)
+    argv = ["/usr/bin/python3", "-I", "-c", code]
+    for addr in validated_extra:
+        argv.extend(["--extra-listen", addr])
+    result = provider.execute(identity, argv, 20)
     if result.exit_code:
         raise SandboxComputerError(
             "guest-proxy-unavailable",

@@ -118,26 +118,28 @@ def test_v020_network_saved_session_seal_and_validate(tmp_path, monkeypatch):
     spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(update={"network_proxy": True})
     monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
     monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
-    # End-to-end saved_state.validate check on a v0.20-sealed internet-only session receipt.
+    # End-to-end saved_state.validate check on a v0.20-sealed internet-only session receipt
+    # and every subsequent wire-compatible prior runtime in COMPATIBLE_NETWORK_RUNTIMES.
     binary = tmp_path / "qemu-binary"
     binary.write_bytes(b"v020-qemu-fixture")
     bin_digest = saved_state.digest(binary)
-    v020_sig = saved_state.signature(
-        str(binary),
-        spec,
-        bin_digest,
-        network_runtime=saved_state.COMPATIBLE_NETWORK_RUNTIMES[0],
-    )
-    session_dir = tmp_path / "inst"
-    session_dir.mkdir(mode=0o700)
-    (session_dir / "session.partial").write_bytes(b"v020-saved-ram")
-    saved_state.seal(session_dir, str(binary), spec, runtime_signature=v020_sig)
-    (session_dir / "session.partial").rename(session_dir / "session.bin")
-    validated = saved_state.validate(session_dir, str(binary), spec)
-    assert validated["signature"] == v020_sig
-    with pytest.raises(saved_state.SandboxComputerError) as mismatched:
-        saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
-    assert mismatched.value.code == "saved-state-incompatible"
-    with pytest.raises(saved_state.SandboxComputerError) as mismatched_preview:
-        saved_state.validate(session_dir, str(binary), spec, preview_channel=True)
-    assert mismatched_preview.value.code == "saved-state-incompatible"
+    for idx, compat_runtime in enumerate(saved_state.COMPATIBLE_NETWORK_RUNTIMES):
+        compat_sig = saved_state.signature(
+            str(binary),
+            spec,
+            bin_digest,
+            network_runtime=compat_runtime,
+        )
+        session_dir = tmp_path / f"inst-{idx}"
+        session_dir.mkdir(mode=0o700)
+        (session_dir / "session.partial").write_bytes(b"v020-saved-ram")
+        saved_state.seal(session_dir, str(binary), spec, runtime_signature=compat_sig)
+        (session_dir / "session.partial").rename(session_dir / "session.bin")
+        validated = saved_state.validate(session_dir, str(binary), spec)
+        assert validated["signature"] == compat_sig
+        with pytest.raises(saved_state.SandboxComputerError) as mismatched:
+            saved_state.validate(session_dir, str(binary), spec, reach_channel=True)
+        assert mismatched.value.code == "saved-state-incompatible"
+        with pytest.raises(saved_state.SandboxComputerError) as mismatched_preview:
+            saved_state.validate(session_dir, str(binary), spec, preview_channel=True)
+        assert mismatched_preview.value.code == "saved-state-incompatible"

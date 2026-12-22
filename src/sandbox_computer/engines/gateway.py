@@ -1,4 +1,4 @@
-"""Bounded SOCKS5 and HTTP CONNECT gateway. Standalone worker; no guest-selected host tools."""
+"""Bounded SOCKS5, HTTP CONNECT, and HTTP forward gateway. Standalone worker; no guest-selected host tools."""
 
 from contextlib import suppress
 import ctypes
@@ -20,6 +20,21 @@ MAX_SECONDS = 300
 IDLE_SECONDS = 30
 MAX_CONNECT_HEADER = 8192
 MAX_CONTROL_LINE = 4096
+ALLOWED_HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"})
+_HOP_BY_HOP_HEADERS = frozenset(
+    {
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "upgrade",
+    }
+)
+_PROTECTED_END_TO_END_HEADERS = frozenset({"host", "content-length", "transfer-encoding"})
+_HTTP_TOKEN_CHARS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&'*+-.^_`|~")
 SERVICE_ADDRESSES = {"168.63.129.16"}
 _IFF_LOOPBACK = 0x8
 _IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -449,6 +464,166 @@ def serve_http_connect(channel: socket.socket, prefix: bytes = b"") -> None:
             channel.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
 
 
+class _HttpProxyError(ValueError):
+    def __init__(self, status: int, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.reason = reason
+
+
+def _http_error_response(status: int, reason: str) -> bytes:
+    return f"HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode("ascii")
+
+
+def _parse_http_authority(authority: str) -> tuple[str, int]:
+    if not authority or "@" in authority:
+        raise _HttpProxyError(400, "Bad Request", "Invalid or credentialed HTTP URI authority")
+    if authority.startswith("["):
+        host_part, sep, remainder = authority[1:].partition("]")
+        if not sep or not host_part or "]" in host_part:
+            raise _HttpProxyError(400, "Bad Request", "Invalid bracketed HTTP authority")
+        if remainder == "":
+            port = 80
+        elif remainder.startswith(":"):
+            port_text = remainder[1:]
+            if not port_text.isascii() or not port_text.isdigit():
+                raise _HttpProxyError(400, "Bad Request", "Invalid HTTP port")
+            port = int(port_text)
+        else:
+            raise _HttpProxyError(400, "Bad Request", "Invalid bracketed HTTP authority")
+        host = host_part
+    elif ":" in authority:
+        host, _, port_text = authority.partition(":")
+        if not host or ":" in port_text or not port_text.isascii() or not port_text.isdigit():
+            raise _HttpProxyError(400, "Bad Request", "Invalid HTTP host:port authority")
+        port = int(port_text)
+    else:
+        host = authority
+        port = 80
+    if not host or port < 1 or port > 65535:
+        raise _HttpProxyError(400, "Bad Request", "HTTP host or port out of range")
+    if port != 80:
+        raise _HttpProxyError(403, "Forbidden", "Only port 80 is allowed for plain HTTP forwarding")
+    return host, port
+
+
+def _parse_http_target(target: str) -> tuple[str, str, int, str]:
+    if not target or any(ord(char) < 33 or ord(char) > 126 or char in "#\\" for char in target):
+        raise _HttpProxyError(400, "Bad Request", "Invalid HTTP request target")
+    if "://" not in target:
+        raise _HttpProxyError(400, "Bad Request", "Absolute http:// URI is required")
+    scheme, _, rest = target.partition("://")
+    if scheme.lower() != "http":
+        raise _HttpProxyError(403, "Forbidden", "Only http:// targets are allowed for plain HTTP forwarding")
+    if not rest:
+        raise _HttpProxyError(400, "Bad Request", "Missing HTTP URI authority")
+    slash_idx = rest.find("/")
+    query_idx = rest.find("?")
+    if slash_idx != -1 and (query_idx == -1 or slash_idx < query_idx):
+        authority, origin_target = rest[:slash_idx], rest[slash_idx:]
+    elif query_idx != -1:
+        authority, origin_target = rest[:query_idx], "/" + rest[query_idx:]
+    else:
+        authority, origin_target = rest, "/"
+    host, port = _parse_http_authority(authority)
+    return authority, host, port, origin_target
+
+
+def _rewrite_http_headers(header_lines: list[str], authority: str) -> tuple[list[tuple[str, str]], bool]:
+    raw_headers: list[tuple[str, str]] = []
+    connection_tokens: set[str] = set()
+    host_count = 0
+    for line in header_lines:
+        if not line or line[0] in (" ", "\t") or ":" not in line:
+            raise _HttpProxyError(400, "Bad Request", "Malformed HTTP header line")
+        name, _, value = line.partition(":")
+        if not name or any(char not in _HTTP_TOKEN_CHARS for char in name):
+            raise _HttpProxyError(400, "Bad Request", "Malformed HTTP header name")
+        if any(char != "\t" and (ord(char) < 32 or ord(char) > 126) for char in value):
+            raise _HttpProxyError(400, "Bad Request", "Invalid control character in HTTP header value")
+        lower_name = name.lower()
+        if lower_name == "host":
+            host_count += 1
+            if host_count > 1:
+                raise _HttpProxyError(400, "Bad Request", "Duplicate Host header")
+        if lower_name in ("connection", "proxy-connection"):
+            connection_tokens.update(tok.strip().lower() for tok in value.split(",") if tok.strip())
+        raw_headers.append((name, value))
+
+    strip_names = _HOP_BY_HOP_HEADERS | (connection_tokens - _PROTECTED_END_TO_END_HEADERS)
+    kept_headers = [(name, value) for name, value in raw_headers if name.lower() not in strip_names]
+    if host_count == 0:
+        kept_headers.insert(0, ("Host", f" {authority}"))
+    has_body = any(name.lower() in ("content-length", "transfer-encoding") for name, _ in kept_headers)
+    kept_headers.append(("Connection", " close"))
+    return kept_headers, has_body
+
+
+def parse_http_forward_request(header: bytes) -> tuple[str, int, bytes, bool]:
+    if b"\x00" in header:
+        raise _HttpProxyError(400, "Bad Request", "Invalid control character in HTTP proxy request")
+    try:
+        text = header.decode("ascii")
+    except UnicodeDecodeError as error:
+        raise _HttpProxyError(400, "Bad Request", "Non-ASCII HTTP proxy header") from error
+    lines = text.split("\r\n")
+    if not lines or not lines[0]:
+        raise _HttpProxyError(400, "Bad Request", "Empty HTTP proxy request")
+    if any("\r" in line or "\n" in line for line in lines):
+        raise _HttpProxyError(400, "Bad Request", "Bare CR or LF in HTTP proxy request")
+
+    parts = lines[0].split(" ")
+    if len(parts) != 3 or parts[2] not in ("HTTP/1.0", "HTTP/1.1"):
+        raise _HttpProxyError(400, "Bad Request", "Malformed HTTP request line")
+    method, target, version = parts
+    if not method or any(char not in _HTTP_TOKEN_CHARS for char in method):
+        raise _HttpProxyError(400, "Bad Request", "Malformed HTTP method")
+    if method not in ALLOWED_HTTP_METHODS:
+        raise _HttpProxyError(405, "Method Not Allowed", f"HTTP method {method} is not allowed")
+
+    authority, host, port, origin_target = _parse_http_target(target)
+    kept_headers, has_body = _rewrite_http_headers(lines[1:], authority)
+    rebuilt = (
+        f"{method} {origin_target} {version}\r\n"
+        + "".join(f"{name}:{value}\r\n" for name, value in kept_headers)
+        + "\r\n"
+    ).encode("ascii")
+    return host, port, rebuilt, has_body
+
+
+def serve_http_forward(channel: socket.socket, prefix: bytes = b"") -> None:
+    channel.settimeout(5)
+    connected = False
+    try:
+        buffer = bytearray(prefix)
+        while b"\r\n\r\n" not in buffer:
+            if len(buffer) >= MAX_CONNECT_HEADER:
+                raise _HttpProxyError(400, "Bad Request", "HTTP proxy header exceeds size bound")
+            chunk = channel.recv(min(4096, MAX_CONNECT_HEADER - len(buffer)))
+            if not chunk:
+                raise EOFError
+            buffer.extend(chunk)
+        header, _, trailing = bytes(buffer).partition(b"\r\n\r\n")
+        host, port, rewritten, has_body = parse_http_forward_request(header)
+        with open_public(host, port) as upstream:
+            connected = True
+            upstream.sendall(rewritten)
+            if has_body and trailing:
+                upstream.sendall(trailing)
+            relay(channel, upstream)
+    except _HttpProxyError as error:
+        if not connected:
+            with suppress(OSError):
+                channel.sendall(_http_error_response(error.status, error.reason))
+    except EOFError:
+        return
+    except (OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError):
+        # Do not return host resolver errors, interface details or credentials.
+        if not connected:
+            with suppress(OSError):
+                channel.sendall(_http_error_response(403, "Forbidden"))
+
+
 def serve_client(channel: socket.socket) -> None:
     channel.settimeout(5)
     try:
@@ -460,8 +635,7 @@ def serve_client(channel: socket.socket) -> None:
     elif first == b"C":
         serve_http_connect(channel, first)
     elif b"A" <= first <= b"Z":
-        with suppress(OSError):
-            channel.sendall(b"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n")
+        serve_http_forward(channel, first)
 
 
 def _read_control_line(channel: socket.socket) -> bytes:
