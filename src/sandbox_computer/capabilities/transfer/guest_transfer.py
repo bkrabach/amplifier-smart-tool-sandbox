@@ -16,6 +16,7 @@ import stat
 import sys
 
 MAX_BYTES = 4 * 1024 * 1024
+ALLOWED_MODES = (0o600, 0o644)
 RESOLVE = 0x01 | 0x02 | 0x04 | 0x08  # NO_XDEV, NO_MAGICLINKS, NO_SYMLINKS, BENEATH
 
 
@@ -70,11 +71,54 @@ def path_parts(path: str) -> tuple[str, str]:
     return "/".join(value.parts[2:-1]) or ".", value.parts[-1]
 
 
+def open_parent(root: int, parent_path: str, *, create_parents: bool = False) -> int:
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    if not create_parents or parent_path == ".":
+        return opened(root, parent_path, dir_flags)
+    current = root
+    try:
+        for segment in parent_path.split("/"):
+            created = False
+            try:
+                nxt = opened(current, segment, dir_flags)
+            except OSError as error:
+                if error.errno != errno.ENOENT:
+                    raise
+                try:
+                    os.mkdir(segment, 0o755, dir_fd=current)
+                    created = True
+                except FileExistsError:
+                    pass
+                nxt = opened(current, segment, dir_flags)
+                if created:
+                    try:
+                        os.fchmod(nxt, 0o755)
+                    except BaseException:
+                        os.close(nxt)
+                        raise
+            if current != root:
+                os.close(current)
+            current = nxt
+        return current
+    except BaseException:
+        if current != root:
+            os.close(current)
+        raise
+
+
 def transfer(header: dict, content: bytes) -> dict:
     parent_path, name = path_parts(header["path"])
     direction = header["direction"]
     if direction not in ("upload", "export"):
         raise TransferError("invalid-transfer", "Direction must be upload or export.")
+    create_parents = header.get("create_parents", False)
+    if type(create_parents) is not bool:
+        raise TransferError("invalid-transfer", "create_parents must be a boolean.")
+    if direction == "export" and create_parents:
+        raise TransferError("invalid-transfer", "Export cannot create parent directories.")
+    mode = header.get("mode", 0o600)
+    if type(mode) is not int or mode not in ALLOWED_MODES:
+        raise TransferError("invalid-transfer", "Transfer mode must be 0o600 or 0o644.")
     if len(content) > MAX_BYTES:
         raise TransferError("input-too-large", "Atomic staging is bounded to4MiB.")
     if direction == "upload" and (
@@ -88,7 +132,7 @@ def transfer(header: dict, content: bytes) -> dict:
     fd = None
     committed = False
     try:
-        parent = opened(root, parent_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        parent = open_parent(root, parent_path, create_parents=create_parents)
         root_info, parent_info = os.fstat(root), os.fstat(parent)
         scope = {
             "root_device": root_info.st_dev,
@@ -101,13 +145,14 @@ def transfer(header: dict, content: bytes) -> dict:
             anonymous = getattr(os, "O_TMPFILE", None)
             if anonymous is None:
                 raise TransferError("atomic-staging-unavailable", "Guest Python lacks anonymous-file support.")
-            fd = os.open(".", anonymous | os.O_RDWR | os.O_CLOEXEC, 0o600, dir_fd=parent)
+            fd = os.open(".", anonymous | os.O_RDWR | os.O_CLOEXEC, mode, dir_fd=parent)
             remaining = memoryview(content)
             while remaining:
                 count = os.write(fd, remaining)
                 if not count:
                     raise TransferError("transfer-incomplete", "Guest file write made no progress.")
                 remaining = remaining[count:]
+            os.fchmod(fd, mode)
             os.fsync(fd)
             publish(fd, parent, name)
             committed = True

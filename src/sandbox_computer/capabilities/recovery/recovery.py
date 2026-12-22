@@ -264,21 +264,24 @@ def recover(
                     "No matching incomplete suspension is recorded.",
                     "Do not clear another pending operation by discarding unrelated files.",
                 )
-            if baseline.spec.engine != "qemu" or actual != "running" or receipt is None:
+            if baseline.spec.engine != "qemu" or actual not in ("running", "paused") or receipt is None:
                 raise SandboxComputerError(
                     "recovery-not-settled",
-                    "Incomplete save can be set aside only for a verified still-running QEMU guest.",
+                    "Incomplete save can be set aside only for a verified running or paused QEMU guest.",
                     "Preserve partial state until the engine outcome is known.",
                 )
             _control_identity(engine, baseline, identity)
             with QMP(engine.socket(identity, "qmp")) as qmp:
                 status = qmp.call("query-migrate").get("status")
-            if status not in (None, "none", "failed", "cancelled"):
-                raise SandboxComputerError(
-                    "recovery-not-settled",
-                    "Saved-state transfer remains active or complete.",
-                    "Do not discard its execution state; observe or finalize it.",
-                )
+                if status not in (None, "none", "failed", "cancelled"):
+                    raise SandboxComputerError(
+                        "recovery-not-settled",
+                        "Saved-state transfer remains active or complete.",
+                        "Do not discard its execution state; observe or finalize it.",
+                    )
+                if actual == "paused":
+                    qmp.call("cont")
+                    actual = "running"
             _quarantine(directory, ["session.partial", "session.json", "session.json.new"])
             value = value.model_copy(
                 update={"state": "running", "pid": receipt["pid"], "process_identity": receipt["identity"]}

@@ -463,3 +463,101 @@ def test_process_receipt_from_another_host_boot_is_never_adopted(tmp_path, monke
     process.record(tmp_path, "provider-process.json", "test", os.getpid())
     monkeypatch.setattr(process, "boot_identity", lambda: "different-host-boot")
     assert process.verified(tmp_path, "provider-process.json", "test") is None
+
+
+def test_discard_incomplete_save_resumes_paused_guest_via_cont(managed_recovery, monkeypatch):
+    state, statuses, calls, _, _ = managed_recovery
+    v = lib.acquire("test", "paused-incomplete-save", "owner", state_root=state)
+    directory = Store(state).directory(v.id)
+    (directory / "session.partial").write_bytes(b"interrupted before migrate")
+    Store(state).save_instance(v.model_copy(update={"pending_action": "suspend"}))
+    statuses[v.id] = "paused"
+    monkeypatch.setattr(
+        recovery,
+        "_process",
+        lambda directory, value: (
+            {"pid": 2147483646, "identity": "test-process"} if statuses.get(value.id) in ("running", "paused") else None
+        ),
+    )
+    qmp_calls: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            qmp_calls.append(execute)
+            if execute == "query-migrate":
+                return {"status": "none"}
+            if execute == "cont":
+                statuses[v.id] = "running"
+            return {}
+
+    monkeypatch.setattr(recovery, "QMP", FakeQMP)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine, "socket", lambda self, identity, name: directory / f"{name}.sock", raising=False
+    )
+
+    report = lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert qmp_calls == ["query-migrate", "cont"]
+    assert report.instance.state == "running"
+    assert report.instance.pending_action is None
+    assert report.engine_state == "running"
+    assert not (directory / "session.partial").exists()
+    retained = list(directory.glob("retained-*/session.partial"))
+    assert len(retained) == 1
+    assert retained[0].read_bytes() == b"interrupted before migrate"
+    assert calls == ["clone", "start"]
+
+
+@pytest.mark.parametrize("migrate_status", ["active", "completed"])
+def test_discard_incomplete_save_does_not_resume_paused_guest_when_migration_is_active_or_complete(
+    managed_recovery, monkeypatch, migrate_status
+):
+    state, statuses, _, _, _ = managed_recovery
+    v = lib.acquire("test", f"paused-{migrate_status}", "owner", state_root=state)
+    directory = Store(state).directory(v.id)
+    (directory / "session.partial").write_bytes(b"still-saving")
+    Store(state).save_instance(v.model_copy(update={"pending_action": "suspend"}))
+    statuses[v.id] = "paused"
+    monkeypatch.setattr(
+        recovery,
+        "_process",
+        lambda directory, value: (
+            {"pid": 2147483646, "identity": "test-process"} if statuses.get(value.id) in ("running", "paused") else None
+        ),
+    )
+    qmp_calls: list[str] = []
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            qmp_calls.append(execute)
+            if execute == "query-migrate":
+                return {"status": migrate_status}
+            return {}
+
+    monkeypatch.setattr(recovery, "QMP", FakeQMP)
+    monkeypatch.setattr(
+        lifecycle.QemuEngine, "socket", lambda self, identity, name: directory / f"{name}.sock", raising=False
+    )
+
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.recover(v.id, "owner", v.generation, "discard-incomplete-save", state)
+    assert failed.value.code == "recovery-not-settled"
+    assert qmp_calls == ["query-migrate"]
+    assert (directory / "session.partial").exists()
