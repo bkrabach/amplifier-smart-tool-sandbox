@@ -68,9 +68,12 @@ _MAX_MEMORY_MB = 65536
 
 DOCKER_DAEMON_CONFIG_PATH = "/etc/docker/daemon.json"
 DOCKER_PROXY_DROPIN_PATH = "/etc/systemd/system/docker.service.d/sandbox-proxy.conf"
+GUEST_PROXY_PROFILE_PATH = "/etc/profile.d/sandbox-proxy.sh"
+DOCKER_ROOT_CLIENT_CONFIG_PATH = "/root/.docker/config.json"
+DOCKER_SANDBOX_CLIENT_CONFIG_PATH = "/home/sandbox/.docker/config.json"
 DOCKER_CLIENT_CONFIG_PATHS: tuple[str, str] = (
-    "/root/.docker/config.json",
-    "/home/sandbox/.docker/config.json",
+    DOCKER_ROOT_CLIENT_CONFIG_PATH,
+    DOCKER_SANDBOX_CLIENT_CONFIG_PATH,
 )
 PREVIEW_BRIDGE_UNIT_PATH = "/etc/systemd/system/sandbox-preview-bridge.service"
 PREVIEW_BRIDGE_SERVICE = "sandbox-preview-bridge.service"
@@ -145,9 +148,12 @@ __all__ = [
     "DOCKER_CLIENT_CONFIG_PATHS",
     "DOCKER_DAEMON_CONFIG_PATH",
     "DOCKER_PROXY_DROPIN_PATH",
+    "DOCKER_ROOT_CLIENT_CONFIG_PATH",
+    "DOCKER_SANDBOX_CLIENT_CONFIG_PATH",
     "DOCKER_SERVICE",
     "FILE_OWNER",
     "GUEST_PROXY_PORT",
+    "GUEST_PROXY_PROFILE_PATH",
     "PREVIEW_BRIDGE_SERVICE",
     "PREVIEW_BRIDGE_UNIT_PATH",
     "PREVIEW_PORT_NAME",
@@ -165,6 +171,7 @@ __all__ = [
     "dtu_provision_script",
     "dtu_runcmd",
     "dtu_write_files",
+    "guest_proxy_profile_script",
     "preview_bridge_systemd_unit",
     "render_dtu_cloud_config",
     "seed_files",
@@ -526,6 +533,39 @@ def docker_proxy_dropin(
     return "\n".join(lines)
 
 
+def guest_proxy_profile_script(
+    *,
+    policy: str = "none",
+    proxy_url: str = DEFAULT_DOCKER_HTTP_PROXY_URL,
+    no_proxy: str = DEFAULT_DOCKER_NO_PROXY,
+) -> str | None:
+    """Return ``/etc/profile.d/sandbox-proxy.sh`` strictly for ``policy="internet-only"``.
+
+    Exports loopback proxy environment variables for guest login shells (needed by
+    client-side ``docker buildx`` / BuildKit registry token resolution, which does
+    not inherit ``docker.service``'s systemd drop-in or ``~/.docker/config.json``).
+    Validates ``proxy_url`` and ``no_proxy`` fail-closed even when ``policy="none"``,
+    returning ``None`` for offline guests.
+    """
+    validated_policy = _validate_policy(policy)
+    validated_proxy = _validate_http_proxy_url(proxy_url)
+    validated_no_proxy = _validate_no_proxy(no_proxy)
+    if validated_policy != "internet-only":
+        return None
+    proxy_q = shlex.quote(validated_proxy)
+    no_proxy_q = shlex.quote(validated_no_proxy)
+    lines = [
+        f"export HTTP_PROXY={proxy_q}",
+        f"export HTTPS_PROXY={proxy_q}",
+        f"export http_proxy={proxy_q}",
+        f"export https_proxy={proxy_q}",
+        f"export NO_PROXY={no_proxy_q}",
+        f"export no_proxy={no_proxy_q}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def preview_bridge_systemd_unit(
     *,
     preview_port: int = DEFAULT_PREVIEW_PORT,
@@ -608,6 +648,7 @@ def dtu_guest_files(
         address_pool_base=address_pool_base,
     )
     dropin = docker_proxy_dropin(policy=validated_policy, proxy_url=proxy_url, no_proxy=no_proxy)
+    proxy_profile = guest_proxy_profile_script(policy=validated_policy, proxy_url=proxy_url, no_proxy=no_proxy)
     client_proxy = docker_client_proxy_config(
         policy=validated_policy,
         container_proxy_url=container_proxy_url,
@@ -624,9 +665,14 @@ def dtu_guest_files(
     files: dict[str, str] = {DOCKER_DAEMON_CONFIG_PATH: daemon_json}
     if dropin is not None:
         files[DOCKER_PROXY_DROPIN_PATH] = dropin
+    if proxy_profile is not None:
+        files[GUEST_PROXY_PROFILE_PATH] = proxy_profile
     if client_proxy is not None:
-        for config_path in DOCKER_CLIENT_CONFIG_PATHS:
-            files[config_path] = client_proxy
+        # Never write under /home/sandbox during cloud-init write_files: write_files runs
+        # before users_groups creates the sandbox user and would pre-create /home/sandbox
+        # owned by root:root. dtu_provision_script() installs the sandbox user's copy
+        # with sandbox:sandbox ownership during runcmd instead.
+        files[DOCKER_ROOT_CLIENT_CONFIG_PATH] = client_proxy
     if include_bridge_scripts:
         network_stream_file = network_stream.__file__
         if network_stream_file is None:
@@ -736,13 +782,24 @@ def dtu_provision_script(
 
     parts: list[str] = []
     if validated_policy == "none":
-        parts.append(f"rm -f {DOCKER_PROXY_DROPIN_PATH}")
+        parts.append(f"rm -f {DOCKER_PROXY_DROPIN_PATH} {GUEST_PROXY_PROFILE_PATH}")
         cfg_list = " ".join(DOCKER_CLIENT_CONFIG_PATHS)
         parts.append(f"for cfg in {cfg_list}; do")
         parts.append('  if [ -e "$cfg" ] || [ -L "$cfg" ]; then')
         parts.append('    rm -f "$cfg"')
         parts.append("  fi")
         parts.append("done")
+    else:
+        parts.extend(
+            [
+                f"if id sandbox >/dev/null 2>&1 && [ ! -L /home/sandbox ] && [ -d /home/sandbox ] && [ -f {DOCKER_ROOT_CLIENT_CONFIG_PATH} ]; then",
+                f"  if [ ! -L /home/sandbox/.docker ] && [ ! -L {DOCKER_SANDBOX_CLIENT_CONFIG_PATH} ]; then",
+                "    install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker",
+                f"    install -m 0644 -o sandbox -g sandbox {DOCKER_ROOT_CLIENT_CONFIG_PATH} {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
+                "  fi",
+                "fi",
+            ]
+        )
     parts.append("systemctl daemon-reload")
     parts.append(f"systemctl enable {PREVIEW_BRIDGE_SERVICE}")
     if start_services:
@@ -1185,6 +1242,16 @@ def dtu_install_script(
         "  usermod -aG docker sandbox",
         "fi",
     ]
+    proxy_profile_text = guest_proxy_profile_script(policy="internet-only", proxy_url=validated_proxy)
+    assert proxy_profile_text is not None
+    proxy_profile_q = shlex.quote(proxy_profile_text)
+    lines.extend(
+        [
+            "mkdir -p /etc/profile.d",
+            f"printf '%s' {proxy_profile_q} > {GUEST_PROXY_PROFILE_PATH}",
+            f"chmod 0644 {GUEST_PROXY_PROFILE_PATH}",
+        ]
+    )
     if validated_container_proxy is not None:
         client_proxy_json = docker_client_proxy_config(
             policy="internet-only",
@@ -1195,12 +1262,15 @@ def dtu_install_script(
         lines.extend(
             [
                 "mkdir -p /root/.docker",
-                f"printf '%s' {client_proxy_q} > /root/.docker/config.json",
-                "chmod 0644 /root/.docker/config.json",
-                "if [ -d /home/sandbox ]; then",
-                "  mkdir -p /home/sandbox/.docker",
-                f"  printf '%s' {client_proxy_q} > /home/sandbox/.docker/config.json",
-                "  chmod 0644 /home/sandbox/.docker/config.json",
+                f"printf '%s' {client_proxy_q} > {DOCKER_ROOT_CLIENT_CONFIG_PATH}",
+                f"chmod 0644 {DOCKER_ROOT_CLIENT_CONFIG_PATH}",
+                "if id sandbox >/dev/null 2>&1 && [ ! -L /home/sandbox ] && [ -d /home/sandbox ]; then",
+                f"  if [ ! -L /home/sandbox/.docker ] && [ ! -L {DOCKER_SANDBOX_CLIENT_CONFIG_PATH} ]; then",
+                "    install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker",
+                f"    printf '%s' {client_proxy_q} > {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
+                f"    chown sandbox:sandbox {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
+                f"    chmod 0644 {DOCKER_SANDBOX_CLIENT_CONFIG_PATH}",
+                "  fi",
                 "fi",
             ]
         )

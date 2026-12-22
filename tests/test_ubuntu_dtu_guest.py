@@ -301,11 +301,14 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
         expected_paths.update(
             {
                 "/etc/systemd/system/docker.service.d/sandbox-proxy.conf",
+                "/etc/profile.d/sandbox-proxy.sh",
                 "/root/.docker/config.json",
-                "/home/sandbox/.docker/config.json",
             }
         )
     assert set(files_by_path) == expected_paths
+    # Regression guard: cloud-init write_files must never touch /home/sandbox because
+    # write_files runs before users_groups and would pre-create /home/sandbox as root:root.
+    assert not any(path.startswith("/home/sandbox") for path in files_by_path)
 
     for path, (entry, decoded) in files_by_path.items():
         assert entry["owner"] == "root:root"
@@ -328,11 +331,15 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
         assert "Environment=HTTP_PROXY=http://127.0.0.1:1080" in dropin
         assert "Environment=HTTPS_PROXY=http://127.0.0.1:1080" in dropin
         assert "Environment=NO_PROXY=127.0.0.1,localhost" in dropin
-        for cfg_path in ubuntu_dtu.DOCKER_CLIENT_CONFIG_PATHS:
-            _, cfg_raw = files_by_path[cfg_path]
-            assert json.loads(cfg_raw)["proxies"]["default"]["httpProxy"] == "http://172.30.0.1:1080"
+        _, profile_sh = files_by_path["/etc/profile.d/sandbox-proxy.sh"]
+        assert "export HTTP_PROXY=http://127.0.0.1:1080" in profile_sh
+        assert "export HTTPS_PROXY=http://127.0.0.1:1080" in profile_sh
+        assert "export NO_PROXY=127.0.0.1,localhost" in profile_sh
+        _, cfg_raw = files_by_path["/root/.docker/config.json"]
+        assert json.loads(cfg_raw)["proxies"]["default"]["httpProxy"] == "http://172.30.0.1:1080"
     else:
         assert "/etc/systemd/system/docker.service.d/sandbox-proxy.conf" not in files_by_path
+        assert "/etc/profile.d/sandbox-proxy.sh" not in files_by_path
         for cfg_path in ubuntu_dtu.DOCKER_CLIENT_CONFIG_PATHS:
             assert cfg_path not in files_by_path
         assert "HTTP_PROXY" not in cloud_config
@@ -356,11 +363,16 @@ def test_standalone_dtu_cloud_config_valid_yaml_policy_split_and_exact_permissio
     assert "systemctl enable sandbox-preview-bridge.service" in script
     assert all(term not in script for term in ("curl", "wget", "apt ", "pip ", "http://", "https://"))
     if policy == "none":
-        assert "rm -f /etc/systemd/system/docker.service.d/sandbox-proxy.conf" in script
+        assert "rm -f /etc/systemd/system/docker.service.d/sandbox-proxy.conf /etc/profile.d/sandbox-proxy.sh" in script
         assert "/root/.docker/config.json" in script
         assert "/home/sandbox/.docker/config.json" in script
     else:
         assert "rm -f /etc/systemd/system/docker.service.d/sandbox-proxy.conf" not in script
+        assert "install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker" in script
+        assert (
+            "install -m 0644 -o sandbox -g sandbox /root/.docker/config.json /home/sandbox/.docker/config.json"
+            in script
+        )
 
 
 def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
@@ -374,8 +386,8 @@ def test_composable_with_ubuntu_reach_write_files_and_seed_files() -> None:
         "/etc/systemd/system/amplifier-reach-bridge.service",
         "/etc/docker/daemon.json",
         "/etc/systemd/system/docker.service.d/sandbox-proxy.conf",
+        "/etc/profile.d/sandbox-proxy.sh",
         "/root/.docker/config.json",
-        "/home/sandbox/.docker/config.json",
         "/etc/systemd/system/sandbox-preview-bridge.service",
     ]
     # Re-merging identical entries deduplicates cleanly; conflicting entries fail closed.
@@ -704,12 +716,15 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
     assert "start qemu-guest-agent.service" not in logged_c
     assert "enable docker.service" not in logged_c
 
-    # Offline policy removes stale proxy drop-in and Docker client proxy configs cleanly.
+    # Offline policy removes stale proxy drop-in, login profile, and Docker client proxy configs cleanly.
     case_d = tmp_path / "offline-dropin-cleanup"
     case_d.mkdir()
     stale = case_d / "etc/systemd/system/docker.service.d/sandbox-proxy.conf"
     stale.parent.mkdir(parents=True)
     stale.write_text("[Service]\nEnvironment=HTTP_PROXY=http://127.0.0.1:1080\n", encoding="utf-8")
+    stale_profile = case_d / "etc/profile.d/sandbox-proxy.sh"
+    stale_profile.parent.mkdir(parents=True)
+    stale_profile.write_text("export HTTP_PROXY=http://127.0.0.1:1080\n", encoding="utf-8")
     stale_root_cfg = case_d / "root/.docker/config.json"
     stale_root_cfg.parent.mkdir(parents=True)
     stale_root_cfg.write_text('{"proxies":{"default":{"httpProxy":"http://172.30.0.1:1080"}}}\n', encoding="utf-8")
@@ -722,12 +737,14 @@ def test_provision_script_passes_sh_syntax_and_executes_fail_fast(tmp_path: Path
     offline_script = (
         ubuntu_dtu.dtu_provision_script(policy="none")
         .replace(ubuntu_dtu.DOCKER_PROXY_DROPIN_PATH, str(stale))
+        .replace(ubuntu_dtu.GUEST_PROXY_PROFILE_PATH, str(stale_profile))
         .replace("/root/.docker/config.json", str(stale_root_cfg))
         .replace("/home/sandbox/.docker/config.json", str(stale_user_cfg))
     )
     res_d = subprocess.run(["sh", "-eu", "-c", offline_script], env=env_d, text=True, capture_output=True, check=False)
     assert res_d.returncode == 0, res_d.stderr
     assert not stale.exists()
+    assert not stale_profile.exists()
     assert not stale_root_cfg.exists()
     assert not stale_user_cfg.exists()
 
@@ -1304,6 +1321,21 @@ def test_dtu_install_script_generation_validation_and_shell_syntax() -> None:
     assert "docker buildx version" in script
     assert '"$symlink_path" check' in script
     assert "http://172.30.0.1:1080" in script
+    assert "/etc/profile.d/sandbox-proxy.sh" in script
+    assert "install -d -m 0700 -o sandbox -g sandbox /home/sandbox/.docker" in script
+    assert "chown sandbox:sandbox /home/sandbox/.docker/config.json" in script
+
+    # guest_proxy_profile_script fails closed on bad inputs even under policy="none".
+    assert ubuntu_dtu.guest_proxy_profile_script(policy="none") is None
+    profile_script = ubuntu_dtu.guest_proxy_profile_script(policy="internet-only")
+    assert profile_script is not None
+    assert "export HTTP_PROXY=http://127.0.0.1:1080" in profile_script
+    assert "export HTTPS_PROXY=http://127.0.0.1:1080" in profile_script
+    assert "export NO_PROXY=127.0.0.1,localhost" in profile_script
+    with pytest.raises(ValueError, match="HTTP proxy URL"):
+        ubuntu_dtu.guest_proxy_profile_script(policy="none", proxy_url="http://10.0.0.1:1080")
+    with pytest.raises(ValueError, match="NO_PROXY"):
+        ubuntu_dtu.guest_proxy_profile_script(policy="none", no_proxy="example.com")
 
     script_local = ubuntu_dtu.dtu_install_script(
         dtu_source="/workspace/dtu-src",
