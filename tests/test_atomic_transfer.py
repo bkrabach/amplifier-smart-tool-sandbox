@@ -300,6 +300,9 @@ def test_guest_transfer_open_parent_creates_segments_and_refuses_symlinks(monkey
         existing[(dir_fd, name)] = next_fd
         next_fd += 1
 
+    monkeypatch.setattr(guest_transfer.os, "O_DIRECTORY", getattr(os, "O_DIRECTORY", 0x10000), raising=False)
+    monkeypatch.setattr(guest_transfer.os, "O_NOFOLLOW", getattr(os, "O_NOFOLLOW", 0x20000), raising=False)
+    monkeypatch.setattr(guest_transfer.os, "O_CLOEXEC", getattr(os, "O_CLOEXEC", 0x80000), raising=False)
     monkeypatch.setattr(guest_transfer, "opened", fake_opened)
     monkeypatch.setattr(guest_transfer.os, "mkdir", fake_mkdir)
     monkeypatch.setattr(guest_transfer.os, "fchmod", lambda fd, mode: fchmod_calls.append((fd, mode)), raising=False)
@@ -338,6 +341,9 @@ def test_guest_transfer_upload_applies_fchmod_for_allowed_modes(monkeypatch, mod
         open_modes.append(file_mode)
         return 30
 
+    monkeypatch.setattr(guest_transfer.os, "O_DIRECTORY", getattr(os, "O_DIRECTORY", 0x10000), raising=False)
+    monkeypatch.setattr(guest_transfer.os, "O_NOFOLLOW", getattr(os, "O_NOFOLLOW", 0x20000), raising=False)
+    monkeypatch.setattr(guest_transfer.os, "O_CLOEXEC", getattr(os, "O_CLOEXEC", 0x80000), raising=False)
     monkeypatch.setattr(guest_transfer.os, "O_TMPFILE", 0x410000, raising=False)
     monkeypatch.setattr(guest_transfer.os, "open", fake_open)
     monkeypatch.setattr(guest_transfer, "open_parent", lambda root, parent_path, *, create_parents: 20)
