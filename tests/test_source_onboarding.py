@@ -486,3 +486,100 @@ def test_explicit_onboarding_still_rejects_network_proxy(source):
         )
     assert mismatched.value.code == "source-boot-mismatch"
     assert calls == []
+
+
+def test_reach_archive_hosts_and_redirect_allowlist(tmp_path, monkeypatch):
+    import io
+    import urllib.request
+
+    from sandbox_computer.capabilities.sources import ubuntu_reach
+
+    assert ubuntu_reach.REACH_RELEASE_VERSION == "0.6.10"
+    assert set(ubuntu_reach.REACH_ARCHIVE_HOSTS) == {
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
+    for arch in ("arm64", "x86_64"):
+        entry = ubuntu_reach.PINNED_REACH_ARCHIVES[arch]
+        assert entry["version"] == "0.6.10"
+        assert str(entry["url"]).startswith(
+            "https://github.com/bkrabach/amplifier-smart-tool-reach/releases/download/v0.6.10/"
+        )
+        assert len(str(entry["sha256"])) == 64
+        assert isinstance(entry["bytes"], int)
+        assert entry["bytes"] > 0
+
+    payload = b"synthetic verified reach release archive"
+    payload_sha = hashlib.sha256(payload).hexdigest()
+    allowed_hosts = set(ubuntu_reach.REACH_ARCHIVE_HOSTS)
+
+    # Allowed GitHub -> release-assets redirect succeeds and verifies checksum + byte length.
+    class AllowedRedirectResponse(io.BytesIO):
+        url = "https://release-assets.githubusercontent.com/github-production-release-asset/reach.tar.gz"
+
+    monkeypatch.setattr(sources, "_open", lambda _url, _timeout, _allowed: AllowedRedirectResponse(payload))
+    fetched = sources._fetch_verified(
+        str(ubuntu_reach.PINNED_REACH_ARCHIVES["arm64"]["url"]),
+        payload_sha,
+        tmp_path / "state-ok",
+        len(payload),
+        allowed_hosts,
+        suffix=".tar.gz",
+        expected_bytes=len(payload),
+    )
+    assert fetched["sha256"] == payload_sha
+    assert Path(str(fetched["path"])).name.endswith(".tar.gz")
+
+    # Redirect outside REACH_ARCHIVE_HOSTS fails closed with untrusted-redirect.
+    class DisallowedRedirectResponse(io.BytesIO):
+        url = "https://evil.example.com/reach.tar.gz"
+
+    monkeypatch.setattr(sources, "_open", lambda _url, _timeout, _allowed: DisallowedRedirectResponse(payload))
+    with pytest.raises(SandboxComputerError) as untrusted:
+        sources._fetch_verified(
+            str(ubuntu_reach.PINNED_REACH_ARCHIVES["arm64"]["url"]),
+            payload_sha,
+            tmp_path / "state-bad",
+            len(payload),
+            allowed_hosts,
+            suffix=".tar.gz",
+            expected_bytes=len(payload),
+        )
+    assert untrusted.value.code == "untrusted-redirect"
+
+    # Also verify OfficialRedirect inside sources._open rejects unapproved redirect hops before contact.
+    opener_seen: list[object] = []
+    real_build_opener = urllib.request.build_opener
+
+    def capture_opener(*handlers):
+        opener_seen.extend(handlers)
+
+        class FakeOpener:
+            def open(self, *_a, **_k):
+                req = urllib.request.Request(
+                    "https://github.com/bkrabach/amplifier-smart-tool-reach/releases/download/v0.6.10/a.tar.gz"
+                )
+                handler = handlers[0]
+                # Approved hop succeeds.
+                approved = handler.redirect_request(
+                    req, None, 302, "Found", {}, "https://objects.githubusercontent.com/a.tar.gz"
+                )
+                assert approved.full_url == "https://objects.githubusercontent.com/a.tar.gz"
+                # Disapproved hop raises untrusted-redirect.
+                handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/a.tar.gz")
+                return AllowedRedirectResponse(payload)
+
+        return FakeOpener()
+
+    monkeypatch.undo()
+    monkeypatch.setattr(urllib.request, "build_opener", capture_opener)
+    with pytest.raises(SandboxComputerError) as hop_rejected:
+        sources._open(
+            str(ubuntu_reach.PINNED_REACH_ARCHIVES["arm64"]["url"]),
+            5,
+            allowed_hosts,
+        )
+    assert hop_rejected.value.code == "untrusted-redirect"
+    assert opener_seen
+    assert real_build_opener is not None

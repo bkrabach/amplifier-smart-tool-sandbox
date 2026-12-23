@@ -77,13 +77,18 @@ def preset(tmp_path, monkeypatch):
         directory.mkdir()
         target = directory / "disk.qcow2"
         shutil.copyfile(spec.disk, target)
-        seed = directory / "answer_iso"
-        shutil.copyfile(spec.answer_iso, seed)
+        hashes = {"disk.qcow2": digest(target)}
+        updates = {"disk": target}
+        if spec.answer_iso is not None:
+            seed = directory / "answer_iso"
+            shutil.copyfile(spec.answer_iso, seed)
+            hashes["answer_iso"] = digest(seed)
+            updates["answer_iso"] = seed
         baseline = ManagedBaseline(
             id=identity,
             revision=1,
-            spec=spec.model_copy(update={"disk": target, "answer_iso": seed}),
-            sha256={"disk.qcow2": digest(target), "answer_iso": digest(seed)},
+            spec=spec.model_copy(update=updates),
+            sha256=hashes,
             created_at=now(),
             provenance=source_provenance,
         )
@@ -442,8 +447,163 @@ def test_cli_preset_delegates_without_manual_spec_or_eligibility_checkboxes(pres
     assert preset[3] == []
 
 
-def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(preset, monkeypatch):
-    # 1. Plan returns Reach+DTU metadata and BootSpec without fetching/seeding/importing.
+def _fake_reach_archive(tmp_path: Path) -> tuple[Path, str, int]:
+    import tarfile
+
+    archive_path = tmp_path / "fake-reach.tar.gz"
+    with tarfile.open(archive_path, "w:gz") as tar:
+        payload = b"#!/bin/sh\necho reach\n"
+        info = tarfile.TarInfo("amplifier-reach/amplifier-reach")
+        info.size = len(payload)
+        info.mode = 0o755
+        tar.addfile(info, io.BytesIO(payload))
+    raw = archive_path.read_bytes()
+    return archive_path, hashlib.sha256(raw).hexdigest(), len(raw)
+
+
+def _install_fake_bake_runtime(monkeypatch, tmp_path: Path, *, fail_step: str | None = None):
+    from sandbox_computer.capabilities.sources import ubuntu_dtu, ubuntu_reach
+    from sandbox_computer.runtime.models import ExecutionResult
+
+    archive_path, archive_sha, archive_bytes = _fake_reach_archive(tmp_path)
+    pinned = copy.deepcopy(ubuntu_reach.PINNED_REACH_ARCHIVES)
+    for entry in pinned.values():
+        entry["sha256"] = archive_sha
+        entry["bytes"] = archive_bytes
+    monkeypatch.setattr(ubuntu_reach, "PINNED_REACH_ARCHIVES", pinned)
+
+    events: list[tuple] = []
+
+    def fake_fetch_verified(
+        url, expected_sha256, state_root, max_bytes, allowed, *, suffix=".img", expected_bytes=None
+    ):
+        events.append(("fetch_reach", url, expected_sha256, set(allowed), suffix, expected_bytes))
+        return {"path": str(archive_path), "sha256": expected_sha256, "cached": True}
+
+    monkeypatch.setattr(sources, "_fetch_verified", fake_fetch_verified)
+
+    def fake_run(argv, timeout=120):
+        events.append(("qemu_img", list(argv), timeout))
+        if len(argv) >= 2 and argv[1] == "create":
+            Path(argv[-1]).write_bytes(b"synthetic prep overlay")
+        elif len(argv) >= 2 and argv[1] == "convert":
+            Path(argv[-1]).write_bytes(b"synthetic flattened baked baseline")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(onboarding, "_run", fake_run)
+
+    class FakeBridge:
+        def __init__(self, sock: Path):
+            self.local_socket = sock
+
+        def __enter__(self):
+            events.append(("bridge_enter", self.local_socket))
+            return self
+
+        def __exit__(self, *_args):
+            events.append(("bridge_exit", self.local_socket))
+
+    class FakeQemuEngine:
+        def __init__(self, state_root: Path):
+            self.state_root = state_root
+            self._running = False
+
+        def socket(self, identity: str, name: str) -> Path:
+            return tmp_path / f"{identity}-{name}.sock"
+
+        def start(self, identity, directory, spec, *, policy="none", reach_channel=None, preview_channel=None):
+            self._running = True
+            events.append(
+                (
+                    "start",
+                    identity,
+                    directory,
+                    policy,
+                    reach_channel,
+                    preview_channel,
+                    spec.answer_iso,
+                    (directory / "firmware-vars").exists(),
+                )
+            )
+            return 999999
+
+        def wait_agent(self, identity, timeout=60):
+            events.append(("wait_agent", identity, timeout))
+
+        def execute(self, identity, argv, timeout=60, input_data=None):
+            events.append(("execute", identity, argv[0], argv[1] if len(argv) > 1 else "", timeout, argv))
+            if argv == ["cloud-init", "status", "--wait"]:
+                return ExecutionResult(
+                    instance_id=identity, exit_code=1 if fail_step == "cloud-init" else 0, stdout="done", stderr=""
+                )
+            if argv[:3] == ["/bin/sh", "-eu", "-c"] and "PLAYWRIGHT_BROWSERS_PATH" in argv[3]:
+                return ExecutionResult(
+                    instance_id=identity,
+                    exit_code=1 if fail_step == "chromium" else 0,
+                    stdout="ok",
+                    stderr="chromium err" if fail_step == "chromium" else "",
+                )
+            if argv[:3] == ["/bin/sh", "-eu", "-c"] and "docker-compose-v2" in argv[3]:
+                return ExecutionResult(
+                    instance_id=identity,
+                    exit_code=1 if fail_step == "dtu" else 0,
+                    stdout="ok",
+                    stderr="dtu err" if fail_step == "dtu" else "",
+                )
+            if argv == ["su", "-s", "/bin/sh", "sandbox", "-c", "digital-twin-universe check"]:
+                return ExecutionResult(
+                    instance_id=identity,
+                    exit_code=1 if fail_step == "dtu-check" else 0,
+                    stdout="ok",
+                    stderr="check err" if fail_step == "dtu-check" else "",
+                )
+            raise AssertionError(f"Unexpected guest execute argv: {argv!r}")
+
+        def open_reach_bridge(self, identity, *, connect_timeout=5.0):
+            events.append(("open_reach_bridge", identity))
+            return FakeBridge(self.socket(identity, "reach"))
+
+        def status(self, identity):
+            return "running" if self._running else "unreachable"
+
+        def stop(self, identity, force=False, timeout=30):
+            self._running = False
+            events.append(("stop", identity, force))
+
+    monkeypatch.setattr(onboarding, "QemuEngine", FakeQemuEngine)
+    monkeypatch.setattr(onboarding.network, "supported", lambda: True)
+    monkeypatch.setattr(
+        onboarding.network,
+        "prepare_guest",
+        lambda engine, identity, *, extra_listen=(): (
+            events.append(("prepare_guest", identity, tuple(extra_listen))) or {"guest_proxy_pid": "100"}
+        ),
+    )
+    monkeypatch.setattr(
+        onboarding.network,
+        "stop",
+        lambda directory, identity: events.append(("network_stop", directory, identity)),
+    )
+    monkeypatch.setattr(
+        ubuntu_reach,
+        "wait_for_reach_health",
+        lambda sock, *, timeout=60: (
+            events.append(("reach_health", sock, timeout))
+            or {
+                "name": "Amplifier Reach",
+                "version": "0.0.0" if fail_step == "reach-version" else ubuntu_reach.REACH_RELEASE_VERSION,
+                "protocol": {"name": "amplifier-reach", "version": 1},
+                "device_id": "test-device",
+            }
+        ),
+    )
+    return events, archive_sha, archive_bytes, ubuntu_dtu, ubuntu_reach
+
+
+def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(preset, tmp_path, monkeypatch):
+    events, archive_sha, archive_bytes, ubuntu_dtu, ubuntu_reach = _install_fake_bake_runtime(monkeypatch, tmp_path)
+
+    # 1. Plan returns pinned Reach+DTU metadata, 12 GiB minimum free space, truthful baking effects, and zero side effects.
     plan = lib.source_onboard(
         name="ubuntu-reach-dtu",
         operation_id="prepare-reach-dtu",
@@ -459,25 +619,39 @@ def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(pres
     assert plan["preset"]["preview_port"] == 8080
     assert plan["preset"]["reach_channel"] is True
     assert plan["preset"]["preview_channel"] is True
+    assert plan["preset"]["disk_size_gb"] == 16
+    assert plan["preset"]["minimum_import_free_bytes"] >= 12 * 1024**3
+    assert plan["preset"]["reach_archive"]["version"] == "0.6.10"
+    assert plan["preset"]["reach_archive"]["sha256"] == archive_sha
+    assert plan["preset"]["dtu_version"] == "0.8.6"
+    assert plan["preset"]["dtu_commit"] == ubuntu_dtu.DEFAULT_DTU_COMMIT
+    assert "63c1b17" in plan["effects"]
+    assert "16G" in plan["effects"]
+    assert "temporary" in plan["effects"]
+    assert "internet-only" in plan["effects"]
+    assert "self-contained" in plan["effects"]
     assert "ubuntu_dtu.dtu_install_script" in plan["preset"]["provisioning_helpers"]
     assert plan["spec"]["reach_channel"] is True
     assert plan["spec"]["preview_channel"] is True
     assert plan["spec"]["network_proxy"] is True
     assert plan["spec"]["memory_mb"] == 4096
+    assert plan["spec"]["disk_size_gb"] == 16
     assert plan["spec"]["guest_agent"] is True
     assert plan["spec"]["guest_python"] is True
     assert preset[3] == []
+    assert events == []
 
-    # 2. ubuntu-command remains unchanged (network_proxy=False, channels omitted, 2048 MiB).
+    # 2. ubuntu-command remains unchanged (network_proxy=False, channels omitted, 2048 MiB, no VM boot).
     cmd_plan = run(preset, action="plan")
     assert cmd_plan["preset"]["preset"] == "ubuntu-command"
     assert cmd_plan["spec"]["network_proxy"] is False
     assert cmd_plan["spec"]["memory_mb"] == 2048
     assert "reach_channel" not in cmd_plan["spec"]
     assert "preview_channel" not in cmd_plan["spec"]
+    assert "does not boot a VM" in cmd_plan["effects"]
     assert cmd_plan["preset"]["seed_recipe_sha256"] != plan["preset"]["seed_recipe_sha256"]
 
-    # 3. Composed seed embeds both Reach and DTU units cleanly before QGA start, without duplicating scripts.
+    # 3. Composed seed embeds Reach units + DTU units cleanly before QGA start, without duplicating scripts.
     recipe = preset[1]["architectures"]["x86_64"]
     seed_files = onboarding._reach_dtu_seed_files(recipe, preset[2])
     assert set(seed_files) == {"meta-data", "network-config", "user-data"}
@@ -502,14 +676,15 @@ def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(pres
     )
     subprocess.run(["sh", "-n"], input=runcmd_script, text=True, check=True)
 
-    # 4. Apply -> reconcile -> unpin round-trip binds Reach+DTU BootSpec and provenance cleanly.
-    seen_builders = []
+    # 4. Apply bakes Reach+Chromium+Docker+DTU in a temporary 16G prep VM, flattens, imports with answer_iso=None, and cleans staging.
+    seen_seed_keys: list[set[str]] = []
 
-    def materialize_with_builder(store, spec, selection, *, build_files=ubuntu_command.seed_files):
-        seen_builders.append(build_files)
+    def materialize_checking_builder(store, spec, selection, *, build_files=ubuntu_command.seed_files):
+        built = build_files(selection, preset[2])
+        seen_seed_keys.append(set(built))
         return preset[4](store, spec, selection)
 
-    monkeypatch.setattr(ubuntu_command, "materialize_seed", materialize_with_builder)
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", materialize_checking_builder)
     applied = lib.source_onboard(
         name="ubuntu-reach-dtu",
         operation_id="prepare-reach-dtu",
@@ -519,14 +694,58 @@ def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(pres
     )
     assert applied["stage"] == "imported-unobserved"
     assert applied["preset"] == "ubuntu-reach-dtu"
-    assert seen_builders == [onboarding._reach_dtu_seed_files]
+    assert seen_seed_keys == [{"meta-data", "network-config", "user-data", "reach/amplifier-reach-linux-x86_64.tar.gz"}]
+
+    # Verify exact baking call sequence and parameters.
+    fetch_ev = [ev for ev in events if ev[0] == "fetch_reach"]
+    assert len(fetch_ev) == 1
+    assert fetch_ev[0][3] == set(ubuntu_reach.REACH_ARCHIVE_HOSTS)
+    assert fetch_ev[0][4] == ".tar.gz"
+    assert fetch_ev[0][5] == archive_bytes
+
+    qemu_img_cmds = [ev[1] for ev in events if ev[0] == "qemu_img"]
+    assert [cmd[1] for cmd in qemu_img_cmds] == ["create", "resize", "convert"]
+    assert qemu_img_cmds[1][-1] == "16G"
+    assert qemu_img_cmds[2][1:4] == ["convert", "-O", "qcow2"]
+
+    start_ev = next(ev for ev in events if ev[0] == "start")
+    assert start_ev[3] == "internet-only"
+    assert start_ev[4] is True
+    assert start_ev[5] is True
+    assert start_ev[6] is not None
+    prep_dir = start_ev[2]
+    assert not prep_dir.exists()
+
+    prep_guest_ev = [ev for ev in events if ev[0] == "prepare_guest"]
+    assert len(prep_guest_ev) == 1
+    assert prep_guest_ev[0][2] == (ubuntu_dtu.DEFAULT_CONTAINER_PROXY_LISTEN,)
+
+    exec_events = [ev for ev in events if ev[0] == "execute"]
+    assert len(exec_events) == 4
+    assert exec_events[0][5] == ["cloud-init", "status", "--wait"]
+    assert "PLAYWRIGHT_BROWSERS_PATH" in exec_events[1][5][3]
+    assert "docker-compose-v2" in exec_events[2][5][3]
+    assert exec_events[3][5] == ["su", "-s", "/bin/sh", "sandbox", "-c", "digital-twin-universe check"]
+    assert any(ev[0] == "reach_health" for ev in events)
+    assert any(ev[0] == "bridge_exit" for ev in events)
+    assert any(ev[0] == "stop" and ev[2] is False for ev in events)
+    assert any(ev[0] == "network_stop" for ev in events)
+
     baseline = Store(preset[0]).baseline("ubuntu-reach-dtu", 1)
     assert baseline.protected
+    assert baseline.spec.answer_iso is None
+    assert baseline.spec.disk_size_gb == 16
     assert baseline.spec.reach_channel is True
     assert baseline.spec.preview_channel is True
     assert baseline.spec.network_proxy is True
     assert baseline.spec.memory_mb == 4096
     assert baseline.provenance["kind"] == "reviewed-ubuntu-reach-dtu-import"
+    assert baseline.provenance["reach_version"] == "0.6.10"
+    assert baseline.provenance["reach_archive_sha256"] == archive_sha
+    assert baseline.provenance["dtu_version"] == "0.8.6"
+    assert baseline.provenance["dtu_commit"] == ubuntu_dtu.DEFAULT_DTU_COMMIT
+    assert baseline.provenance["provisioned_stack"] == "reach-chromium-docker-dtu"
+    assert list((preset[0] / "staging").iterdir()) == []
     assert (
         lib.source_onboard(
             name="ubuntu-reach-dtu",
@@ -579,3 +798,76 @@ def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(pres
     assert cli_payload["spec"]["preview_channel"] is True
     assert cli_payload["spec"]["network_proxy"] is True
     assert cli_payload["spec"]["memory_mb"] == 4096
+
+
+@pytest.mark.parametrize("fail_step", ["cloud-init", "chromium", "dtu", "reach-version", "dtu-check"])
+def test_ubuntu_reach_dtu_bake_failure_cleans_up_vm_gateway_and_staging(preset, tmp_path, monkeypatch, fail_step):
+    events, _sha, _size, _dtu, _reach = _install_fake_bake_runtime(monkeypatch, tmp_path, fail_step=fail_step)
+    monkeypatch.setattr(
+        ubuntu_command,
+        "materialize_seed",
+        lambda store, spec, selection, *, build_files=ubuntu_command.seed_files: preset[4](store, spec, selection),
+    )
+
+    with pytest.raises(SandboxComputerError) as failed:
+        lib.source_onboard(
+            name=f"bake-fail-{fail_step}",
+            operation_id=f"op-fail-{fail_step}",
+            preset="ubuntu-reach-dtu",
+            action="apply",
+            state_root=preset[0],
+        )
+    assert failed.value.code == "reach-dtu-bake-failed"
+    assert Store(preset[0]).baselines() == []
+    # Prep VM was force-stopped, gateway stopped, and staging cleaned up.
+    assert any(ev[0] == "stop" and ev[2] is True for ev in events)
+    assert any(ev[0] == "network_stop" for ev in events)
+    staging = preset[0] / "staging"
+    assert not staging.exists() or list(staging.iterdir()) == []
+
+
+def test_ubuntu_reach_dtu_requires_network_support_and_12gib_free_space(preset, monkeypatch):
+    monkeypatch.setattr(onboarding.network, "supported", lambda: False)
+    plan_no_net = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="op-no-net",
+        preset="ubuntu-reach-dtu",
+        action="plan",
+        state_root=preset[0],
+    )
+    assert any("internet-only host networking" in item for item in plan_no_net["preset"]["missing_prerequisites"])
+    with pytest.raises(SandboxComputerError) as no_net_err:
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id="op-no-net",
+            preset="ubuntu-reach-dtu",
+            action="apply",
+            state_root=preset[0],
+        )
+    assert no_net_err.value.code == "missing-prerequisite"
+    assert preset[3] == []
+
+    monkeypatch.setattr(onboarding.network, "supported", lambda: True)
+    from collections import namedtuple
+
+    Usage = namedtuple("Usage", ["total", "used", "free"])
+    monkeypatch.setattr(onboarding.shutil, "disk_usage", lambda _p: Usage(20 * 1024**3, 15 * 1024**3, 5 * 1024**3))
+    plan_low_disk = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="op-low-disk",
+        preset="ubuntu-reach-dtu",
+        action="plan",
+        state_root=preset[0],
+    )
+    assert plan_low_disk["preset"]["minimum_import_free_bytes"] == 12 * 1024**3
+    assert any(str(12 * 1024**3) in item for item in plan_low_disk["preset"]["missing_prerequisites"])
+    with pytest.raises(SandboxComputerError) as low_disk_err:
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id="op-low-disk",
+            preset="ubuntu-reach-dtu",
+            action="apply",
+            state_root=preset[0],
+        )
+    assert low_disk_err.value.code == "missing-prerequisite"
+    assert preset[3] == []

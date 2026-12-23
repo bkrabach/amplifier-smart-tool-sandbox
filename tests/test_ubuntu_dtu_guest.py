@@ -1804,3 +1804,16 @@ def test_docker_client_config_json_merge_preserves_unrelated_keys_and_refuses_sy
     assert res_inst.returncode == 0, res_inst.stderr
     for cfg in (inst_root, inst_user):
         assert json.loads(cfg.read_text(encoding="utf-8")) == expected_online
+
+
+def test_default_dtu_source_is_pinned_to_commit_sha() -> None:
+    assert ubuntu_dtu.DEFAULT_DTU_VERSION == "0.8.6"
+    assert ubuntu_dtu.DEFAULT_DTU_COMMIT == "63c1b17638222b83750ec6b08596c8d38389f285"
+    assert len(ubuntu_dtu.DEFAULT_DTU_COMMIT) == 40
+    assert ubuntu_dtu.DEFAULT_DTU_SOURCE == (
+        "git+https://github.com/microsoft/amplifier-smart-tool-digital-twin-universe.git@"
+        "63c1b17638222b83750ec6b08596c8d38389f285"
+    )
+    assert "@main" not in ubuntu_dtu.DEFAULT_DTU_SOURCE
+    script = ubuntu_dtu.dtu_install_script()
+    assert ubuntu_dtu.DEFAULT_DTU_SOURCE in script

@@ -388,4 +388,4 @@ def materialize_seed(store: Store, spec: BootSpec, selection: dict, *, build_fil
     target = spec.answer_iso
     assert target is not None
     with store.lock("seed-" + selection["seed_recipe_sha256"][:32]):
-        return build_seed_iso(xorriso, files, target, staging_dir=store.root / "staging", timeout=30.0)
+        return build_seed_iso(xorriso, files, target, staging_dir=store.root / "staging", timeout=120.0)
