@@ -974,6 +974,47 @@ def test_network_stream_extra_listen_validation_and_prepare_guest_argv():
     assert len(seen_argv) == before
 
 
+def test_guest_main_sets_so_reuseaddr_before_binding_primary_listener(monkeypatch):
+    events: list[tuple[object, ...]] = []
+
+    class StopAfterListenError(Exception):
+        pass
+
+    class FakeSocket:
+        def __init__(self, family, kind):
+            events.append(("socket", family, kind))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            events.append(("close",))
+
+        def setsockopt(self, level, optname, value):
+            events.append(("setsockopt", level, optname, value))
+
+        def bind(self, address):
+            events.append(("bind", address))
+
+        def listen(self, backlog):
+            events.append(("listen", backlog))
+            raise StopAfterListenError
+
+        def settimeout(self, _timeout):
+            pass
+
+    monkeypatch.setattr(streams, "guest_device", lambda: Path("/dev/vport0p1"))
+    monkeypatch.setattr(streams.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(streams.socket, "socket", FakeSocket)
+
+    with pytest.raises(StopAfterListenError):
+        streams.guest_main(ready=-1)
+
+    reuse_idx = events.index(("setsockopt", socket.SOL_SOCKET, socket.SO_REUSEADDR, 1))
+    bind_idx = events.index(("bind", ("127.0.0.1", 1080)))
+    assert reuse_idx < bind_idx
+
+
 def test_http_connect_and_socks5_both_multiplex_through_serve_client(monkeypatch):
     def open_fixture(host, port):
         assert host == "public.example"

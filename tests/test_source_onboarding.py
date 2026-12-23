@@ -468,3 +468,21 @@ def test_changed_explicit_seed_cannot_reuse_an_operation(source):
         invoke()
     assert changed.value.code == "operation-conflict"
     assert calls == ["fetch", "import"]
+
+
+def test_explicit_onboarding_still_rejects_network_proxy(source):
+    root, _store, record, spec, calls = source
+    with pytest.raises(SandboxComputerError) as mismatched:
+        lib.source_onboard(
+            record,
+            "cloud",
+            "proxy-op",
+            spec.model_copy(update={"network_proxy": True}),
+            True,
+            True,
+            "Synthetic private use",
+            "plan",
+            root,
+        )
+    assert mismatched.value.code == "source-boot-mismatch"
+    assert calls == []

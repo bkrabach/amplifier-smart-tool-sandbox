@@ -28,14 +28,23 @@ _REACH_COMPAT_NETWORK_RUNTIME: dict[str, str] = {
     "network_stream.py": "e869b04fe96f93f400419f8dd2540782c0ded507a8cd31c73873c6be3b2e9a4e",
     "gateway.py": "ea268e939e6df63b31644eb99dcba9286b8a188bf3215ca67c7e89e12740f2d1",
 }
+_DTU_COMPAT_NETWORK_RUNTIME: dict[str, str] = {
+    # Pre-SO_REUSEADDR network runtime (51b6738; wire-compatible virtio-serial layout
+    # for plain, reach_channel=True, and preview_channel=True internet-only sessions)
+    "network.py": "588412ca425a449dac12693f6824b95bb921077fd4b0da24548368670170bd09",
+    "network_stream.py": "dd5fb817e80a89757e5dd03922cbe079899a7c6aedf31480c8e781254e406e15",
+    "gateway.py": "8872f0d012fd58752f70cd40f476063c7460a890573eaa54e5f1f087918992d1",
+}
 COMPATIBLE_NETWORK_RUNTIMES: tuple[dict[str, str], ...] = (
     _V020_NETWORK_RUNTIME,
     _REACH_COMPAT_NETWORK_RUNTIME,
+    _DTU_COMPAT_NETWORK_RUNTIME,
 )
-# (network_runtime_hashes, supports_reach_channel)
-COMPATIBLE_NETWORK_RUNTIME_SPECS: tuple[tuple[dict[str, str], bool], ...] = (
-    (_V020_NETWORK_RUNTIME, False),
-    (_REACH_COMPAT_NETWORK_RUNTIME, True),
+# (network_runtime_hashes, supports_reach_channel, supports_preview_channel)
+COMPATIBLE_NETWORK_RUNTIME_SPECS: tuple[tuple[dict[str, str], bool, bool], ...] = (
+    (_V020_NETWORK_RUNTIME, False, False),
+    (_REACH_COMPAT_NETWORK_RUNTIME, True, False),
+    (_DTU_COMPAT_NETWORK_RUNTIME, True, True),
 )
 
 
@@ -98,9 +107,9 @@ def compatible_signatures(
             preview_channel=preview_channel,
         )
     }
-    if spec.network_proxy and not preview_channel:
-        for compat_runtime, supports_reach in COMPATIBLE_NETWORK_RUNTIME_SPECS:
-            if reach_channel and not supports_reach:
+    if spec.network_proxy:
+        for compat_runtime, supports_reach, supports_preview in COMPATIBLE_NETWORK_RUNTIME_SPECS:
+            if (reach_channel and not supports_reach) or (preview_channel and not supports_preview):
                 continue
             accepted.add(
                 signature(
@@ -109,7 +118,7 @@ def compatible_signatures(
                     executable_digest,
                     engine_tools=engine_tools,
                     reach_channel=reach_channel,
-                    preview_channel=False,
+                    preview_channel=preview_channel,
                     network_runtime=compat_runtime,
                 )
             )

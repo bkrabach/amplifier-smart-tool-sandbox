@@ -157,7 +157,7 @@ def test_7e5c16d_network_reach_saved_session_round_trips_and_rejects_mismatches(
     binary.write_bytes(b"7e5c16d-qemu-fixture")
     bin_digest = saved_state.digest(binary)
 
-    v020_runtime, reach_compat_runtime = saved_state.COMPATIBLE_NETWORK_RUNTIMES
+    v020_runtime, reach_compat_runtime, _dtu_compat_runtime = saved_state.COMPATIBLE_NETWORK_RUNTIMES
     reach_sig = saved_state.signature(
         str(binary),
         spec,
@@ -221,3 +221,122 @@ def test_7e5c16d_network_reach_saved_session_round_trips_and_rejects_mismatches(
     with pytest.raises(saved_state.SandboxComputerError) as rejected_v020:
         saved_state.validate(v020_dir, str(binary), spec, reach_channel=True)
     assert rejected_v020.value.code == "saved-state-incompatible"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX O_NOFOLLOW saved-state validation")
+@pytest.mark.parametrize(
+    ("reach_channel", "preview_channel"),
+    [(True, False), (False, True), (True, True)],
+)
+def test_51b6738_network_reach_and_preview_saved_session_round_trips_and_rejects_mismatches(
+    tmp_path, monkeypatch, reach_channel, preview_channel
+):
+    spec = BootSpec.model_validate_json(json.dumps(FIXTURE["boot_spec"])).model_copy(
+        update={
+            "network_proxy": True,
+            "reach_channel": reach_channel,
+            "preview_channel": preview_channel,
+        }
+    )
+    monkeypatch.setattr(saved_state.platform, "machine", lambda: "compat-arch")
+    monkeypatch.setattr(saved_state.platform, "release", lambda: "compat-kernel")
+
+    binary = tmp_path / "qemu-binary"
+    binary.write_bytes(b"51b6738-qemu-fixture")
+    bin_digest = saved_state.digest(binary)
+
+    v020_runtime, reach_compat_runtime, dtu_compat_runtime = saved_state.COMPATIBLE_NETWORK_RUNTIMES
+    compat_sig = saved_state.signature(
+        str(binary),
+        spec,
+        bin_digest,
+        reach_channel=reach_channel,
+        preview_channel=preview_channel,
+        network_runtime=dtu_compat_runtime,
+    )
+    accepted = saved_state.compatible_signatures(
+        str(binary),
+        spec,
+        bin_digest,
+        reach_channel=reach_channel,
+        preview_channel=preview_channel,
+    )
+    assert compat_sig in accepted
+
+    session_dir = tmp_path / f"inst-51b6738-r{int(reach_channel)}-p{int(preview_channel)}"
+    session_dir.mkdir(mode=0o700)
+    (session_dir / "session.partial").write_bytes(b"51b6738-saved-ram")
+    saved_state.seal(
+        session_dir,
+        str(binary),
+        spec,
+        runtime_signature=compat_sig,
+        reach_channel=reach_channel,
+        preview_channel=preview_channel,
+    )
+    (session_dir / "session.partial").rename(session_dir / "session.bin")
+
+    validated = saved_state.validate(
+        session_dir,
+        str(binary),
+        spec,
+        reach_channel=reach_channel,
+        preview_channel=preview_channel,
+    )
+    assert validated["signature"] == compat_sig
+    assert bool(validated.get("reach_channel", False)) is reach_channel
+    assert bool(validated.get("preview_channel", False)) is preview_channel
+
+    with pytest.raises(saved_state.SandboxComputerError) as mismatched_reach:
+        saved_state.validate(
+            session_dir,
+            str(binary),
+            spec,
+            reach_channel=not reach_channel,
+            preview_channel=preview_channel,
+        )
+    assert mismatched_reach.value.code == "saved-state-incompatible"
+
+    with pytest.raises(saved_state.SandboxComputerError) as mismatched_preview:
+        saved_state.validate(
+            session_dir,
+            str(binary),
+            spec,
+            reach_channel=reach_channel,
+            preview_channel=not preview_channel,
+        )
+    assert mismatched_preview.value.code == "saved-state-incompatible"
+
+    # Pre-preview runtimes (v0.20 and 7e5c16d) must still be rejected whenever preview_channel=True.
+    if preview_channel:
+        for label, prior_runtime in (("v020", v020_runtime), ("7e5c16d", reach_compat_runtime)):
+            prior_sig = saved_state.signature(
+                str(binary),
+                spec,
+                bin_digest,
+                reach_channel=reach_channel,
+                preview_channel=True,
+                network_runtime=prior_runtime,
+            )
+            assert prior_sig not in accepted
+            prior_dir = tmp_path / f"inst-{label}-bad-preview"
+            prior_dir.mkdir(mode=0o700)
+            (prior_dir / "session.partial").write_bytes(b"prior-bad-preview")
+            saved_state.seal(
+                prior_dir,
+                str(binary),
+                spec,
+                runtime_signature=prior_sig,
+                reach_channel=reach_channel,
+                preview_channel=True,
+            )
+            (prior_dir / "session.partial").rename(prior_dir / "session.bin")
+            with pytest.raises(saved_state.SandboxComputerError) as rejected:
+                saved_state.validate(
+                    prior_dir,
+                    str(binary),
+                    spec,
+                    reach_channel=reach_channel,
+                    preview_channel=True,
+                )
+            assert rejected.value.code == "saved-state-incompatible"
