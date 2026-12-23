@@ -59,7 +59,11 @@ DEFAULT_CONTAINER_PROXY_URL = f"http://{DEFAULT_CONTAINER_PROXY_LISTEN}"
 DEFAULT_CONTAINER_NO_PROXY = f"127.0.0.1,localhost,{DEFAULT_DOCKER_POOL_BASE}"
 DEFAULT_DTU_INSTALL_DIR = "/opt/digital-twin-universe"
 DEFAULT_DTU_SYMLINK = "/usr/local/bin/digital-twin-universe"
-DEFAULT_DTU_SOURCE = "git+https://github.com/microsoft/amplifier-smart-tool-digital-twin-universe.git@main"
+DEFAULT_DTU_VERSION = "0.8.6"
+DEFAULT_DTU_COMMIT = "63c1b17638222b83750ec6b08596c8d38389f285"
+DEFAULT_DTU_SOURCE = (
+    f"git+https://github.com/microsoft/amplifier-smart-tool-digital-twin-universe.git@{DEFAULT_DTU_COMMIT}"
+)
 DEFAULT_DTU_PYTHON_VERSION = "3.13"
 _DTU_OWNER_MARKER = ".sandbox-computer-dtu"
 DEFAULT_LOG_MAX_SIZE = "10m"
@@ -140,10 +144,12 @@ __all__ = [
     "DEFAULT_DOCKER_HTTP_PROXY_URL",
     "DEFAULT_DOCKER_NO_PROXY",
     "DEFAULT_DOCKER_POOL_BASE",
+    "DEFAULT_DTU_COMMIT",
     "DEFAULT_DTU_INSTALL_DIR",
     "DEFAULT_DTU_PYTHON_VERSION",
     "DEFAULT_DTU_SOURCE",
     "DEFAULT_DTU_SYMLINK",
+    "DEFAULT_DTU_VERSION",
     "DEFAULT_LOG_MAX_FILE",
     "DEFAULT_LOG_MAX_SIZE",
     "DEFAULT_PREVIEW_PORT",

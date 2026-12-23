@@ -25,13 +25,16 @@ sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --
 The preset explicitly prepares a read-only NoCloud seed with locked offline
 packages, existing Python3, a password-locked account and private workspace.
 `ubuntu-reach-dtu` reuses the same pinned Ubuntu 24.04 image and offline QGA
-packages while composing the opt-in Reach and DTU guest units, 4096 MiB RAM,
-`network_proxy=true`, `reach_channel=true`, and `preview_channel=true` (online
-Reach/Chromium/DTU installation remains a separate post-boot step via
-`ubuntu_reach` / `ubuntu_dtu` provisioning helpers). No
-guest NIC, SSH, shared host folder, host credential, apt/pip resolver or arbitrary
-guest script is accepted. Import does not boot or qualify a guest. Actual command
-and file checks, identity qualification and Mac HVF acceptance remain separate.
+packages while also downloading the pinned Amplifier Reach v0.6.10 Linux
+archive and booting a temporary 16G `internet-only` preparation VM once during
+`apply` to install Reach, Playwright Chromium, Docker, and pinned DTU 0.8.6
+(`63c1b17`), verify Reach `/health` and `digital-twin-universe check`, and
+flatten a self-contained qcow2 baseline (`answer_iso=null`, 4096 MiB RAM,
+`network_proxy=true`, `reach_channel=true`, `preview_channel=true`) before
+removing the temporary VM. No guest NIC, SSH, shared host folder, host
+credential or arbitrary guest script is accepted. For `ubuntu-command`, import
+does not boot or qualify a guest. Actual clone checks, identity qualification
+and host acceptance remain separate.
 
 For explicit mode, `--record` is the exact source-resolve JSON retained in this
 registry; `--spec` is a matching prepared BootSpec JSON with disk=null. This mode

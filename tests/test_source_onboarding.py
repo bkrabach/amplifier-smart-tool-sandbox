@@ -486,3 +486,460 @@ def test_explicit_onboarding_still_rejects_network_proxy(source):
         )
     assert mismatched.value.code == "source-boot-mismatch"
     assert calls == []
+
+
+def test_reach_archive_hosts_and_redirect_allowlist(tmp_path, monkeypatch):
+    import io
+    import urllib.request
+
+    from sandbox_computer.capabilities.sources import ubuntu_reach
+
+    assert ubuntu_reach.REACH_RELEASE_VERSION == "0.6.10"
+    assert set(ubuntu_reach.REACH_ARCHIVE_HOSTS) == {
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
+    for arch in ("arm64", "x86_64"):
+        entry = ubuntu_reach.PINNED_REACH_ARCHIVES[arch]
+        assert entry["version"] == "0.6.10"
+        assert str(entry["url"]).startswith(
+            "https://github.com/bkrabach/amplifier-smart-tool-reach/releases/download/v0.6.10/"
+        )
+        assert len(str(entry["sha256"])) == 64
+        assert isinstance(entry["bytes"], int)
+        assert entry["bytes"] > 0
+
+    payload = b"synthetic verified reach release archive"
+    payload_sha = hashlib.sha256(payload).hexdigest()
+    allowed_hosts = set(ubuntu_reach.REACH_ARCHIVE_HOSTS)
+
+    # Allowed GitHub -> release-assets redirect succeeds and verifies checksum + byte length.
+    class AllowedRedirectResponse(io.BytesIO):
+        url = "https://release-assets.githubusercontent.com/github-production-release-asset/reach.tar.gz"
+
+    monkeypatch.setattr(sources, "_open", lambda _url, _timeout, _allowed: AllowedRedirectResponse(payload))
+    fetched = sources._fetch_verified(
+        str(ubuntu_reach.PINNED_REACH_ARCHIVES["arm64"]["url"]),
+        payload_sha,
+        tmp_path / "state-ok",
+        len(payload),
+        allowed_hosts,
+        suffix=".tar.gz",
+        expected_bytes=len(payload),
+    )
+    assert fetched["sha256"] == payload_sha
+    assert Path(str(fetched["path"])).name.endswith(".tar.gz")
+
+    # Redirect outside REACH_ARCHIVE_HOSTS fails closed with untrusted-redirect.
+    class DisallowedRedirectResponse(io.BytesIO):
+        url = "https://evil.example.com/reach.tar.gz"
+
+    monkeypatch.setattr(sources, "_open", lambda _url, _timeout, _allowed: DisallowedRedirectResponse(payload))
+    with pytest.raises(SandboxComputerError) as untrusted:
+        sources._fetch_verified(
+            str(ubuntu_reach.PINNED_REACH_ARCHIVES["arm64"]["url"]),
+            payload_sha,
+            tmp_path / "state-bad",
+            len(payload),
+            allowed_hosts,
+            suffix=".tar.gz",
+            expected_bytes=len(payload),
+        )
+    assert untrusted.value.code == "untrusted-redirect"
+
+    # Also verify OfficialRedirect inside sources._open rejects unapproved redirect hops before contact.
+    opener_seen: list[object] = []
+    real_build_opener = urllib.request.build_opener
+
+    def capture_opener(*handlers):
+        opener_seen.extend(handlers)
+
+        class FakeOpener:
+            def open(self, *_a, **_k):
+                req = urllib.request.Request(
+                    "https://github.com/bkrabach/amplifier-smart-tool-reach/releases/download/v0.6.10/a.tar.gz"
+                )
+                handler = handlers[0]
+                # Approved hop succeeds.
+                approved = handler.redirect_request(
+                    req, None, 302, "Found", {}, "https://objects.githubusercontent.com/a.tar.gz"
+                )
+                assert approved.full_url == "https://objects.githubusercontent.com/a.tar.gz"
+                # Disapproved hop raises untrusted-redirect.
+                handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/a.tar.gz")
+                return AllowedRedirectResponse(payload)
+
+        return FakeOpener()
+
+    monkeypatch.undo()
+    monkeypatch.setattr(urllib.request, "build_opener", capture_opener)
+    with pytest.raises(SandboxComputerError) as hop_rejected:
+        sources._open(
+            str(ubuntu_reach.PINNED_REACH_ARCHIVES["arm64"]["url"]),
+            5,
+            allowed_hosts,
+        )
+    assert hop_rejected.value.code == "untrusted-redirect"
+    assert opener_seen
+    assert real_build_opener is not None
+
+
+def _setup_reach_dtu_bake_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Minimal fake runtime for testing ubuntu-reach-dtu durable bake ownership & teardown."""
+    import copy
+    import shutil
+    import subprocess
+    from typing import Any
+
+    from sandbox_computer.capabilities.sources import ubuntu_command, ubuntu_reach
+    from sandbox_computer.engines import qemu_tools
+    from sandbox_computer.runtime.models import ExecutionResult
+
+    root = tmp_path / "state"
+    lock = copy.deepcopy(ubuntu_command.locked_inputs()[0])
+    disk = tmp_path / "base.qcow2"
+    disk.write_bytes(b"synthetic base ubuntu cloud disk")
+    for recipe in lock["architectures"].values():
+        recipe["image"].update(sha256=digest(disk), bytes=disk.stat().st_size)
+        for index, item in enumerate(recipe["packages"]):
+            raw = f"pkg-{index}".encode()
+            item.update(sha256=hashlib.sha256(raw).hexdigest(), bytes=len(raw))
+    monkeypatch.setattr(
+        ubuntu_command, "locked_inputs", lambda: (lock, hashlib.sha256(json.dumps(lock).encode()).hexdigest())
+    )
+    monkeypatch.setattr(ubuntu_command.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(ubuntu_command.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(ubuntu_command.os, "access", lambda *_args: True)
+
+    system = tmp_path / "qemu-system"
+    image = tmp_path / "qemu-img"
+    seed_tool = tmp_path / "xorriso"
+    for tool_path in (system, image, seed_tool):
+        tool_path.write_bytes(b"synthetic tool")
+        tool_path.chmod(0o755)
+    monkeypatch.setattr(
+        qemu_tools,
+        "resolve",
+        lambda arch, *, seed=False, firmware=False: qemu_tools.ToolSet(
+            arch, system, image, "11.1.4", xorriso=seed_tool, xorriso_version="1.5.6"
+        ),
+    )
+
+    archive_path = tmp_path / "reach.tar.gz"
+    archive_path.write_bytes(b"synthetic reach archive")
+    archive_sha = digest(archive_path)
+    archive_bytes = archive_path.stat().st_size
+    monkeypatch.setitem(
+        ubuntu_reach.PINNED_REACH_ARCHIVES,
+        "x86_64",
+        {**ubuntu_reach.PINNED_REACH_ARCHIVES["x86_64"], "sha256": archive_sha, "bytes": archive_bytes},
+    )
+    monkeypatch.setattr(
+        sources,
+        "_fetch_verified",
+        lambda *_args, **_kwargs: {"path": str(archive_path), "sha256": archive_sha, "cached": True},
+    )
+    monkeypatch.setattr(sources, "fetch_source", lambda *_args, **_kwargs: {"path": str(disk), "sha256": digest(disk)})
+
+    def materialize(_store, spec, _selection, *, build_files=ubuntu_command.seed_files):
+        _ = build_files
+        spec.answer_iso.parent.mkdir(parents=True, exist_ok=True)
+        spec.answer_iso.write_bytes(b"synthetic seed")
+        return digest(spec.answer_iso)
+
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", materialize)
+    monkeypatch.setattr(onboarding.network, "supported", lambda: True)
+
+    state: dict[str, Any] = {
+        "running_vms": set(),
+        "events": [],
+        "fail_chromium": False,
+        "stop_raises": False,
+        "vm_stays_running": False,
+        "gateway_stop_fails": False,
+        "bridge_close_fails": False,
+        "on_start": None,
+        "on_import": None,
+    }
+
+    def fake_run(argv, timeout=120):
+        state["events"].append(("qemu_img", list(argv)))
+        if len(argv) >= 2 and argv[1] == "create":
+            Path(argv[-1]).write_bytes(b"prep overlay disk")
+        elif len(argv) >= 2 and argv[1] == "convert":
+            Path(argv[-1]).write_bytes(b"flattened baked disk")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(onboarding, "_run", fake_run)
+
+    class FakeBridge:
+        def __init__(self, sock: Path):
+            self.local_socket = sock
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            if state["bridge_close_fails"]:
+                raise OSError("bridge close failed")
+
+    class FakeQemuEngine:
+        def __init__(self, state_root: Path):
+            self.state_root = state_root
+
+        def socket(self, identity: str, name: str) -> Path:
+            return tmp_path / f"{identity}-{name}.sock"
+
+        def start(self, identity, directory, spec, *, policy="none", reach_channel=None, preview_channel=None):
+            if state["on_start"] is not None:
+                state["on_start"](identity, directory)
+            state["running_vms"].add(identity)
+            self.socket(identity, "qmp").write_bytes(b"sock")
+            state["events"].append(("start", identity, directory))
+            return 999999
+
+        def wait_agent(self, identity, timeout=60):
+            return None
+
+        def execute(self, identity, argv, timeout=60, input_data=None):
+            if state["fail_chromium"] and len(argv) >= 4 and "PLAYWRIGHT_BROWSERS_PATH" in argv[3]:
+                return ExecutionResult(instance_id=identity, exit_code=1, stdout="", stderr="chromium failed")
+            return ExecutionResult(instance_id=identity, exit_code=0, stdout="ok", stderr="")
+
+        def open_reach_bridge(self, identity, *, connect_timeout=5.0):
+            return FakeBridge(self.socket(identity, "reach"))
+
+        def status(self, identity):
+            return "running" if identity in state["running_vms"] else "unreachable"
+
+        def stop(self, identity, force=False, timeout=30):
+            state["events"].append(("stop", identity, force))
+            if state["stop_raises"]:
+                raise RuntimeError("qmp stop failed")
+            if not state["vm_stays_running"]:
+                state["running_vms"].discard(identity)
+
+    monkeypatch.setattr(onboarding, "QemuEngine", FakeQemuEngine)
+    monkeypatch.setattr(onboarding.network, "prepare_guest", lambda *_args, **_kwargs: {"guest_proxy_pid": "100"})
+
+    def fake_network_stop(directory, identity):
+        state["events"].append(("network_stop", directory, identity))
+        if state["gateway_stop_fails"]:
+            raise SandboxComputerError("resource-release-unverified", "gateway refused to stop", "inspect gateway")
+
+    monkeypatch.setattr(onboarding.network, "stop", fake_network_stop)
+    monkeypatch.setattr(
+        ubuntu_reach,
+        "wait_for_reach_health",
+        lambda *_args, **_kwargs: {"name": "Amplifier Reach", "version": ubuntu_reach.REACH_RELEASE_VERSION},
+    )
+
+    def fake_import(identity, spec, state_root, source_provenance, *, engine_tools=None):
+        if state["on_import"] is not None:
+            state["on_import"](spec)
+        store = Store(state_root)
+        directory = store.root / "baselines" / (identity + "-r1")
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / "disk.qcow2"
+        shutil.copyfile(spec.disk, target)
+        baseline = ManagedBaseline(
+            id=identity,
+            revision=1,
+            spec=spec.model_copy(update={"disk": target}),
+            sha256={"disk.qcow2": digest(target)},
+            created_at=now(),
+            provenance=source_provenance,
+        )
+        store.save_baseline(baseline)
+        return baseline
+
+    monkeypatch.setattr(onboarding.lifecycle, "import_baseline", fake_import)
+    return root, state, FakeQemuEngine
+
+
+def test_reach_dtu_bake_persists_baking_before_start_and_unlinks_prep_disk_before_import(tmp_path, monkeypatch):
+    root, state, _engine_cls = _setup_reach_dtu_bake_harness(tmp_path, monkeypatch)
+    observed_before_start: list[dict] = []
+    observed_at_import: list[tuple[bool, bool]] = []
+
+    def check_before_start(identity: str, directory: Path) -> None:
+        saved = onboarding._read(Store(root), "op-bake-order")
+        assert saved is not None
+        observed_before_start.append(saved[1])
+        assert saved[1]["stage"] == "baking"
+        assert saved[1]["bake_id"] == identity
+        assert saved[1]["bake_staging_dir"] == str(directory)
+        assert saved[1]["reach_channel"] is True
+        assert saved[1]["preview_channel"] is True
+        assert saved[1]["policy"] == "internet-only"
+
+    def check_at_import(spec: BootSpec) -> None:
+        assert spec.disk is not None
+        prep_dir = spec.disk.parent
+        # prep_disk was unlinked immediately after qemu-img convert, before import_baseline started.
+        observed_at_import.append(((prep_dir / "disk.qcow2").exists(), spec.disk.exists()))
+
+    state["on_start"] = check_before_start
+    state["on_import"] = check_at_import
+
+    result = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="op-bake-order",
+        preset="ubuntu-reach-dtu",
+        action="apply",
+        state_root=root,
+    )
+    assert result["stage"] == "imported-unobserved"
+    assert len(observed_before_start) == 1
+    assert observed_at_import == [(False, True)]
+    assert list((root / "staging").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "failure_mode",
+    ["stop-raises", "vm-stays-running", "gateway-stop-fails", "bridge-close-fails"],
+)
+def test_reach_dtu_bake_unconfirmed_teardown_retains_staging_and_baking_record(tmp_path, monkeypatch, failure_mode):
+    root, state, engine_cls = _setup_reach_dtu_bake_harness(tmp_path, monkeypatch)
+    if failure_mode == "bridge-close-fails":
+        state["bridge_close_fails"] = True
+    else:
+        state["fail_chromium"] = True
+        if failure_mode == "stop-raises":
+            state["stop_raises"] = True
+        elif failure_mode == "vm-stays-running":
+            state["vm_stays_running"] = True
+        elif failure_mode == "gateway-stop-fails":
+            state["gateway_stop_fails"] = True
+
+    with pytest.raises(SandboxComputerError) as err:
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id=f"op-retain-{failure_mode}",
+            preset="ubuntu-reach-dtu",
+            action="apply",
+            state_root=root,
+        )
+    assert err.value.code == "bake-cleanup-unresolved"
+    assert err.value.details is not None
+    assert err.value.details["teardown_errors"]
+    assert err.value.details["primary_error_code"] == "reach-dtu-bake-failed"
+
+    saved = onboarding._read(Store(root), f"op-retain-{failure_mode}")
+    assert saved is not None
+    record = saved[1]
+    assert record["stage"] == "baking"
+    prep_dir = Path(record["bake_staging_dir"])
+    bake_id = record["bake_id"]
+    # Staging dir, sockets, and durable "baking" record are retained on disk.
+    assert prep_dir.exists()
+    assert (prep_dir / "disk.qcow2").exists()
+    assert engine_cls(root).socket(bake_id, "qmp").exists()
+
+
+def test_reach_dtu_reconcile_interrupted_baking_cleans_confirmed_and_allows_retry(tmp_path, monkeypatch):
+    root, state, engine_cls = _setup_reach_dtu_bake_harness(tmp_path, monkeypatch)
+    # Simulate an interrupted bake whose process died while the VM and staging remained.
+    state["fail_chromium"] = True
+    state["stop_raises"] = True
+    with pytest.raises(SandboxComputerError) as initial:
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id="op-interrupted-ok",
+            preset="ubuntu-reach-dtu",
+            action="apply",
+            state_root=root,
+        )
+    assert initial.value.code == "bake-cleanup-unresolved"
+    saved = onboarding._read(Store(root), "op-interrupted-ok")
+    assert saved is not None
+    bake_id = saved[1]["bake_id"]
+    prep_dir = Path(saved[1]["bake_staging_dir"])
+    assert prep_dir.exists()
+    assert engine_cls(root).socket(bake_id, "qmp").exists()
+
+    # Now teardown can succeed: reconcile stops bake_id, removes staging, and records "abandoned".
+    state["stop_raises"] = False
+    state["fail_chromium"] = False
+    state["events"].clear()
+
+    reconciled = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="op-interrupted-ok",
+        preset="ubuntu-reach-dtu",
+        action="reconcile",
+        state_root=root,
+    )
+    assert reconciled["stage"] == "abandoned"
+    assert reconciled["abandoned_at"]
+    assert any(ev == ("stop", bake_id, True) for ev in state["events"])
+    assert any(ev == ("network_stop", prep_dir, bake_id) for ev in state["events"])
+    assert not any(ev[0] == "start" for ev in state["events"])
+    assert not prep_dir.exists()
+    assert not engine_cls(root).socket(bake_id, "qmp").exists()
+
+    # Repeated reconcile is idempotent.
+    assert (
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id="op-interrupted-ok",
+            preset="ubuntu-reach-dtu",
+            action="reconcile",
+            state_root=root,
+        )
+        == reconciled
+    )
+
+    # Subsequent apply retries cleanly and completes import.
+    retried = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="op-interrupted-ok",
+        preset="ubuntu-reach-dtu",
+        action="apply",
+        state_root=root,
+    )
+    assert retried["stage"] == "imported-unobserved"
+    assert Store(root).baseline("ubuntu-reach-dtu", 1).protected
+
+
+def test_reach_dtu_interrupted_baking_unconfirmed_teardown_fails_closed_for_reconcile_and_apply(tmp_path, monkeypatch):
+    root, state, engine_cls = _setup_reach_dtu_bake_harness(tmp_path, monkeypatch)
+    state["fail_chromium"] = True
+    state["vm_stays_running"] = True
+    with pytest.raises(SandboxComputerError) as initial:
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id="op-interrupted-stuck",
+            preset="ubuntu-reach-dtu",
+            action="apply",
+            state_root=root,
+        )
+    assert initial.value.code == "bake-cleanup-unresolved"
+    saved_before = onboarding._read(Store(root), "op-interrupted-stuck")
+    assert saved_before is not None
+    bake_id = saved_before[1]["bake_id"]
+    prep_dir = Path(saved_before[1]["bake_staging_dir"])
+
+    state["fail_chromium"] = False
+    state["events"].clear()
+
+    # Both reconcile and apply fail closed without deleting staging or spawning a second prep VM.
+    for action in ("reconcile", "apply"):
+        with pytest.raises(SandboxComputerError) as stuck:
+            lib.source_onboard(
+                name="ubuntu-reach-dtu",
+                operation_id="op-interrupted-stuck",
+                preset="ubuntu-reach-dtu",
+                action=action,
+                state_root=root,
+            )
+        assert stuck.value.code == "bake-cleanup-unresolved"
+        assert prep_dir.exists()
+        assert engine_cls(root).socket(bake_id, "qmp").exists()
+        saved_after = onboarding._read(Store(root), "op-interrupted-stuck")
+        assert saved_after is not None
+        assert saved_after[1]["stage"] == "baking"
+        assert saved_after[1]["bake_id"] == bake_id
+
+    assert not any(ev[0] == "start" for ev in state["events"])

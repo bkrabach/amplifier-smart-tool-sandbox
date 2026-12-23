@@ -68,9 +68,31 @@ _UBUNTU_2404_CHROMIUM_DEPS: tuple[str, ...] = (
 open_reach_bridge = reach_bridge.open_reach_bridge
 read_guest_reach_connection = reach_bridge.read_guest_reach_connection
 wait_for_reach_health = reach_bridge.wait_for_reach_health
+REACH_RELEASE_VERSION = "0.6.10"
+REACH_ARCHIVE_HOSTS: frozenset[str] = frozenset(
+    {
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
+)
 REACH_ARCHIVE_FILENAMES: dict[str, str] = {
     "arm64": "amplifier-reach-linux-aarch64.tar.gz",
     "x86_64": "amplifier-reach-linux-x86_64.tar.gz",
+}
+PINNED_REACH_ARCHIVES: dict[str, dict[str, Any]] = {
+    "arm64": {
+        "version": REACH_RELEASE_VERSION,
+        "url": f"https://github.com/bkrabach/amplifier-smart-tool-reach/releases/download/v{REACH_RELEASE_VERSION}/amplifier-reach-linux-aarch64.tar.gz",
+        "sha256": "25d0a28b6249f4a8cd812a240609c76e886aaa626316004cb9b8ad48b613dfbb",
+        "bytes": 139022412,
+    },
+    "x86_64": {
+        "version": REACH_RELEASE_VERSION,
+        "url": f"https://github.com/bkrabach/amplifier-smart-tool-reach/releases/download/v{REACH_RELEASE_VERSION}/amplifier-reach-linux-x86_64.tar.gz",
+        "sha256": "6b000f481c79a3e68d9bd77577909cf457372524b0f344a875ad46373ebbb511",
+        "bytes": 142162858,
+    },
 }
 REACH_SERVICES: tuple[str, str] = (
     "amplifier-reach.service",
@@ -153,7 +175,10 @@ __all__ = [
     "DEFAULT_STAGE_DIR",
     "FILE_OWNER",
     "NOCLOUD_SEED_DIR",
+    "PINNED_REACH_ARCHIVES",
     "REACH_ARCHIVE_FILENAMES",
+    "REACH_ARCHIVE_HOSTS",
+    "REACH_RELEASE_VERSION",
     "REACH_SEED_FORMAT",
     "REACH_SERVICES",
     "SCRIPT_PERMISSIONS",
