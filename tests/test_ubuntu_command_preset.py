@@ -603,7 +603,7 @@ def _install_fake_bake_runtime(monkeypatch, tmp_path: Path, *, fail_step: str | 
 def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(preset, tmp_path, monkeypatch):
     events, archive_sha, archive_bytes, ubuntu_dtu, ubuntu_reach = _install_fake_bake_runtime(monkeypatch, tmp_path)
 
-    # 1. Plan returns pinned Reach+DTU metadata, 12 GiB minimum free space, truthful baking effects, and zero side effects.
+    # 1. Plan returns pinned Reach+DTU metadata, 14 GiB minimum free space, truthful baking effects, and zero side effects.
     plan = lib.source_onboard(
         name="ubuntu-reach-dtu",
         operation_id="prepare-reach-dtu",
@@ -620,7 +620,7 @@ def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(pres
     assert plan["preset"]["reach_channel"] is True
     assert plan["preset"]["preview_channel"] is True
     assert plan["preset"]["disk_size_gb"] == 16
-    assert plan["preset"]["minimum_import_free_bytes"] >= 12 * 1024**3
+    assert plan["preset"]["minimum_import_free_bytes"] >= 14 * 1024**3
     assert plan["preset"]["reach_archive"]["version"] == "0.6.10"
     assert plan["preset"]["reach_archive"]["sha256"] == archive_sha
     assert plan["preset"]["dtu_version"] == "0.8.6"
@@ -826,7 +826,7 @@ def test_ubuntu_reach_dtu_bake_failure_cleans_up_vm_gateway_and_staging(preset, 
     assert not staging.exists() or list(staging.iterdir()) == []
 
 
-def test_ubuntu_reach_dtu_requires_network_support_and_12gib_free_space(preset, monkeypatch):
+def test_ubuntu_reach_dtu_requires_network_support_and_14gib_free_space(preset, monkeypatch):
     monkeypatch.setattr(onboarding.network, "supported", lambda: False)
     plan_no_net = lib.source_onboard(
         name="ubuntu-reach-dtu",
@@ -851,7 +851,7 @@ def test_ubuntu_reach_dtu_requires_network_support_and_12gib_free_space(preset, 
     from collections import namedtuple
 
     Usage = namedtuple("Usage", ["total", "used", "free"])
-    monkeypatch.setattr(onboarding.shutil, "disk_usage", lambda _p: Usage(20 * 1024**3, 15 * 1024**3, 5 * 1024**3))
+    monkeypatch.setattr(onboarding.shutil, "disk_usage", lambda _p: Usage(20 * 1024**3, 7 * 1024**3, 13 * 1024**3))
     plan_low_disk = lib.source_onboard(
         name="ubuntu-reach-dtu",
         operation_id="op-low-disk",
@@ -859,8 +859,8 @@ def test_ubuntu_reach_dtu_requires_network_support_and_12gib_free_space(preset, 
         action="plan",
         state_root=preset[0],
     )
-    assert plan_low_disk["preset"]["minimum_import_free_bytes"] == 12 * 1024**3
-    assert any(str(12 * 1024**3) in item for item in plan_low_disk["preset"]["missing_prerequisites"])
+    assert plan_low_disk["preset"]["minimum_import_free_bytes"] == 14 * 1024**3
+    assert any(str(14 * 1024**3) in item for item in plan_low_disk["preset"]["missing_prerequisites"])
     with pytest.raises(SandboxComputerError) as low_disk_err:
         lib.source_onboard(
             name="ubuntu-reach-dtu",

@@ -1,5 +1,6 @@
 """Pinned official cloud media to protected private baselines, without automatic boot."""
 
+from collections.abc import Sequence
 from contextlib import suppress
 import hashlib
 import json
@@ -27,8 +28,21 @@ from sandbox_computer.schemas import SandboxComputerError
 REACH_DTU_PRESET = "ubuntu-reach-dtu"
 REACH_DTU_MEMORY_MB = 4096
 REACH_DTU_DISK_SIZE_GB = 16
-REACH_DTU_MIN_FREE_BYTES = 12 * 1024**3
+REACH_DTU_MIN_FREE_BYTES = 14 * 1024**3
 PRESETS: tuple[str, ...] = (ubuntu_command.NAME, REACH_DTU_PRESET)
+_BAKE_SOCKET_NAMES: tuple[str, ...] = (
+    "qmp",
+    "agent",
+    "vnc",
+    "serial",
+    "tpm",
+    "reach-vm",
+    "preview-vm",
+    "network",
+    "network-ctl",
+    "reach",
+    "preview",
+)
 
 
 def _reach_dtu_seed_files(
@@ -191,6 +205,135 @@ def _wait_prep_stopped(prep_dir: Path, prep_id: str, prep_pid: int | None, *, ti
             os.waitpid(prep_pid, os.WNOHANG)
 
 
+def _validated_bake_staging_dir(store: Store, raw_dir: object) -> Path:
+    if not isinstance(raw_dir, str) or not raw_dir:
+        _error(
+            "bake-cleanup-unresolved",
+            "The recorded preparation bake is missing its staging directory path.",
+            "Inspect the saved operation and staging directory before retrying.",
+        )
+    staging_root = (store.root / "staging").resolve()
+    candidate = Path(raw_dir)
+    if (
+        candidate.is_symlink()
+        or candidate.parent.resolve() != staging_root
+        or not candidate.name.startswith("bake-reach-dtu-")
+    ):
+        _error(
+            "bake-cleanup-unresolved",
+            f"The recorded preparation staging directory {raw_dir!r} is outside managed staging.",
+            "Inspect the saved operation before removing any files.",
+        )
+    return candidate
+
+
+def _cleanup_bake_resources(
+    engine: QemuEngine,
+    prep_dir: Path,
+    prep_id: str,
+    *,
+    prep_pid: int | None = None,
+    attempt_stop: bool = True,
+    prior_errors: Sequence[str] = (),
+) -> list[str]:
+    """Confirm VM and gateway teardown before unlinking sockets and staging dir.
+
+    Returns a list of unconfirmed teardown errors. When non-empty, sockets and
+    ``prep_dir`` are intentionally retained on disk.
+    """
+    errors: list[str] = list(prior_errors)
+
+    if attempt_stop:
+        try:
+            vm_status = engine.status(prep_id)
+        except Exception as error:
+            errors.append(f"check VM status ({prep_id}): {error}")
+            vm_status = "unknown"
+        if vm_status != "unreachable":
+            try:
+                engine.stop(prep_id, force=True)
+            except Exception as error:
+                errors.append(f"force-stop VM ({prep_id}): {error}")
+
+        try:
+            _wait_prep_stopped(prep_dir, prep_id, prep_pid, timeout=10.0)
+        except Exception:
+            try:
+                process.stop_verified(prep_dir, "provider-process.json", prep_id)
+            except Exception as stop_error:
+                errors.append(f"stop VM process ({prep_id}): {stop_error}")
+            else:
+                try:
+                    _wait_prep_stopped(prep_dir, prep_id, prep_pid, timeout=5.0)
+                except Exception as rewait_error:
+                    errors.append(f"confirm VM exit ({prep_id}): {rewait_error}")
+
+        try:
+            network.stop(prep_dir, prep_id)
+        except Exception as error:
+            errors.append(f"stop network gateway ({prep_id}): {error}")
+
+    try:
+        final_status = engine.status(prep_id)
+        if final_status != "unreachable":
+            errors.append(f"VM ({prep_id}) still reports status {final_status!r} after teardown")
+    except Exception as error:
+        errors.append(f"verify VM status ({prep_id}): {error}")
+
+    try:
+        if process.verified(prep_dir, "provider-process.json", prep_id) is not None:
+            errors.append(f"VM process ({prep_id}) is still running after teardown")
+    except Exception as error:
+        errors.append(f"verify VM process ({prep_id}): {error}")
+
+    try:
+        if process.verified(prep_dir, "network-process.json", prep_id) is not None:
+            errors.append(f"network gateway process ({prep_id}) is still running after teardown")
+    except Exception as error:
+        errors.append(f"verify network gateway ({prep_id}): {error}")
+
+    if errors:
+        return errors
+
+    for sock_name in _BAKE_SOCKET_NAMES:
+        with suppress(OSError):
+            engine.socket(prep_id, sock_name).unlink(missing_ok=True)
+    if prep_dir.exists():
+        try:
+            shutil.rmtree(prep_dir)
+        except OSError as error:
+            errors.append(f"remove staging directory ({prep_dir}): {error}")
+    return errors
+
+
+def _reconcile_baking(store: Store, operation_id: str, fingerprint: str, data: dict) -> dict:
+    bake_id = data.get("bake_id")
+    if not isinstance(bake_id, str) or not bake_id:
+        _error(
+            "bake-cleanup-unresolved",
+            "The recorded preparation bake is missing its temporary VM identity.",
+            "Inspect the saved operation and staging directory before retrying.",
+        )
+    prep_dir = _validated_bake_staging_dir(store, data.get("bake_staging_dir"))
+    engine = QemuEngine(store.root)
+    teardown_errors = _cleanup_bake_resources(engine, prep_dir, bake_id, attempt_stop=True)
+    if teardown_errors:
+        raise SandboxComputerError(
+            "bake-cleanup-unresolved",
+            f"Could not confirm teardown of interrupted preparation bake {bake_id}: {'; '.join(teardown_errors)}",
+            "Inspect the retained staging directory, sockets, VM, and network gateway, then retry reconcile with the same operation_id.",
+            details={
+                "operation_id": operation_id,
+                "bake_id": bake_id,
+                "bake_staging_dir": str(prep_dir),
+                "teardown_errors": teardown_errors,
+            },
+        )
+    abandoned = {**data, "stage": "abandoned", "abandoned_at": now()}
+    _save(store, operation_id, fingerprint, abandoned)
+    return abandoned
+
+
 def _bake_reach_dtu_baseline(
     store: Store,
     record: sources.SourceRecord,
@@ -256,8 +399,12 @@ def _bake_reach_dtu_baseline(
     prep_dir.chmod(0o700)
     prep_id = f"bake-{uuid.uuid4().hex[:12]}"
     engine = QemuEngine(store.root)
+    baking_data: dict[str, Any] | None = None
+    importing_recorded = False
     prep_started = False
     prep_pid: int | None = None
+    bridge_errors: list[str] = []
+    primary_error: BaseException | None = None
     try:
         prep_disk = prep_dir / "disk.qcow2"
         qemu_img = str(tools.image)
@@ -267,6 +414,26 @@ def _bake_reach_dtu_baseline(
         if spec.firmware_vars is not None:
             prep_firmware_vars = prep_dir / "firmware-vars"
             shutil.copyfile(spec.firmware_vars, prep_firmware_vars)
+
+        baking_data = {
+            "operation_id": operation_id,
+            "stage": "baking",
+            "baseline_name": name,
+            "record_id": label,
+            "catalog_sha256": record.catalog_sha256,
+            "source_sha256": record.expected_sha256,
+            "rationale": rationale,
+            "input_hashes": inputs,
+            "started_at": now(),
+            "preset": preparation["preset"],
+            "preset_lock": preparation["lock_sha256"],
+            "bake_id": prep_id,
+            "bake_staging_dir": str(prep_dir),
+            "reach_channel": True,
+            "preview_channel": True,
+            "policy": "internet-only",
+        }
+        _save(store, operation_id, fingerprint, baking_data)
 
         prep_started = True
         prep_pid = engine.start(
@@ -307,8 +474,28 @@ def _bake_reach_dtu_baseline(
                 "Check outbound HTTPS connectivity through the internet-only proxy and retry; the temporary preparation VM was removed.",
             )
 
-        with engine.open_reach_bridge(prep_id) as bridge:
+        bridge = engine.open_reach_bridge(prep_id)
+        bridge_entered = False
+        bridge_exc: tuple[Any, Any, Any] = (None, None, None)
+        try:
+            bridge.__enter__()
+            bridge_entered = True
             health = ubuntu_reach.wait_for_reach_health(bridge.local_socket, timeout=60)
+        except BaseException as exc:
+            bridge_exc = (type(exc), exc, exc.__traceback__)
+            raise
+        finally:
+            if bridge_entered:
+                try:
+                    bridge.__exit__(*bridge_exc)
+                except Exception as close_error:
+                    bridge_errors.append(f"close reach bridge ({prep_id}): {close_error}")
+        if bridge_errors:
+            _error(
+                "reach-dtu-bake-failed",
+                f"Guest Reach bridge did not close cleanly: {'; '.join(bridge_errors)}",
+                "Inspect the retained preparation state and reconcile before retrying.",
+            )
         if health.get("version") != ubuntu_reach.REACH_RELEASE_VERSION:
             _error(
                 "reach-dtu-bake-failed",
@@ -331,10 +518,23 @@ def _bake_reach_dtu_baseline(
         engine.stop(prep_id, timeout=60)
         _wait_prep_stopped(prep_dir, prep_id, prep_pid)
         network.stop(prep_dir, prep_id)
+        if engine.status(prep_id) != "unreachable":
+            _error(
+                "resource-release-unverified",
+                "The temporary preparation VM is still reachable after shutdown.",
+                "Inspect the retained preparation VM before retrying.",
+            )
+        if process.verified(prep_dir, "network-process.json", prep_id) is not None:
+            _error(
+                "resource-release-unverified",
+                "The temporary preparation network gateway is still running after shutdown.",
+                "Inspect the retained preparation gateway before retrying.",
+            )
         prep_started = False
 
         flattened = prep_dir / "baked.qcow2"
         _run([qemu_img, "convert", "-O", "qcow2", str(prep_disk), str(flattened)], timeout=1800)
+        prep_disk.unlink(missing_ok=True)
 
         token = "onboard-" + uuid.uuid4().hex
         data = {
@@ -352,6 +552,7 @@ def _bake_reach_dtu_baseline(
             "preset_lock": preparation["lock_sha256"],
         }
         _save(store, operation_id, fingerprint, data)
+        importing_recorded = True
         final_spec = spec.model_copy(
             update={
                 "disk": flattened,
@@ -387,33 +588,47 @@ def _bake_reach_dtu_baseline(
             engine_tools=tools,
         )
         return data, baseline
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
-        if prep_started:
-            with suppress(Exception):
-                if engine.status(prep_id) != "unreachable":
-                    engine.stop(prep_id, force=True)
-            with suppress(Exception):
-                _wait_prep_stopped(prep_dir, prep_id, prep_pid, timeout=10.0)
-            with suppress(Exception):
-                process.stop_verified(prep_dir, "provider-process.json", prep_id)
-            with suppress(Exception):
-                network.stop(prep_dir, prep_id)
-        for sock_name in (
-            "qmp",
-            "agent",
-            "vnc",
-            "serial",
-            "tpm",
-            "reach-vm",
-            "preview-vm",
-            "network",
-            "network-ctl",
-            "reach",
-            "preview",
-        ):
-            with suppress(OSError):
-                engine.socket(prep_id, sock_name).unlink(missing_ok=True)
-        shutil.rmtree(prep_dir, ignore_errors=True)
+        teardown_errors = _cleanup_bake_resources(
+            engine,
+            prep_dir,
+            prep_id,
+            prep_pid=prep_pid,
+            attempt_stop=prep_started,
+            prior_errors=bridge_errors,
+        )
+        if teardown_errors:
+            summary = "; ".join(teardown_errors)
+            message = f"Could not confirm teardown of preparation bake {prep_id}: {summary}"
+            if primary_error is not None:
+                message = f"Preparation bake failed ({primary_error}) and teardown could not be confirmed: {summary}"
+            details: dict[str, Any] = {
+                "operation_id": operation_id,
+                "bake_id": prep_id,
+                "bake_staging_dir": str(prep_dir),
+                "teardown_errors": teardown_errors,
+            }
+            if primary_error is not None:
+                details["primary_error"] = str(primary_error)
+                if isinstance(primary_error, SandboxComputerError):
+                    details["primary_error_code"] = primary_error.code
+            raise SandboxComputerError(
+                "bake-cleanup-unresolved",
+                message,
+                "Retained preparation staging, sockets, and operation record for inspection. Stop any remaining process and run reconcile with the same operation_id.",
+                details=details,
+            ) from primary_error
+        if baking_data is not None and not importing_recorded and primary_error is not None:
+            abandoned = {
+                **baking_data,
+                "stage": "abandoned",
+                "abandoned_at": now(),
+                **({"failure_code": primary_error.code} if isinstance(primary_error, SandboxComputerError) else {}),
+            }
+            _save(store, operation_id, fingerprint, abandoned)
 
 
 def _error(code, message, remedy) -> Never:
@@ -685,9 +900,22 @@ def onboard(
                     "No source onboarding operation has this identity.",
                     "Plan and explicitly apply first.",
                 )
+            stage = previous[1].get("stage")
+            if stage == "baking":
+                next_step = (
+                    "An interrupted or unresolved preparation bake is recorded. Run reconcile with the same "
+                    "operation_id to confirm VM/gateway teardown and clean up retained staging before retrying."
+                )
+            elif stage == "abandoned":
+                next_step = (
+                    "The previous preparation bake was cleanly abandoned and torn down. "
+                    "Retry apply with the same operation_id to run a fresh bake."
+                )
+            else:
+                next_step = "Import does not prove guest identity. Boot an owned clone and explicitly source-qualify; keep this record/media private."
             return {
                 **previous[1],
-                "next_step": "Import does not prove guest identity. Boot an owned clone and explicitly source-qualify; keep this record/media private.",
+                "next_step": next_step,
             }
         if action == "unpin":
             return _unpin(store, operation_id, name, previous)
@@ -751,7 +979,7 @@ def onboard(
                 "This source operation has different recorded inputs.",
                 "Inspect the original identity; never replay with changed source, seed, settings or licensing.",
             )
-        if previous and previous[1]["stage"] != "importing":
+        if previous and previous[1]["stage"] not in ("importing", "baking", "abandoned"):
             return previous[1]
         if action == "plan":
             is_reach_dtu = preset == REACH_DTU_PRESET
@@ -803,15 +1031,24 @@ def onboard(
             )
         if previous:
             data = previous[1]
-            found = [b for b in store.baselines() if b.provenance.get("onboarding_token") == data["token"]]
-            if len(found) != 1:
-                _error(
-                    "onboarding-recovery-required",
-                    "The pending import has no unique committed baseline receipt.",
-                    "Retain partial artifacts for inspection; no import or guest boot is replayed. A new operation is not an automatic cleanup remedy.",
-                )
-            return _finish(store, operation_id, fingerprint, data, found[0])
-        if action == "reconcile":
+            stage = data["stage"]
+            if stage == "baking":
+                settled = _reconcile_baking(store, operation_id, fingerprint, data)
+                if action == "reconcile":
+                    return settled
+            elif stage == "abandoned":
+                if action == "reconcile":
+                    return data
+            else:
+                found = [b for b in store.baselines() if b.provenance.get("onboarding_token") == data["token"]]
+                if len(found) != 1:
+                    _error(
+                        "onboarding-recovery-required",
+                        "The pending import has no unique committed baseline receipt.",
+                        "Retain partial artifacts for inspection; no import or guest boot is replayed. A new operation is not an automatic cleanup remedy.",
+                    )
+                return _finish(store, operation_id, fingerprint, data, found[0])
+        elif action == "reconcile":
             _error("onboarding-not-found", "No pending source import exists.", "Use plan/apply for a new operation.")
         if preset == REACH_DTU_PRESET:
             assert preparation is not None
