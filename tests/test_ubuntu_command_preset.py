@@ -440,3 +440,142 @@ def test_cli_preset_delegates_without_manual_spec_or_eligibility_checkboxes(pres
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["preset"]["licensing"]["no_charge"] is True
     assert preset[3] == []
+
+
+def test_ubuntu_reach_dtu_preset_plan_apply_seed_and_fail_closed_boundaries(preset, monkeypatch):
+    # 1. Plan returns Reach+DTU metadata and BootSpec without fetching/seeding/importing.
+    plan = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="prepare-reach-dtu",
+        preset="ubuntu-reach-dtu",
+        action="plan",
+        state_root=preset[0],
+    )
+    assert plan["action"] == "plan"
+    assert plan["eligible_declarations"] is True
+    assert plan["eligibility_source"] == "reviewed-preset"
+    assert plan["preset"]["preset"] == "ubuntu-reach-dtu"
+    assert plan["preset"]["policy"] == "internet-only"
+    assert plan["preset"]["preview_port"] == 8080
+    assert plan["preset"]["reach_channel"] is True
+    assert plan["preset"]["preview_channel"] is True
+    assert "ubuntu_dtu.dtu_install_script" in plan["preset"]["provisioning_helpers"]
+    assert plan["spec"]["reach_channel"] is True
+    assert plan["spec"]["preview_channel"] is True
+    assert plan["spec"]["network_proxy"] is True
+    assert plan["spec"]["memory_mb"] == 4096
+    assert plan["spec"]["guest_agent"] is True
+    assert plan["spec"]["guest_python"] is True
+    assert preset[3] == []
+
+    # 2. ubuntu-command remains unchanged (network_proxy=False, channels omitted, 2048 MiB).
+    cmd_plan = run(preset, action="plan")
+    assert cmd_plan["preset"]["preset"] == "ubuntu-command"
+    assert cmd_plan["spec"]["network_proxy"] is False
+    assert cmd_plan["spec"]["memory_mb"] == 2048
+    assert "reach_channel" not in cmd_plan["spec"]
+    assert "preview_channel" not in cmd_plan["spec"]
+    assert cmd_plan["preset"]["seed_recipe_sha256"] != plan["preset"]["seed_recipe_sha256"]
+
+    # 3. Composed seed embeds both Reach and DTU units cleanly before QGA start, without duplicating scripts.
+    recipe = preset[1]["architectures"]["x86_64"]
+    seed_files = onboarding._reach_dtu_seed_files(recipe, preset[2])
+    assert set(seed_files) == {"meta-data", "network-config", "user-data"}
+    config = yaml.safe_load(seed_files["user-data"])
+    paths = [entry["path"] for entry in config["write_files"]]
+    assert len(paths) == len(set(paths))
+    for expected_path in (
+        "/usr/local/lib/sandbox-computer/network_stream.py",
+        "/usr/local/lib/sandbox-computer/reach_guest.py",
+        "/etc/systemd/system/amplifier-reach.service",
+        "/etc/systemd/system/amplifier-reach-bridge.service",
+        "/etc/docker/daemon.json",
+        "/etc/systemd/system/docker.service.d/sandbox-proxy.conf",
+        "/etc/profile.d/sandbox-proxy.sh",
+        "/etc/systemd/system/sandbox-preview-bridge.service",
+    ):
+        assert expected_path in paths
+    runcmd_script = config["runcmd"][0][3]
+    assert runcmd_script.index("amplifier-reach.service") < runcmd_script.index("systemctl start qemu-guest-agent")
+    assert runcmd_script.index("sandbox-preview-bridge.service") < runcmd_script.index(
+        "systemctl start qemu-guest-agent"
+    )
+    subprocess.run(["sh", "-n"], input=runcmd_script, text=True, check=True)
+
+    # 4. Apply -> reconcile -> unpin round-trip binds Reach+DTU BootSpec and provenance cleanly.
+    seen_builders = []
+
+    def materialize_with_builder(store, spec, selection, *, build_files=ubuntu_command.seed_files):
+        seen_builders.append(build_files)
+        return preset[4](store, spec, selection)
+
+    monkeypatch.setattr(ubuntu_command, "materialize_seed", materialize_with_builder)
+    applied = lib.source_onboard(
+        name="ubuntu-reach-dtu",
+        operation_id="prepare-reach-dtu",
+        preset="ubuntu-reach-dtu",
+        action="apply",
+        state_root=preset[0],
+    )
+    assert applied["stage"] == "imported-unobserved"
+    assert applied["preset"] == "ubuntu-reach-dtu"
+    assert seen_builders == [onboarding._reach_dtu_seed_files]
+    baseline = Store(preset[0]).baseline("ubuntu-reach-dtu", 1)
+    assert baseline.protected
+    assert baseline.spec.reach_channel is True
+    assert baseline.spec.preview_channel is True
+    assert baseline.spec.network_proxy is True
+    assert baseline.spec.memory_mb == 4096
+    assert baseline.provenance["kind"] == "reviewed-ubuntu-reach-dtu-import"
+    assert (
+        lib.source_onboard(
+            name="ubuntu-reach-dtu",
+            operation_id="prepare-reach-dtu",
+            action="unpin",
+            state_root=preset[0],
+        )["stage"]
+        == "unlinked"
+    )
+
+    # 5. Unknown presets and mixing preset with record/spec still fail closed.
+    with pytest.raises(SandboxComputerError) as unknown:
+        lib.source_onboard(
+            name="unknown-preset",
+            operation_id="prepare-unknown",
+            preset="ubuntu-unknown",
+            state_root=preset[0],
+        )
+    assert unknown.value.code == "invalid-onboarding-request"
+
+    with pytest.raises(SandboxComputerError) as mixed:
+        lib.source_onboard(
+            record=ubuntu_command.source_record("x86_64"),
+            name="mixed-preset",
+            operation_id="prepare-mixed",
+            preset="ubuntu-reach-dtu",
+            state_root=preset[0],
+        )
+    assert mixed.value.code == "invalid-onboarding-request"
+
+    # 6. CLI accepts --preset ubuntu-reach-dtu directly.
+    cli_result = CliRunner().invoke(
+        app,
+        [
+            "source-onboard",
+            "--preset",
+            "ubuntu-reach-dtu",
+            "--name",
+            "ubuntu-reach-dtu-cli",
+            "--operation-id",
+            "prepare-reach-dtu-cli",
+            "--state-root",
+            str(preset[0]),
+        ],
+    )
+    assert cli_result.exit_code == 0, cli_result.output
+    cli_payload = json.loads(cli_result.stdout)
+    assert cli_payload["preset"]["preset"] == "ubuntu-reach-dtu"
+    assert cli_payload["spec"]["reach_channel"] is True
+    assert cli_payload["spec"]["preview_channel"] is True
+    assert cli_payload["spec"]["network_proxy"] is True
+    assert cli_payload["spec"]["memory_mb"] == 4096

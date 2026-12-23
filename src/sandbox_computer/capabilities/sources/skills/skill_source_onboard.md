@@ -1,7 +1,7 @@
 # source-onboard
 
 Plan or explicitly apply a protected Ubuntu cloud-disk import. Choose either
-`--preset ubuntu-command` or `--record` plus `--spec`. Common arguments: `--name`,
+`--preset ubuntu-command`, `--preset ubuntu-reach-dtu`, or `--record` plus `--spec`. Common arguments: `--name`,
 `--operation-id`, `--action plan/apply/status/reconcile/unpin`, `--state-root`.
 
 The fixed preset pins Ubuntu 24.04 build 20261017 for native x86_64/arm64 and a
@@ -23,7 +23,12 @@ sandbox-computer source-onboard --preset ubuntu-command --name ubuntu-command --
 ```
 
 The preset explicitly prepares a read-only NoCloud seed with locked offline
-packages, existing Python3, a password-locked account and private workspace. No
+packages, existing Python3, a password-locked account and private workspace.
+`ubuntu-reach-dtu` reuses the same pinned Ubuntu 24.04 image and offline QGA
+packages while composing the opt-in Reach and DTU guest units, 4096 MiB RAM,
+`network_proxy=true`, `reach_channel=true`, and `preview_channel=true` (online
+Reach/Chromium/DTU installation remains a separate post-boot step via
+`ubuntu_reach` / `ubuntu_dtu` provisioning helpers). No
 guest NIC, SSH, shared host folder, host credential, apt/pip resolver or arbitrary
 guest script is accepted. Import does not boot or qualify a guest. Actual command
 and file checks, identity qualification and Mac HVF acceptance remain separate.

@@ -362,7 +362,7 @@ def build_seed_iso(
         return expected
 
 
-def materialize_seed(store: Store, spec: BootSpec, selection: dict) -> str:
+def materialize_seed(store: Store, spec: BootSpec, selection: dict, *, build_files=seed_files) -> str:
     """Use the shared download cache, then publish one deterministic read-only seed."""
     if selection["missing_prerequisites"]:
         raise SandboxComputerError(
@@ -384,7 +384,7 @@ def materialize_seed(store: Store, spec: BootSpec, selection: dict) -> str:
             expected_bytes=item["bytes"],
         )
         raw_packages.append(Path(str(result["path"])).read_bytes())
-    files = seed_files(selection, raw_packages)
+    files = build_files(selection, raw_packages)
     target = spec.answer_iso
     assert target is not None
     with store.lock("seed-" + selection["seed_recipe_sha256"][:32]):

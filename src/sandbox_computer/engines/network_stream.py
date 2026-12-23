@@ -308,6 +308,7 @@ def guest_main(ready: int, extra_listeners: tuple[tuple[str, int], ...] = ()) ->
 
     with ExitStack() as stack:
         primary = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+        primary.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         primary.bind(("127.0.0.1", 1080))
         primary.listen(MAX_STREAMS)
         primary.settimeout(1)

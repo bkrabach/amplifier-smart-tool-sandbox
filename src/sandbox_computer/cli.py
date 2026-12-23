@@ -589,7 +589,8 @@ def source_onboard(
         Path | None, typer.Option(help="Matching BootSpec JSON; omit with --preset or for cleanup.")
     ] = None,
     preset: Annotated[
-        str | None, typer.Option(help="ubuntu-command: fixed offline Ubuntu/Python/QGA preparation.")
+        str | None,
+        typer.Option(help="ubuntu-command or ubuntu-reach-dtu: reviewed Ubuntu/Python/QGA presets."),
     ] = None,
     architecture: Annotated[str | None, typer.Option(help="Preset native architecture; defaults to this host.")] = None,
     firmware: Annotated[

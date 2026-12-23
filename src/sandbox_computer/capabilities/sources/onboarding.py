@@ -18,6 +18,97 @@ from sandbox_computer.runtime.models import BootSpec
 from sandbox_computer.runtime.store import Store, checked_id, digest, now
 from sandbox_computer.schemas import SandboxComputerError
 
+REACH_DTU_PRESET = "ubuntu-reach-dtu"
+REACH_DTU_MEMORY_MB = 4096
+PRESETS: tuple[str, ...] = (ubuntu_command.NAME, REACH_DTU_PRESET)
+
+
+def _reach_dtu_seed_files(recipe: dict, packages: list[bytes]) -> dict[str, bytes]:
+    from sandbox_computer.capabilities.sources import ubuntu_dtu, ubuntu_reach
+
+    reach_seed = ubuntu_reach.seed_files(
+        recipe,
+        packages,
+        policy="internet-only",
+        start_services=False,
+        playwright_browsers_path=ubuntu_reach.DEFAULT_PLAYWRIGHT_BROWSERS_PATH,
+    )
+    return ubuntu_dtu.compose_seed_files(
+        reach_seed,
+        policy="internet-only",
+        preview_port=ubuntu_dtu.DEFAULT_PREVIEW_PORT,
+        start_services=False,
+        require_docker=False,
+    )
+
+
+def _select_reach_dtu(
+    store: Store, architecture: str | None, firmware: Path | None, firmware_vars: Path | None
+) -> tuple:
+    from sandbox_computer.capabilities.sources import ubuntu_dtu, ubuntu_reach
+
+    base_record, base_spec, base_prep = ubuntu_command.select(store, architecture, firmware, firmware_vars)
+    record = base_record.model_copy(update={"selector": REACH_DTU_PRESET})
+    reach_entries = ubuntu_reach.reach_write_files(
+        policy="internet-only",
+        playwright_browsers_path=ubuntu_reach.DEFAULT_PLAYWRIGHT_BROWSERS_PATH,
+    )
+    reach_script = ubuntu_reach.reach_provision_script(start_services=False)
+    dtu_entries = ubuntu_dtu.dtu_write_files(
+        policy="internet-only",
+        preview_port=ubuntu_dtu.DEFAULT_PREVIEW_PORT,
+        include_bridge_scripts=False,
+    )
+    dtu_script = ubuntu_dtu.dtu_provision_script(
+        policy="internet-only",
+        start_services=False,
+        require_docker=False,
+    )
+    seed_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "preset": REACH_DTU_PRESET,
+                "format": 1,
+                "base_seed_recipe_sha256": base_prep["seed_recipe_sha256"],
+                "reach_write_files": reach_entries,
+                "reach_provision_script": reach_script,
+                "dtu_write_files": dtu_entries,
+                "dtu_provision_script": dtu_script,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    spec = ubuntu_reach.boot_spec(
+        base_spec,
+        policy="internet-only",
+        memory_mb=REACH_DTU_MEMORY_MB,
+        reach_channel=True,
+    )
+    spec = ubuntu_dtu.boot_spec(
+        spec,
+        policy="internet-only",
+        preview_port=ubuntu_dtu.DEFAULT_PREVIEW_PORT,
+        answer_iso=store.root / "sources" / (seed_hash + ".iso"),
+        memory_mb=REACH_DTU_MEMORY_MB,
+        preview_channel=True,
+    )
+    preparation = {
+        **base_prep,
+        "preset": REACH_DTU_PRESET,
+        "seed_recipe_sha256": seed_hash,
+        "policy": "internet-only",
+        "preview_port": ubuntu_dtu.DEFAULT_PREVIEW_PORT,
+        "reach_channel": True,
+        "preview_channel": True,
+        "provisioning_helpers": [
+            "ubuntu_reach.reach_archive_install_script",
+            "ubuntu_reach.chromium_provision_script",
+            "ubuntu_dtu.dtu_install_script",
+        ],
+    }
+    return record, spec, preparation
+
 
 def _error(code, message, remedy) -> Never:
     raise SandboxComputerError(code, message, remedy)
@@ -47,11 +138,14 @@ def _bounded_file(path, limit):
 
 def _record(store, record):
     """Recheck the retained exact catalog entry, rather than trust supplied URL/hash claims."""
-    if record.selector == "ubuntu-command":
-        if record != ubuntu_command.source_record(record.architecture):
+    if record.selector in PRESETS:
+        expected = ubuntu_command.source_record(record.architecture)
+        if record.selector != ubuntu_command.NAME:
+            expected = expected.model_copy(update={"selector": record.selector})
+        if record != expected:
             _error(
                 "source-provenance-invalid",
-                "Source differs from the shipped Ubuntu command recipe.",
+                "Source differs from the shipped Ubuntu preset recipe.",
                 "Use the exact reviewed preset; no caller-supplied image identity is accepted.",
             )
         return hashlib.sha256(record.model_dump_json().encode()).hexdigest()
@@ -104,7 +198,7 @@ def _record(store, record):
     return label
 
 
-def _spec(record, spec, planned_seed=False):
+def _spec(record, spec, planned_seed=False, *, allow_network_proxy: bool = False):
     if (
         spec.engine != "qemu"
         or spec.guest_os != "linux"
@@ -123,7 +217,7 @@ def _spec(record, spec, planned_seed=False):
         or spec.tpm_state
         or spec.engine_image
         or spec.desktop
-        or spec.network_proxy
+        or (spec.network_proxy and not allow_network_proxy)
     ):
         _error(
             "source-boot-mismatch",
@@ -293,13 +387,16 @@ def onboard(
             return _unpin(store, operation_id, name, previous)
         preparation = None
         if preset is not None:
-            if preset != ubuntu_command.NAME or record is not None or spec is not None:
+            if preset not in PRESETS or record is not None or spec is not None:
                 _error(
                     "invalid-onboarding-request",
-                    "Choose ubuntu-command or an explicit source record/spec, not both.",
-                    "Use the named preset without --record or --spec.",
+                    "Choose a supported preset (ubuntu-command or ubuntu-reach-dtu) or an explicit source record/spec, not both.",
+                    "Use a named preset without --record or --spec.",
                 )
-            record, spec, preparation = ubuntu_command.select(store, architecture, firmware, firmware_vars)
+            if preset == ubuntu_command.NAME:
+                record, spec, preparation = ubuntu_command.select(store, architecture, firmware, firmware_vars)
+            else:
+                record, spec, preparation = _select_reach_dtu(store, architecture, firmware, firmware_vars)
             licensing = preparation["licensing"]
             license_eligible, no_charge, rationale = (
                 licensing["eligible"],
@@ -314,10 +411,15 @@ def onboard(
             _error(
                 "invalid-onboarding-request",
                 "Explicit onboarding needs both a source record and boot specification.",
-                "Provide --record and --spec, or choose --preset ubuntu-command.",
+                "Provide --record and --spec, or choose --preset ubuntu-command or --preset ubuntu-reach-dtu.",
             )
         label = _record(store, record)
-        inputs = _spec(record, spec, planned_seed=preparation is not None)
+        inputs = _spec(
+            record,
+            spec,
+            planned_seed=preparation is not None,
+            allow_network_proxy=preset == REACH_DTU_PRESET,
+        )
         if preparation:
             inputs.update(preset_lock=preparation["lock_sha256"], seed_recipe=preparation["seed_recipe_sha256"])
             inputs["engine_tools"] = hashlib.sha256(
@@ -387,7 +489,12 @@ def onboard(
         if action == "reconcile":
             _error("onboarding-not-found", "No pending source import exists.", "Use plan/apply for a new operation.")
         if preparation:
-            inputs["answer_iso"] = ubuntu_command.materialize_seed(store, spec, preparation)
+            if preset == REACH_DTU_PRESET:
+                inputs["answer_iso"] = ubuntu_command.materialize_seed(
+                    store, spec, preparation, build_files=_reach_dtu_seed_files
+                )
+            else:
+                inputs["answer_iso"] = ubuntu_command.materialize_seed(store, spec, preparation)
         media = sources.fetch_source(record, store.root)
         path = Path(str(media["path"]))
         if record.media_bytes is not None and path.stat().st_size != record.media_bytes:
@@ -416,7 +523,7 @@ def onboard(
             spec.model_copy(update={"disk": path}),
             store.root,
             source_provenance={
-                "kind": "reviewed-ubuntu-command-import" if preparation else "official-catalog-cloud-import",
+                "kind": f"reviewed-{preparation['preset']}-import" if preparation else "official-catalog-cloud-import",
                 "onboarding_token": token,
                 "catalog_sha256": record.catalog_sha256,
                 "source_sha256": str(record.expected_sha256),
