@@ -25,6 +25,7 @@ from sandbox_computer.schemas import SandboxComputerError
 
 _MACOS_SOCKET_ROOT_LIMIT = 63
 _UNIX_SOCKET_PATH_LIMIT = 100
+GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS = 60.0
 
 
 def _hvf_accessible(system_binary: Path | None) -> bool:
@@ -459,7 +460,7 @@ class QemuEngine:
         except SandboxComputerError:
             return "unreachable"
 
-    def stop(self, identity: str, force: bool = False, timeout: float = 30) -> None:
+    def stop(self, identity: str, force: bool = False, timeout: float = GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS) -> None:
         with QMP(self.socket(identity, "qmp")) as control:
             info = control.call("query-name")
             if not isinstance(info, dict) or info.get("name") != identity:
