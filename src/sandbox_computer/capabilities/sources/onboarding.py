@@ -192,7 +192,16 @@ def _select_reach_dtu(
 
 def _wait_prep_stopped(prep_dir: Path, prep_id: str, prep_pid: int | None, *, timeout: float = 20.0) -> None:
     deadline = time.monotonic() + timeout
-    while process.verified(prep_dir, "provider-process.json", prep_id) is not None:
+    while True:
+        try:
+            running = process.verified(prep_dir, "provider-process.json", prep_id)
+        except SandboxComputerError as error:
+            if error.code != "process-identity-unverified" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+            continue
+        if running is None:
+            break
         if time.monotonic() >= deadline:
             raise SandboxComputerError(
                 "resource-release-unverified",

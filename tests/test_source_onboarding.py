@@ -943,3 +943,56 @@ def test_reach_dtu_interrupted_baking_unconfirmed_teardown_fails_closed_for_reco
         assert saved_after[1]["bake_id"] == bake_id
 
     assert not any(ev[0] == "start" for ev in state["events"])
+
+
+def test_wait_prep_stopped_retries_transient_process_identity_unverified(tmp_path, monkeypatch):
+    attempts = 0
+    sleeps: list[float] = []
+    clock = iter([0.0, 0.1, 0.2, 0.3])
+
+    def flaky_verified(directory: Path, name: str, instance_id: str):
+        nonlocal attempts
+        attempts += 1
+        assert directory == tmp_path
+        assert name == "provider-process.json"
+        assert instance_id == "prep-race"
+        if attempts < 3:
+            raise SandboxComputerError(
+                "process-identity-unverified",
+                "Cannot establish the recorded engine process identity.",
+                "No process is adopted or killed; inspect retained state.",
+            )
+        return None
+
+    monkeypatch.setattr(onboarding.process, "verified", flaky_verified)
+    monkeypatch.setattr(onboarding.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(onboarding.time, "sleep", sleeps.append)
+
+    onboarding._wait_prep_stopped(tmp_path, "prep-race", None, timeout=5.0)
+    assert attempts == 3
+    assert sleeps == [0.1, 0.1]
+
+
+def test_wait_prep_stopped_fails_closed_when_process_identity_unverified_persists(tmp_path, monkeypatch):
+    attempts = 0
+    sleeps: list[float] = []
+    clock = iter([0.0, 0.1, 0.2, 5.0])
+
+    def always_unverified(directory: Path, name: str, instance_id: str):
+        nonlocal attempts
+        attempts += 1
+        raise SandboxComputerError(
+            "process-identity-unverified",
+            "Cannot establish the recorded engine process identity.",
+            "No process is adopted or killed; inspect retained state.",
+        )
+
+    monkeypatch.setattr(onboarding.process, "verified", always_unverified)
+    monkeypatch.setattr(onboarding.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(onboarding.time, "sleep", sleeps.append)
+
+    with pytest.raises(SandboxComputerError) as error:
+        onboarding._wait_prep_stopped(tmp_path, "prep-stuck", None, timeout=5.0)
+    assert error.value.code == "process-identity-unverified"
+    assert attempts == 3
+    assert sleeps == [0.1, 0.1]
