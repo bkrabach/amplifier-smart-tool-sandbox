@@ -1,5 +1,6 @@
 """Focused tests for macOS HVF, short AF_UNIX sockets, QEMU 11 file: migration, and Reach virtio-serial bridge."""
 
+import inspect
 import os
 from pathlib import Path
 import platform
@@ -839,6 +840,87 @@ def test_suspend_does_not_call_cont_when_migration_is_active_complete_or_unknown
         assert "quit" not in events
         assert not (directory / "session.bin").exists()
         assert (directory / "session.partial").exists()
+    finally:
+        if engine.sockets.exists():
+            engine.sockets.rmdir()
+
+
+def test_stop_default_graceful_window_waits_past_early_boot_window(tmp_path, monkeypatch):
+    assert qemu.GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS == 60.0
+    assert qemu.GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS >= 45.0
+    assert (
+        inspect.signature(qemu.QemuEngine.stop).parameters["timeout"].default == qemu.GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS
+    )
+
+    state_root = tmp_path / "state"
+    state_root.mkdir(mode=0o700)
+    engine = qemu.QemuEngine(state_root)
+    identity = "inst-graceful-window"
+    commands: list[str] = []
+    clock = {"now": 1000.0}
+
+    class FakeQMP:
+        def __init__(self, path, timeout=10, guest_agent=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, execute, arguments=None, fd=None):
+            commands.append(execute)
+            if execute == "query-name":
+                return {"name": identity}
+            return {}
+
+    def fake_monotonic() -> float:
+        return clock["now"]
+
+    def fake_sleep(seconds: float) -> None:
+        clock["now"] += seconds
+
+    monkeypatch.setattr(qemu, "QMP", FakeQMP)
+    monkeypatch.setattr(qemu.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(qemu.time, "sleep", fake_sleep)
+
+    try:
+        # 1. Guest completes graceful shutdown at 36s (past the old 30s limit, within the 60s default).
+        start = clock["now"]
+        monkeypatch.setattr(
+            engine,
+            "status",
+            lambda _id: "unreachable" if (clock["now"] - start) >= 36.0 else "running",
+        )
+        engine.stop(identity)
+        assert commands == ["query-name", "system_powerdown"]
+        assert 36.0 <= (clock["now"] - start) < 60.0
+
+        # 2. Guest that never exits times out only after the full 60s default window.
+        commands.clear()
+        start = clock["now"]
+        monkeypatch.setattr(engine, "status", lambda _id: "running")
+        with pytest.raises(SandboxComputerError) as failed:
+            engine.stop(identity)
+        assert failed.value.code == "shutdown-timeout"
+        assert commands == ["query-name", "system_powerdown"]
+        assert (clock["now"] - start) >= 60.0
+
+        # 3. Explicit timeout override still applies.
+        commands.clear()
+        start = clock["now"]
+        with pytest.raises(SandboxComputerError) as failed_short:
+            engine.stop(identity, timeout=5.0)
+        assert failed_short.value.code == "shutdown-timeout"
+        assert 5.0 <= (clock["now"] - start) < 6.0
+
+        # 4. force=True calls quit immediately without waiting.
+        commands.clear()
+        start = clock["now"]
+        engine.stop(identity, force=True)
+        assert commands == ["query-name", "quit"]
+        assert clock["now"] == start
     finally:
         if engine.sockets.exists():
             engine.sockets.rmdir()
